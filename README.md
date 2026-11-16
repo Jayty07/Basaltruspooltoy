@@ -2,7 +2,7 @@
 
 A vinyl pooltoy version of Basaultus with:
 
-- **Restriction slider:** limits the arms, legs and head, both visually and functionally (see below).
+- **Restrict Limbs toggle and Restriction Amount dial:** limit the arms, legs and head, both visually and functionally (see below).
 - **Muscle Inflate slider:** a `MuscleInflate` blend shape. Muscles flatten against each other instead of clipping through, and the head stays visible.
 - **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
 - **Nose squeak** when the nose is touched.
@@ -42,13 +42,17 @@ The build works on copies of any FX controller, expression parameters and menu y
 
 | Control | Type | What it does |
 |---|---|---|
-| Restriction | Radial | 0% is free movement and 100% is fully locked. |
+| Restrict Limbs | Toggle | Turns the limb restriction on or off. |
+| Restriction Amount | Radial | How strong the restriction is while it's on, from 0% to 100%. Defaults to 100% and is saved. |
 | Inflate | Radial | Muscle inflation, 0 to 100%. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 
-### What the Restriction slider does
+### What the restriction does
 
-- **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The slider pulls them toward a relaxed pose (arms down at the sides), so at 50% a joint only moves about half as far.
+It only applies while **Restrict Limbs** is on. Turning the toggle off releases everything immediately.
+
+
+- **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The amount dial pulls them toward a relaxed pose (arms down at the sides), so at 50% a joint only moves about half as far.
 - **Walking:** at 60% and above, thumbstick walking and turning are disabled. Roomscale movement still works.
 - **Full lock:** at 98% and above, VRChat tracking for the head, hands, hips and feet switches to animation. The lock re-applies every second, so emotes and jumps can't release it.
 - **Touch:** hand and finger touch contacts and PhysBone hand colliders sit on the **visible, restricted hands**. Boops, pats, squish and pushing PhysBones come from where your hands appear to be.
@@ -89,3 +93,10 @@ Assets/Basaultus/
 Previews/     renders
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
 ```
+
+## Troubleshooting
+
+**"Unable to load the unmanaged library ... BurstCache ... error code 4551"** comes from Windows, not from this package. Windows Smart App Control (or another app-control policy) is blocking the DLLs that Unity's Burst compiler builds. Fix it either way:
+
+- **In Unity (simplest):** *Jobs > Burst > Enable Compilation*, untick it. Everything still works; Burst code just runs as normal C# in the editor.
+- **In Windows:** *Windows Security > App & browser control > Smart App Control settings > Off*. On older Windows 11 builds you can't turn it back on without resetting Windows.

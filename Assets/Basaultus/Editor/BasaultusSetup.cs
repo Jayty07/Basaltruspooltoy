@@ -118,6 +118,7 @@ namespace Basaultus.Pooltoy
         public const string Root = "Assets/Basaultus";
         const string Prefix = "BAS_";
         const string ProxyPrefix = "BAS_P_";
+        const string P_RestrictOn = "BAS_RestrictOn";
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
 
@@ -445,7 +446,7 @@ namespace Basaultus.Pooltoy
                     { b[i] = orig; changed = true; }
                 if (changed) { Undo.RecordObject(smr, "Restore bones"); smr.bones = b; }
             }
-            foreach (var t in all.Where(t => t != null && t.name.StartsWith(Prefix)).ToArray())
+            foreach (var t in all.Where(x => x != null && x.name.StartsWith(Prefix)).ToArray())
                 if (t != null && (t.parent == null || !t.parent.name.StartsWith(Prefix))) Undo.DestroyObjectImmediate(t.gameObject);
             // restore descriptor hand / finger colliders that this tool disabled
             Undo.RecordObject(desc, "Restore colliders");
@@ -873,7 +874,7 @@ namespace Basaultus.Pooltoy
         {
             for (int i = c.layers.Length - 1; i >= 0; i--)
                 if (c.layers[i].name.StartsWith("BAS ")) c.RemoveLayer(i);
-            foreach (var p in c.parameters.Where(p => p.name.StartsWith(Prefix) || p.name.StartsWith("BasLimb_")).ToArray())
+            foreach (var p in c.parameters.Where(x => x.name.StartsWith(Prefix) || x.name.StartsWith("BasLimb_")).ToArray())
                 c.RemoveParameter(p);
             EditorUtility.SetDirty(c);
         }
@@ -959,7 +960,12 @@ namespace Basaultus.Pooltoy
                                 Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio)
         {
             RemoveBasLayers(fx);
+            Param(fx, P_RestrictOn, AnimatorControllerParameterType.Bool);
             Param(fx, P_Restrict, AnimatorControllerParameterType.Float);
+            var ctrlParams = fx.parameters;          // a copy: edit it, then write it back
+            for (int pi = 0; pi < ctrlParams.Length; pi++)
+                if (ctrlParams[pi].name == P_Restrict) ctrlParams[pi].defaultFloat = 1f;
+            fx.parameters = ctrlParams;
             Param(fx, P_Inflate, AnimatorControllerParameterType.Float);
             Param(fx, P_Voice, AnimatorControllerParameterType.Bool);
             Param(fx, P_Nose, AnimatorControllerParameterType.Bool);
@@ -977,7 +983,11 @@ namespace Basaultus.Pooltoy
                 var c0 = Clip("BAS_Restrict_0", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f)).ToArray());
                 var c1 = Clip("BAS_Restrict_100", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f - w.strength)).ToArray());
                 var sm = NewLayer(fx, "BAS Restriction");
-                sm.defaultState = St(sm, "Restrict", Tree1D(fx, "BAS Restrict Blend", P_Restrict, c0, c1), 300, 100);
+                var free = St(sm, "Free", c0, 300, 0);
+                var restr = St(sm, "Restricted", Tree1D(fx, "BAS Restrict Blend", P_Restrict, c0, c1), 300, 100);
+                sm.defaultState = free;
+                Tr(free, restr).AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                Tr(restr, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
             }
             // ---------- restriction (functional): walking lock
             {
@@ -988,9 +998,10 @@ namespace Basaultus.Pooltoy
                 lck.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
                 unl.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
                 sm.defaultState = idle;
-                Tr(idle, lck).AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict);
+                var l1 = Tr(idle, lck); l1.AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict); l1.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
                 Tr(lck, unl).AddCondition(AnimatorConditionMode.Less, o.locomotionLock - 0.05f, P_Restrict);
-                Tr(unl, lck).AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict);
+                Tr(lck, unl).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+                var l2 = Tr(unl, lck); l2.AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict); l2.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
                 Tr(unl, idle, 0.05f);
             }
             // ---------- restriction (functional): full tracking lock, re-applied every second (emotes / jumps reset tracking)
@@ -1010,12 +1021,15 @@ namespace Basaultus.Pooltoy
                 tu.trackingHead = tu.trackingLeftHand = tu.trackingRightHand = tu.trackingHip = tu.trackingLeftFoot = tu.trackingRightFoot =
                     VRC_AnimatorTrackingControl.TrackingType.Tracking;
                 sm.defaultState = idle;
-                Tr(idle, la).AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict);
-                Tr(la, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, P_Restrict);
-                Tr(lb, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, P_Restrict);
+                var k1 = Tr(idle, la); k1.AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict); k1.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                foreach (var lst in new[] { la, lb })
+                {
+                    Tr(lst, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, P_Restrict);
+                    Tr(lst, unl).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+                }
                 Tr(la, lb, 1f);
                 Tr(lb, la, 1f);
-                Tr(unl, la).AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict);
+                var k2 = Tr(unl, la); k2.AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict); k2.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
                 Tr(unl, idle, 0.05f);
             }
             // ---------- vision limiter (wearer only)
@@ -1030,7 +1044,9 @@ namespace Basaultus.Pooltoy
                 var t1 = Tr(a, b);
                 t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
                 t1.AddCondition(AnimatorConditionMode.Greater, 0.02f, P_Restrict);
+                t1.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
                 Tr(b, a).AddCondition(AnimatorConditionMode.Less, 0.015f, P_Restrict);
+                Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
                 Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
             }
             // ---------- muscle inflate
@@ -1131,7 +1147,8 @@ namespace Basaultus.Pooltoy
                 ep = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(copy);
             }
             var list = (ep.parameters ?? new VRCExpressionParameters.Parameter[0]).Where(p => p != null && !p.name.StartsWith(Prefix)).ToList();
-            list.Add(new VRCExpressionParameters.Parameter { name = P_Restrict, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = false, networkSynced = true });
+            list.Add(new VRCExpressionParameters.Parameter { name = P_RestrictOn, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            list.Add(new VRCExpressionParameters.Parameter { name = P_Restrict, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 1f, saved = true, networkSynced = true });
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
@@ -1152,7 +1169,9 @@ namespace Basaultus.Pooltoy
             if (sub == null) { sub = ScriptableObject.CreateInstance<VRCExpressionsMenu>(); AssetDatabase.CreateAsset(sub, subPath); }
             sub.controls = new List<VRCExpressionsMenu.Control>
             {
-                new VRCExpressionsMenu.Control { name = "Restriction", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
+                new VRCExpressionsMenu.Control { name = "Restrict Limbs", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_RestrictOn }, value = 1f },
+                new VRCExpressionsMenu.Control { name = "Restriction Amount", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Restrict } } },
                 new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } },
