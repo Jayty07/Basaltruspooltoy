@@ -5,9 +5,9 @@ A vinyl pooltoy version of Basaultus with:
 - **Restrict Limbs toggle and Restriction Amount dial:** limit the arms, legs and head, both visually and functionally (see below).
 - **Muscle Inflate slider:** a `MuscleInflate` blend shape. Muscles flatten against each other instead of clipping through, and the head stays visible.
 - **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
-- **Nose squeak** when the nose is touched: a short, honky balloon squeak.
-- **Vinyl limb creaks:** 5 deep, balloon-like pressure squeaks, creaks and stretchy groans when the arms or legs move.
-- **Vinyl Voice toggle:** mutes your voice for others and plays vinyl squeaks while you talk.
+- **Nose squeak** when the nose is touched (a real squeaker recording, in three takes).
+- **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
+- **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
 - **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
 

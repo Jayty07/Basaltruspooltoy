@@ -1166,8 +1166,8 @@ namespace Basaultus.Pooltoy
                     sm.defaultState = idle;
                     Tr(idle, hard).AddCondition(AnimatorConditionMode.Greater, t2, vp);
                     Tr(idle, soft).AddCondition(AnimatorConditionMode.Greater, t1, vp);
-                    Tr(soft, idle, 0.35f);
-                    Tr(hard, idle, 0.45f);
+                    Tr(soft, idle, 0.6f);      // long enough for the recorded creaks to play out
+                    Tr(hard, idle, 0.8f);
                 }
             }
             // ---------- vinyl voice: mute (move voice origin away) + talking creaks
