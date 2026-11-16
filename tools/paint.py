@@ -545,14 +545,19 @@ PH = rng.uniform(0, 2 * np.pi, 8)
 import os
 FACE_ONLY = os.environ.get("FACE_ONLY") == "1"
 HEAD_ONLY = os.environ.get("HEAD_ONLY") == "1"      # rebuild the head's normal + mask only (base color untouched)
+BACK_ONLY = os.environ.get("BACK_ONLY") == "1"      # repaint neck / back of head / upper back with the clean mane pattern
 W_HEAD = (G[:, GI["head"]] + G[:, GI["headback"]]).astype(np.float64)
-if HEAD_ONLY:
+if BACK_ONLY:
+    MF = np.load(f"{OUT}/mane_field_{RES}.npz")
+    MF_D = MF["d"].astype(np.float64); MF_DIR = MF["dir"].astype(np.float64); MF_Z = MF["zone"].astype(np.float64)
+    SEL = np.where(MF_Z > 0.002)[0]
+elif HEAD_ONLY:
     SEL = np.where(W_HEAD > 0.2)[0]
 elif FACE_ONLY:
     SEL = np.where((P[:, 1] > 200) & (P[:, 2] > -5) & (np.abs(P[:, 0]) < 40))[0]
 else:
     SEL = np.arange(NT)
-if HEAD_ONLY:
+if HEAD_ONLY or BACK_ONLY:
     SF = np.load(f"{OUT}/spike_field_{RES}.npz")
     SF_M = SF["m"].astype(np.float64); SF_G = SF["grad"].astype(np.float64)
 
@@ -612,10 +617,13 @@ for c0 in range(0, len(SEL), CH):
     tailm = (Gc[:, GI["tail"]] > 0.5) | ((Pc[:, 2] < -45) & (Gc[:, GI["torso"]] < 0.5))
     add("stripe", tail_stripe_sdf(Pc), grad3(tail_stripe_sdf, Pc), COL["orange"], SMOOTH["orange"], mask=tailm)
     backm = ((Gc[:, GI["torso"]] + Gc[:, GI["neck"]] + Gc[:, GI["headback"]] + Gc[:, GI["shoulder"]]) > 0.5) & (Nc[:, 2] < 0.35)
-    add("valley", back_valley_sdf(Pc), grad3(back_valley_sdf, Pc), COL["orange"], SMOOTH["orange"], mask=backm)
+    if not BACK_ONLY:
+        add("valley", back_valley_sdf(Pc), grad3(back_valley_sdf, Pc), COL["orange"], SMOOTH["orange"], mask=backm)
+    else:
+        regions.append(("mane", MF_D[idx], MF_DIR[idx], COL["orange"], SMOOTH["orange"], True))
     # head / neck orange from projection
     headm = ((Gc[:, GI["head"]] + Gc[:, GI["headback"]] + Gc[:, GI["neck"]]) > 0.35) | ((Pc[:, 1] > 200) & (np.abs(Pc[:, 0]) < 45) & (Pc[:, 2] > -10) & ((Gc[:, GI["shoulder"]] + Gc[:, GI["torso"]]) > 0.3))
-    if headm.any():
+    if headm.any() and not BACK_ONLY:
         hi = np.where(headm)[0]
         Ph, Nh = Pc[hi], Nc[hi]
         ws = head_weights(Ph, Nh)
@@ -637,7 +645,7 @@ for c0 in range(0, len(SEL), CH):
         regions.append(("headorange", dpo_s, gt / gm[:, None], COL["orange"], SMOOTH["orange"], not HEAD_ONLY))
     add("horn", horn_sdf(Pc), grad3(horn_sdf, Pc, eps=0.3), COL["orange"], SMOOTH["orange"], seam=not HEAD_ONLY)
     # spikes
-    if HEAD_ONLY:
+    if HEAD_ONLY or BACK_ONLY:
         d_sp, g_sp = spike_seg_sdf(idx)
         add("spike", d_sp, g_sp, COL["spike"], SMOOTH["spike"], normalize=False)
     else:
@@ -723,7 +731,7 @@ for c0 in range(0, len(SEL), CH):
     seam_d = np.where(better, dd, seam_d)
     seam_dir = np.where(better[:, None], np.array([0, 1.0, 0])[None] * np.sign(dt)[:, None], seam_dir)
     # midline seams: head top, horn, dorsal spikes
-    if HEAD_ONLY:
+    if HEAD_ONLY or BACK_ONLY:
         # the face gets exactly one weld seam: straight up the centre line (chin, mouth, snout, horn, brow),
         # stopping where the head-top spikes start
         midm = ((Gc[:, GI["head"]] + Gc[:, GI["headback"]]) > 0.35) & (Pc[:, 2] > 8) & (d_sp > 0.3)
@@ -773,6 +781,8 @@ for c0 in range(0, len(SEL), CH):
     strength = np.where(rigid_like | IS_VALVE[idx], 0.0, strength)
     if HEAD_ONLY:
         strength[:] = 0.0          # molded head: no stretch wrinkles
+    elif BACK_ONLY:
+        strength = np.where(W_HEAD[idx] > 0.3, 0.0, strength)
     nz = np.sin(Pc @ np.array([0.21, 0.13, 0.17]) + PH[3]) * np.sin(Pc @ np.array([-0.11, 0.19, 0.07]) + PH[4])
     lamw = 3.2 * (1 + 0.25 * nz)
     phw = 2 * np.pi * (Pc * along).sum(1) / lamw + 1.5 * np.sin(Pc @ np.array([0.05, 0.08, -0.06]) + PH[5])
@@ -840,6 +850,43 @@ def dilate(img, covered, iters):
     return img
 
 
+if BACK_ONLY:
+    tag = f"_{RES}"
+    yy, xx = ys[SEL], xs[SEL]
+    wz = np.clip(MF_Z[SEL], 0, 1).astype(np.float32)
+    alb_s = albedo[SEL].astype(np.float32); nts_s = nts[SEL].astype(np.float32)
+    sm_s = smooth[SEL].astype(np.float32); sl_s = seam_mask[SEL].astype(np.float32)
+    covy, covx = ys.copy(), xs.copy()
+    for _nm in ("P", "N", "T", "B", "G", "TEX", "FSEAM", "GSEAM", "GPEC", "HNAR", "HWIDE", "GH", "GTOR", "AO", "D",
+                "albedo", "grad_h", "Nn", "nts", "smooth", "seam_mask", "SF_M", "SF_G"):
+        globals().pop(_nm, None)
+    import gc; gc.collect()
+    def load(path):
+        im = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        return im[..., ::-1].copy() if im.shape[2] == 3 else np.concatenate([im[..., 2::-1], im[..., 3:4]], 2)
+    a8 = load(f"{OUT}/tex_basecolor{tag}.png"); n8 = load(f"{OUT}/tex_normal{tag}.png"); m8 = load(f"{OUT}/tex_mask{tag}.png")
+    ao_ = a8[yy, xx].astype(np.float32) / 255
+    a8[yy, xx] = np.clip((ao_ * (1 - wz[:, None]) + alb_s * wz[:, None]) * 255 + 0.5, 0, 255).astype(np.uint8)
+    no = n8[yy, xx].astype(np.float32) / 127.5 - 1
+    nn = no * (1 - wz[:, None]) + nts_s * wz[:, None]
+    nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-6)
+    n8[yy, xx] = np.clip(nn * 127.5 + 127.5 + 0.5, 0, 255).astype(np.uint8)
+    mo = m8[yy, xx, :2].astype(np.float32) / 255
+    mo[:, 0] = mo[:, 0] * (1 - wz) + sm_s * wz
+    mo[:, 1] = mo[:, 1] * (1 - wz) + sl_s * wz
+    m8[yy, xx, :2] = np.clip(mo * 255 + 0.5, 0, 255).astype(np.uint8)
+    cov = np.zeros((RES, RES), bool); cov[covy, covx] = True
+    pad = 12 if RES <= 2048 else 20
+    zp = np.zeros((RES, RES), bool); zp[yy, xx] = True
+    reach = ndimage.binary_dilation(zp, iterations=pad) & ~cov
+    _, (iy, ix) = ndimage.distance_transform_edt(~cov, return_indices=True)
+    ry, rx = np.nonzero(reach); sy, sx = iy[ry, rx], ix[ry, rx]
+    a8[ry, rx] = a8[sy, sx]; n8[ry, rx] = n8[sy, sx]; m8[ry, rx, :2] = m8[sy, sx, :2]
+    cv2.imwrite(f"{OUT}/tex_basecolor{tag}.png", a8[..., ::-1])
+    cv2.imwrite(f"{OUT}/tex_normal{tag}.png", n8[..., ::-1])
+    cv2.imwrite(f"{OUT}/tex_mask{tag}.png", np.concatenate([m8[..., 2::-1], m8[..., 3:4]], 2))
+    print("back-only repaint saved", len(SEL), "texels", time.time() - t0)
+    raise SystemExit(0)
 if HEAD_ONLY:
     tag = f"_{RES}"
     yy, xx = ys[SEL], xs[SEL]

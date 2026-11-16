@@ -93,7 +93,38 @@ while hq:
 eligv = np.zeros(nv, bool)
 for k in range(3):
     eligv[F[elig | is_tail, k]] = True
-lab[(dist > 10) & (ps < 0.6)] = 2
+
+# ---- protect each spike's lower flank: no body markers inside the downward extension of its cone
+core_v = np.zeros(nv, bool); core_v[sv] = True
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+rows = [i for i in range(nv) if core_v[i] for j in nbr[i] if core_v[j]]
+cols = [j for i in range(nv) if core_v[i] for j in nbr[i] if core_v[j]]
+A_ = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(nv, nv))
+ncomp, comp_of = connected_components(A_, directed=False)
+shield = np.zeros(nv, bool)
+for cidx in np.unique(comp_of[core_v]):
+    C = np.where(core_v & (comp_of == cidx))[0]
+    if len(C) < 4: continue
+    Bk = np.array([i for i in C if any(not core_v[j] for j in nbr[i])])
+    if len(Bk) < 3: continue
+    tip = C[np.argmax(ps[C])]
+    b = v[Bk].mean(0); ax = v[tip] - b; Lk = np.linalg.norm(ax)
+    if Lk < 1.0: continue
+    ax /= Lk
+    def hr(P):
+        d = P - b; h = d @ ax; r = np.linalg.norm(d - h[:, None] * ax, axis=1); return h, r
+    hB, rB = hr(v[Bk]); Rk = rB.mean()
+    hC, rC = hr(v[C])
+    slope = np.polyfit(hC, rC, 1)[0] if len(C) > 6 else -0.4
+    tana = float(np.clip(-slope, 0.1, 1.2))
+    depth = min(1.6 * Lk, 22.0)
+    near = np.where(np.linalg.norm(v[:nv] - b, axis=1) < depth + Rk + 15)[0]
+    h, r = hr(v[near])
+    inside = (h < 0.5) & (h > -depth) & (r < (Rk + np.maximum(-h, 0) * tana) * 1.2 + 1.0)
+    shield[near[inside]] = True
+print('flank-shielded vertices', int(shield.sum()))
+lab[(dist > 10) & (ps < 0.6) & ~shield] = 2
 lab[~eligv] = 2
 lab[sv] = 1
 
@@ -134,6 +165,7 @@ views = {
  'tail': (np.array([[0, 0, -1.0], [0, 1, 0], [1, 0, 0]]), np.array([0, 120, -160.0]), 3.0, 1100, 500),
  'head': (np.array([[0.62, 0, 0.78], [0, 1, 0], [-0.78, 0, 0.62]]), np.array([0, 226, 25.0]), 10.0, 900, 640),
  'front': (np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1.0]]), np.array([0, 127, 0.0]), 2.45, 1000, 680),
+ 'backside': (np.array([[-0.7071, 0, -0.7071], [0, 1, 0], [0.7071, 0, -0.7071]]), np.array([-10, 210, -20.0]), 6.0, 1000, 700),
 }
 for nm, (R, ctr, sc, Wd, H) in views.items():
     R = R / np.linalg.norm(R, axis=1, keepdims=True)
