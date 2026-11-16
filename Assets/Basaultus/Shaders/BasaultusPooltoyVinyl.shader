@@ -1,0 +1,304 @@
+// Basaultus pooltoy vinyl: glossy latex/vinyl look (seam normals, stretch wrinkles, soft studio reflections)
+// with real-time touch squish driven by VRChat Material Contacts (SDK 3.10.6+).
+Shader "Basaultus/Pooltoy Vinyl Squish"
+{
+    Properties
+    {
+        [Header(Surface)]
+        _MainTex ("Base Color", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        [Normal] _BumpMap ("Normal Map (seams + wrinkles)", 2D) = "bump" {}
+        _BumpScale ("Normal Strength", Range(0, 2)) = 1
+        [NoScaleOffset] _MaskMap ("Mask (R Smoothness, G Seams, B AO)", 2D) = "white" {}
+        _Smoothness ("Smoothness Multiplier", Range(0, 1.2)) = 1
+        _AOStrength ("Occlusion Strength", Range(0, 1)) = 0.7
+        _SeamDarken ("Seam Darkening", Range(0, 1)) = 0.12
+
+        [Header(Vinyl Reflections)]
+        _SpecStrength ("Specular Strength", Range(0, 2)) = 1
+        _Clearcoat ("Clearcoat Strength", Range(0, 1)) = 0.35
+        _ClearcoatSmoothness ("Clearcoat Smoothness", Range(0.5, 1)) = 0.93
+        _FresnelStrength ("Fresnel / Reflection Strength", Range(0, 2)) = 1
+        _EnvStrength ("Reflection Probe Strength", Range(0, 2)) = 1
+        _FakeEnv ("Studio Reflection Fallback", Range(0, 1)) = 0.6
+        _FakeEnvTop ("Studio Top", Color) = (1, 0.97, 0.95, 1)
+        _FakeEnvHorizon ("Studio Horizon", Color) = (0.55, 0.52, 0.52, 1)
+        _FakeEnvBottom ("Studio Bottom", Color) = (0.12, 0.11, 0.11, 1)
+        _RimColor ("Rim Color", Color) = (1, 0.95, 0.95, 1)
+        _RimStrength ("Rim Strength", Range(0, 1)) = 0.15
+        _Wrap ("Soft Light Wrap", Range(0, 0.5)) = 0.15
+        _MinLight ("Minimum Ambient", Range(0, 0.5)) = 0.08
+
+        [Header(Touch Squish (VRChat Material Contacts))]
+        [Toggle] _Squish ("Enable Squish", Float) = 1
+        _SquishStrength ("Squish Strength", Range(0, 2)) = 1
+        _SquishRadiusScale ("Dent Size Multiplier", Range(0.5, 5)) = 2.2
+        [Toggle] _SquishUseContactScale ("Use Sender Size", Float) = 1
+        _SquishFixedRadius ("Fixed Sender Radius (m)", Range(0.005, 0.2)) = 0.03
+        _SquishMinRadius ("Min Sender Radius (m)", Range(0.002, 0.1)) = 0.015
+        _SquishMaxRadius ("Max Sender Radius (m)", Range(0.02, 0.4)) = 0.12
+        _SquishSkirt ("Soft Falloff (x size)", Range(1, 4)) = 2.2
+        _SquishSkirtDepth ("Falloff Depth", Range(0, 1)) = 0.55
+        _SquishMaxDepth ("Max Dent Depth (m)", Range(0, 0.3)) = 0.08
+        _SquishBulge ("Rim Bulge", Range(0, 0.5)) = 0.12
+        _SquishCapsule ("Capsule Length Factor", Range(0, 1)) = 0.5
+        _SquishShade ("Dent Shading", Range(0, 1)) = 0.6
+        [Enum(Off,0,Dents,1,Sender Spheres,2)] _SquishDebug ("Debug View", Float) = 0
+    }
+
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" "VRCFallback"="Standard" }
+
+        // ------------------------------------------------------------------ main light, ambient, reflections
+        Pass
+        {
+            Name "FORWARD"
+            Tags { "LightMode"="ForwardBase" }
+            CGPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_fwdbase
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+            #include "BasaultusPooltoyCore.cginc"
+            #include "Lighting.cginc"
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float4 tangent : TANGENT;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float3 worldPos : TEXCOORD1;
+                float3 nOrig : TEXCOORD2;
+                float4 tOrig : TEXCOORD3;
+                float3 posOrig : TEXCOORD4;
+                float3 vlight : TEXCOORD5;
+                SHADOW_COORDS(6)
+                UNITY_FOG_COORDS(7)
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.posOrig = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.nOrig = UnityObjectToWorldNormal(v.normal);
+                o.tOrig = float4(UnityObjectToWorldDir(v.tangent.xyz), v.tangent.w * unity_WorldTransformParams.w);
+                float3 nTmp = v.normal;
+                ApplySquish(v.vertex, nTmp);
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.vlight = 0;
+                #ifdef VERTEXLIGHT_ON
+                o.vlight = Shade4PointLights(unity_4LightPosX0, unity_4LightPosY0, unity_4LightPosZ0,
+                    unity_LightColor[0].rgb, unity_LightColor[1].rgb, unity_LightColor[2].rgb, unity_LightColor[3].rgb,
+                    unity_4LightAtten0, o.worldPos, o.nOrig);
+                #endif
+                TRANSFER_SHADOW(o);
+                UNITY_TRANSFER_FOG(o, o.pos);
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
+                float4 mask = tex2D(_MaskMap, i.uv);
+                float3 albedo = baseTex.rgb * (1 - _SeamDarken * mask.g);
+                float smooth = saturate(mask.r * _Smoothness);
+
+                // per-pixel dent shading (smooth even on a coarse mesh)
+                float3 n0 = normalize(i.nOrig);
+                DentAccum dent = ComputeDents(i.posOrig, n0);
+                float3 nGeo = normalize(n0 + dent.tilt);
+                float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
+                float3 B = cross(nGeo, T) * i.tOrig.w;
+                float3 nTS = UnpackScaleNormal(tex2D(_BumpMap, i.uv), _BumpScale);
+                float3 N = normalize(nTS.x * T + nTS.y * B + nTS.z * nGeo);
+
+                float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
+                float NdotV = max(dot(N, V), 1e-4);
+                float aoDent = 1 - _SquishShade * 0.4 * saturate(dent.sink / max(_SquishMaxDepth * 0.5, 1e-4));
+                float ao = lerp(1, mask.b, _AOStrength) * aoDent;
+
+                UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
+                float3 L = normalize(_WorldSpaceLightPos0.xyz);
+                float3 direct = DirectVinyl(albedo, smooth, N, V, L, _LightColor0.rgb * atten);
+
+                float3 ambient = max(ShadeSH9(float4(N, 1)), _MinLight);
+                float lightLevel = clamp(dot(ambient, float3(0.3, 0.59, 0.11)) + dot(_LightColor0.rgb, float3(0.3, 0.59, 0.11)) * 0.5, 0.15, 1.5);
+
+                // reflections: probe + studio fallback for worlds with dark / missing probes
+                float3 R = reflect(-V, N);
+                float pr = 1 - smooth;
+                float mip = pr * (1.7 - 0.7 * pr) * UNITY_SPECCUBE_LOD_STEPS;
+                float3 probe = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, R, mip), unity_SpecCube0_HDR);
+                float probeLum = dot(probe, float3(0.3, 0.59, 0.11));
+                float3 env = probe * _EnvStrength + StudioEnv(R) * lightLevel * _FakeEnv * saturate(1 - probeLum * 1.5);
+                float3 envSpec = env * EnvBRDFApprox(0.045, pr, NdotV) * _FresnelStrength * _SpecStrength;
+                float prc = 1 - _ClearcoatSmoothness;
+                float mipc = prc * (1.7 - 0.7 * prc) * UNITY_SPECCUBE_LOD_STEPS;
+                float3 probeC = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, R, mipc), unity_SpecCube0_HDR);
+                float3 envC = probeC * _EnvStrength + StudioEnv(R) * lightLevel * _FakeEnv * saturate(1 - probeLum * 1.5);
+                float3 coatSpec = envC * EnvBRDFApprox(0.04, prc, NdotV) * _Clearcoat * _FresnelStrength;
+
+                float rim = pow(1 - NdotV, 4) * _RimStrength * lightLevel;
+                float3 col = direct + albedo * (ambient + i.vlight) * ao + (envSpec + coatSpec) * lerp(1, ao, 0.6) + _RimColor.rgb * rim;
+
+                if (_SquishDebug > 0.5 && _SquishDebug < 1.5)
+                    col = lerp(col, float3(1, 0.1, 0.1), saturate(dent.sink * 80)) + float3(0, 1, 0.2) * saturate(dent.bulge * 300);
+                else if (_SquishDebug > 1.5)
+                    col = lerp(col, float3(1, 0.9, 0), dent.ring);
+
+                UNITY_APPLY_FOG(i.fogCoord, col);
+                return float4(col, 1);
+            }
+            ENDCG
+        }
+
+        // ------------------------------------------------------------------ extra lights
+        Pass
+        {
+            Name "FORWARD_DELTA"
+            Tags { "LightMode"="ForwardAdd" }
+            Blend One One
+            ZWrite Off
+            CGPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_fwdadd_fullshadows
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+            #include "BasaultusPooltoyCore.cginc"
+            #include "Lighting.cginc"
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float4 tangent : TANGENT;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float3 worldPos : TEXCOORD1;
+                float3 nOrig : TEXCOORD2;
+                float4 tOrig : TEXCOORD3;
+                float3 posOrig : TEXCOORD4;
+                SHADOW_COORDS(5)
+                UNITY_FOG_COORDS(6)
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.posOrig = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.nOrig = UnityObjectToWorldNormal(v.normal);
+                o.tOrig = float4(UnityObjectToWorldDir(v.tangent.xyz), v.tangent.w * unity_WorldTransformParams.w);
+                float3 nTmp = v.normal;
+                ApplySquish(v.vertex, nTmp);
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                TRANSFER_SHADOW(o);
+                UNITY_TRANSFER_FOG(o, o.pos);
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
+                float4 mask = tex2D(_MaskMap, i.uv);
+                float3 albedo = baseTex.rgb * (1 - _SeamDarken * mask.g);
+                float smooth = saturate(mask.r * _Smoothness);
+                float3 n0 = normalize(i.nOrig);
+                DentAccum dent = ComputeDents(i.posOrig, n0);
+                float3 nGeo = normalize(n0 + dent.tilt);
+                float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
+                float3 B = cross(nGeo, T) * i.tOrig.w;
+                float3 nTS = UnpackScaleNormal(tex2D(_BumpMap, i.uv), _BumpScale);
+                float3 N = normalize(nTS.x * T + nTS.y * B + nTS.z * nGeo);
+                float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
+                #if defined(POINT) || defined(SPOT) || defined(POINT_COOKIE)
+                float3 L = normalize(_WorldSpaceLightPos0.xyz - i.worldPos);
+                #else
+                float3 L = normalize(_WorldSpaceLightPos0.xyz);
+                #endif
+                UNITY_LIGHT_ATTENUATION(atten, i, i.worldPos);
+                float3 col = DirectVinyl(albedo, smooth, N, V, L, _LightColor0.rgb * atten);
+                UNITY_APPLY_FOG_COLOR(i.fogCoord, col, float4(0, 0, 0, 0));
+                return float4(col, 1);
+            }
+            ENDCG
+        }
+
+        // ------------------------------------------------------------------ shadows follow the dents too
+        Pass
+        {
+            Name "SHADOWCASTER"
+            Tags { "LightMode"="ShadowCaster" }
+            CGPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_shadowcaster
+            #pragma multi_compile_instancing
+            #include "BasaultusPooltoyCore.cginc"
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2f
+            {
+                V2F_SHADOW_CASTER;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                ApplySquish(v.vertex, v.normal);
+                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                SHADOW_CASTER_FRAGMENT(i)
+            }
+            ENDCG
+        }
+    }
+    FallBack "Standard"
+}

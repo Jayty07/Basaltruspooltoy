@@ -1,0 +1,4 @@
+Library/
+Temp/
+*.pyc
+__pycache__/

@@ -1,0 +1,1189 @@
+// Basaultus Pooltoy - one-click avatar setup (VRChat Avatars SDK 3.10.6+, Unity 2022.3)
+// Tools > Basaultus Pooltoy > Setup Window
+//
+// Builds, non-destructively and re-runnably:
+//   * Restriction slider (arms / legs / head): visible limbs follow a proxy skeleton driven by VRC Rotation Constraints
+//     whose weight drops with the slider; walking locks at a threshold; full lock switches tracking to animation;
+//     touch contacts + PhysBone collisions move to the visible (restricted) hands; first-person vision limiter.
+//   * Muscle inflate slider (blend shape "MuscleInflate").
+//   * Touch squish (two Material-Contact receivers feeding the Pooltoy Vinyl shader).
+//   * Nose squeak, limb vinyl creaks (contact velocity), vinyl voice toggle (voice origin moved away + talking creaks).
+//   * Pooltoy PhysBones on the pecs and tail, and a tail parenting fix.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+using VRC.Dynamics;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Avatars.ScriptableObjects;
+using VRC.SDK3.Dynamics.Constraint.Components;
+using VRC.SDK3.Dynamics.Contact.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
+using VRC.SDKBase;
+
+namespace Basaultus.Pooltoy
+{
+    public class BasaultusSetupWindow : EditorWindow
+    {
+        VRCAvatarDescriptor avatar;
+        SkinnedMeshRenderer body;
+        readonly BasaultusBuilder.Options opt = new BasaultusBuilder.Options();
+        Vector2 scroll;
+
+        [MenuItem("Tools/Basaultus Pooltoy/Setup Window")]
+        static void Open() => GetWindow<BasaultusSetupWindow>("Basaultus Setup");
+
+        void OnEnable()
+        {
+            if (avatar == null) avatar = FindObjectsOfType<VRCAvatarDescriptor>().FirstOrDefault();
+            if (avatar != null && body == null) body = BasaultusBuilder.FindBody(avatar);
+        }
+
+        void OnGUI()
+        {
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            EditorGUILayout.LabelField("Basaultus Pooltoy Setup", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Needs VRChat Avatars SDK 3.10.6 or newer (Material Contacts and Advanced Contact Parameters).", MessageType.Info);
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Step 1 - Imports", EditorStyles.boldLabel);
+            if (GUILayout.Button("Configure imports (humanoid rig, textures, sounds)"))
+                BasaultusBuilder.ConfigureImports();
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Step 2 - Avatar", EditorStyles.boldLabel);
+            if (GUILayout.Button("Create avatar in scene"))
+            {
+                avatar = BasaultusBuilder.CreateAvatarInScene();
+                body = BasaultusBuilder.FindBody(avatar);
+            }
+            avatar = (VRCAvatarDescriptor)EditorGUILayout.ObjectField("Avatar", avatar, typeof(VRCAvatarDescriptor), true);
+            body = (SkinnedMeshRenderer)EditorGUILayout.ObjectField("Body mesh", body, typeof(SkinnedMeshRenderer), true);
+            if (avatar != null && body == null && GUILayout.Button("Find body mesh")) body = BasaultusBuilder.FindBody(avatar);
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Restriction", EditorStyles.boldLabel);
+            opt.restrictArms = EditorGUILayout.Toggle("Restrict arms", opt.restrictArms);
+            opt.restrictLegs = EditorGUILayout.Toggle("Restrict legs", opt.restrictLegs);
+            opt.restrictHead = EditorGUILayout.Toggle("Restrict head", opt.restrictHead);
+            opt.armStrength = EditorGUILayout.Slider("Arm strength at 100%", opt.armStrength, 0f, 1f);
+            opt.legStrength = EditorGUILayout.Slider("Leg strength at 100%", opt.legStrength, 0f, 1f);
+            opt.headStrength = EditorGUILayout.Slider("Head strength at 100%", opt.headStrength, 0f, 1f);
+            opt.armRestDown = EditorGUILayout.Slider("Arms rest angle (down)", opt.armRestDown, 0f, 85f);
+            opt.locomotionLock = EditorGUILayout.Slider("Walking locks at", opt.locomotionLock, 0.05f, 1f);
+            opt.trackingLock = EditorGUILayout.Slider("Full tracking lock at", opt.trackingLock, 0.5f, 1f);
+            opt.touchFollowsVisibleHands = EditorGUILayout.Toggle(new GUIContent("Touch follows visible hands",
+                "Moves the hand/finger touch contacts and PhysBone hand colliders onto the restricted (visible) hands."), opt.touchFollowsVisibleHands);
+            opt.visionLimiter = EditorGUILayout.Toggle("Head restriction limits view", opt.visionLimiter);
+            opt.visionCone = EditorGUILayout.Slider("Free view cone (deg)", opt.visionCone, 20f, 110f);
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Features", EditorStyles.boldLabel);
+            opt.squish = EditorGUILayout.Toggle("Touch squish", opt.squish);
+            opt.noseSqueak = EditorGUILayout.Toggle("Nose squeak", opt.noseSqueak);
+            opt.limbCreaks = EditorGUILayout.Toggle("Limb vinyl creaks", opt.limbCreaks);
+            opt.vinylVoice = EditorGUILayout.Toggle("Vinyl voice toggle", opt.vinylVoice);
+            opt.physBones = EditorGUILayout.Toggle("Pec + tail PhysBones", opt.physBones);
+            opt.creakVolume = EditorGUILayout.Slider("Creak volume", opt.creakVolume, 0f, 1.5f);
+
+            EditorGUILayout.Space();
+            using (new EditorGUI.DisabledScope(avatar == null || body == null))
+            {
+                if (GUILayout.Button("Step 3 - Build / Rebuild all systems", GUILayout.Height(32)))
+                    BasaultusBuilder.Build(avatar, body, opt);
+                if (GUILayout.Button("Remove systems"))
+                    BasaultusBuilder.Clean(avatar, true);
+            }
+            EditorGUILayout.EndScrollView();
+        }
+    }
+
+    public static class BasaultusBuilder
+    {
+        public class Options
+        {
+            public bool restrictArms = true, restrictLegs = true, restrictHead = true;
+            public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
+            public float armRestDown = 68f;
+            public float locomotionLock = 0.6f, trackingLock = 0.98f;
+            public bool touchFollowsVisibleHands = true, visionLimiter = true;
+            public float visionCone = 60f;
+            public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
+            public float creakVolume = 1f;
+        }
+
+        public const string Root = "Assets/Basaultus";
+        const string Prefix = "BAS_";
+        const string ProxyPrefix = "BAS_P_";
+        const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
+        static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
+
+        // FBX bone -> Unity humanoid bone (the right side of this rig is named *.L.001)
+        static readonly string[,] HumanMap =
+        {
+            {"Hips","spine"}, {"Spine","spine.001"}, {"Chest","spine.002"}, {"UpperChest","spine.003"}, {"Neck","spine.004"}, {"Head","spine.005"},
+            {"LeftShoulder","shoulder.L"}, {"LeftUpperArm","upper_arm.L"}, {"LeftLowerArm","forearm.L"}, {"LeftHand","hand.L"},
+            {"RightShoulder","shoulder.L.001"}, {"RightUpperArm","upper_arm.L.001"}, {"RightLowerArm","forearm.L.001"}, {"RightHand","hand.L.001"},
+            {"LeftUpperLeg","thigh.L"}, {"LeftLowerLeg","shin.L"}, {"LeftFoot","foot.L"}, {"LeftToes","toe.L"},
+            {"RightUpperLeg","thigh.R"}, {"RightLowerLeg","shin.R"}, {"RightFoot","foot.R"}, {"RightToes","toe.R"},
+            {"Left Thumb Proximal","thumb.01.L"}, {"Left Thumb Intermediate","thumb.02.L"}, {"Left Thumb Distal","thumb.03.L"},
+            {"Left Index Proximal","f_index.01.L"}, {"Left Index Intermediate","f_index.02.L"}, {"Left Index Distal","f_index.03.L"},
+            {"Left Middle Proximal","f_middle.01.L"}, {"Left Middle Intermediate","f_middle.02.L"}, {"Left Middle Distal","f_middle.03.L"},
+            {"Left Ring Proximal","f_ring.01.L"}, {"Left Ring Intermediate","f_ring.02.L"}, {"Left Ring Distal","f_ring.03.L"},
+            {"Left Little Proximal","f_pinky.01.L"}, {"Left Little Intermediate","f_pinky.02.L"}, {"Left Little Distal","f_pinky.03.L"},
+            {"Right Thumb Proximal","thumb.01.L.001"}, {"Right Thumb Intermediate","thumb.02.L.001"}, {"Right Thumb Distal","thumb.03.L.001"},
+            {"Right Index Proximal","f_index.01.L.001"}, {"Right Index Intermediate","f_index.02.L.001"}, {"Right Index Distal","f_index.03.L.001"},
+            {"Right Middle Proximal","f_middle.01.L.001"}, {"Right Middle Intermediate","f_middle.02.L.001"}, {"Right Middle Distal","f_middle.03.L.001"},
+            {"Right Ring Proximal","f_ring.01.L.001"}, {"Right Ring Intermediate","f_ring.02.L.001"}, {"Right Ring Distal","f_ring.03.L.001"},
+            {"Right Little Proximal","f_pinky.01.L.001"}, {"Right Little Intermediate","f_pinky.02.L.001"}, {"Right Little Distal","f_pinky.03.L.001"},
+        };
+
+        // ============================================================================================ imports
+        public static void ConfigureImports()
+        {
+            string fbx = Root + "/Model/Basaultus_Pooltoy_v3.fbx";
+            var imp = AssetImporter.GetAtPath(fbx) as ModelImporter;
+            if (imp == null) { Debug.LogError("[Basaultus] FBX not found at " + fbx); return; }
+            imp.importBlendShapes = true;
+            imp.importNormals = ModelImporterNormals.Import;
+            imp.importTangents = ModelImporterTangents.CalculateMikk;
+            imp.materialImportMode = ModelImporterMaterialImportMode.None;
+            imp.isReadable = false;
+            imp.animationType = ModelImporterAnimationType.Human;
+            imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
+            var hd = imp.humanDescription;
+            hd.human = BuildHumanBones(model);
+            hd.skeleton = BuildSkeleton(model);
+            hd.upperArmTwist = 0.5f; hd.lowerArmTwist = 0.5f; hd.upperLegTwist = 0.5f; hd.lowerLegTwist = 0.5f;
+            hd.armStretch = 0.05f; hd.legStretch = 0.05f; hd.feetSpacing = 0f; hd.hasTranslationDoF = false;
+            imp.humanDescription = hd;
+            imp.SaveAndReimport();
+
+            Tex(Root + "/Textures/Basaultus_BaseColor.png", true, false);
+            Tex(Root + "/Textures/Basaultus_Normal.png", false, true);
+            Tex(Root + "/Textures/Basaultus_Mask.png", false, false);
+            Tex(Root + "/Textures/Basaultus_MetallicSmoothness.png", false, false);
+            foreach (var guid in AssetDatabase.FindAssets("t:AudioClip", new[] { Root + "/Sounds" }))
+            {
+                var ai = AssetImporter.GetAtPath(AssetDatabase.GUIDToAssetPath(guid)) as AudioImporter;
+                if (ai == null) continue;
+                ai.forceToMono = true;
+                var s = ai.defaultSampleSettings;
+                s.loadType = AudioClipLoadType.DecompressOnLoad;
+                s.compressionFormat = AudioCompressionFormat.Vorbis;
+                s.quality = 0.75f;
+                ai.defaultSampleSettings = s;
+                ai.SaveAndReimport();
+            }
+            Debug.Log("[Basaultus] Imports configured (humanoid rig mapped explicitly; the right side of this rig uses *.L.001 names).");
+        }
+
+        static void Tex(string path, bool srgb, bool normal)
+        {
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (ti == null) { Debug.LogWarning("[Basaultus] Missing texture " + path); return; }
+            ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            ti.sRGBTexture = srgb;
+            ti.maxTextureSize = 4096;
+            ti.mipmapEnabled = true;
+            ti.anisoLevel = 4;
+            ti.textureCompression = TextureImporterCompression.CompressedHQ;
+            ti.crunchedCompression = false;
+            ti.streamingMipmaps = true;
+            ti.SaveAndReimport();
+        }
+
+        static HumanBone[] BuildHumanBones(GameObject model)
+        {
+            var names = new HashSet<string>(model.GetComponentsInChildren<Transform>(true).Select(t => t.name));
+            var list = new List<HumanBone>();
+            for (int i = 0; i < HumanMap.GetLength(0); i++)
+            {
+                if (!names.Contains(HumanMap[i, 1])) continue;
+                var hb = new HumanBone { humanName = HumanMap[i, 0], boneName = HumanMap[i, 1] };
+                hb.limit.useDefaultValues = true;
+                list.Add(hb);
+            }
+            return list.ToArray();
+        }
+
+        static SkeletonBone[] BuildSkeleton(GameObject model)
+        {
+            return model.GetComponentsInChildren<Transform>(true).Select(t => new SkeletonBone
+            {
+                name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
+            }).ToArray();
+        }
+
+        // ============================================================================================ scene avatar
+        public static VRCAvatarDescriptor CreateAvatarInScene()
+        {
+            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Basaultus_Pooltoy_v3.fbx");
+            if (fbx == null) { Debug.LogError("[Basaultus] FBX missing."); return null; }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+            go.name = "Basaultus Pooltoy";
+            Undo.RegisterCreatedObjectUndo(go, "Create Basaultus");
+            var desc = go.GetComponent<VRCAvatarDescriptor>();
+            if (desc == null) desc = Undo.AddComponent<VRCAvatarDescriptor>(go);
+            var anim = go.GetComponent<Animator>();
+            if (anim != null && anim.isHuman)
+            {
+                Frame(anim, go.transform, out var fwd, out var up, out var s);
+                var head = anim.GetBoneTransform(HumanBodyBones.Head);
+                desc.ViewPosition = go.transform.InverseTransformPoint(head.position + up * (0.194f * s) + fwd * (0.379f * s));
+            }
+            else Debug.LogWarning("[Basaultus] Run 'Configure imports' first so the model is humanoid.");
+            var smr = FindBody(desc);
+            if (smr != null) { var m = BuildMaterial(); if (m != null) AssignMaterial(smr, m); }
+            Selection.activeGameObject = go;
+            return desc;
+        }
+
+        public static SkinnedMeshRenderer FindBody(VRCAvatarDescriptor desc)
+        {
+            if (desc == null) return null;
+            var smrs = desc.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            foreach (var s in smrs)
+                if (s.sharedMesh != null && s.sharedMesh.GetBlendShapeIndex("MuscleInflate") >= 0) return s;
+            return smrs.OrderByDescending(s => s.sharedMesh != null ? s.sharedMesh.vertexCount : 0).FirstOrDefault();
+        }
+
+        // avatar frame: forward from the toes, up from the root, scale from the head height (model head = 2.1505 m)
+        static void Frame(Animator anim, Transform root, out Vector3 fwd, out Vector3 up, out float s)
+        {
+            up = root.up;
+            var foot = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+            var toe = anim.GetBoneTransform(HumanBodyBones.LeftToes);
+            fwd = (foot != null && toe != null) ? Vector3.ProjectOnPlane(toe.position - foot.position, up) : root.forward;
+            if (fwd.sqrMagnitude < 1e-6f) fwd = root.forward;
+            fwd.Normalize();
+            var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            s = head != null ? Mathf.Max(0.05f, Vector3.Dot(head.position - root.position, up) / 2.1505f) : 1f;
+        }
+
+        // ============================================================================================ build
+        public static void Build(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
+        {
+            var anim = desc.GetComponent<Animator>();
+            if (anim == null || !anim.isHuman)
+            {
+                EditorUtility.DisplayDialog("Basaultus", "The avatar's Animator must be humanoid. Run 'Configure imports' first.", "OK");
+                return;
+            }
+            Undo.SetCurrentGroupName("Basaultus Build");
+            int group = Undo.GetCurrentGroup();
+            Clean(desc, false);
+            var root = desc.transform;
+            UnpackIfNeeded(desc.gameObject);
+            FixTailParent(anim);
+            Frame(anim, root, out var fwd, out var up, out var s);
+
+            var sys = NewNode(Prefix + "Systems", root, root.position, root.rotation).transform;
+            sys.localScale = Vector3.one;
+
+            var mat = BuildMaterial();
+            if (mat != null) AssignMaterial(body, mat);
+
+            if (o.physBones) AddPhysBones(anim, sys, s);
+
+            // ---- restriction proxies
+            var proxies = new Dictionary<Transform, Transform>();
+            var weighted = new List<(Transform proxy, float strength)>();
+            var bones = new HashSet<Transform>(root.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(r => r.bones).Where(b => b != null));
+            if (o.restrictArms)
+            {
+                ProxyChain(anim, HumanBodyBones.LeftUpperArm, bones, proxies, up, o.armRestDown);
+                ProxyChain(anim, HumanBodyBones.RightUpperArm, bones, proxies, up, o.armRestDown);
+                foreach (var hb in new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
+                                           HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand })
+                    AddWeighted(anim, hb, proxies, weighted, o.armStrength);
+            }
+            if (o.restrictLegs)
+            {
+                ProxyChain(anim, HumanBodyBones.LeftUpperLeg, bones, proxies, up, 0f);
+                ProxyChain(anim, HumanBodyBones.RightUpperLeg, bones, proxies, up, 0f);
+                foreach (var hb in new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot,
+                                           HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot })
+                    AddWeighted(anim, hb, proxies, weighted, o.legStrength);
+            }
+            if (o.restrictHead)
+            {
+                ProxyChain(anim, HumanBodyBones.Neck, bones, proxies, up, 0f);
+                AddWeighted(anim, HumanBodyBones.Neck, proxies, weighted, o.headStrength * 0.6f);
+                AddWeighted(anim, HumanBodyBones.Head, proxies, weighted, o.headStrength);
+            }
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var b = smr.bones; bool changed = false;
+                for (int i = 0; i < b.Length; i++)
+                    if (b[i] != null && proxies.TryGetValue(b[i], out var p)) { b[i] = p; changed = true; }
+                if (changed) { Undo.RecordObject(smr, "Rebind to proxies"); smr.bones = b; }
+            }
+            Transform V(HumanBodyBones hb) { var t = anim.GetBoneTransform(hb); return t != null && proxies.TryGetValue(t, out var p) ? p : t; }
+            var realHead = anim.GetBoneTransform(HumanBodyBones.Head);
+            var visHead = V(HumanBodyBones.Head);
+            if (visHead != realHead)
+            {
+                var hc = Undo.AddComponent<VRCHeadChop>(sys.gameObject);
+                hc.globalScaleFactor = 1f;
+                hc.targetBones = new[] { new VRCHeadChop.HeadChopBone { transform = visHead, scaleFactor = 0f, applyCondition = VRCHeadChop.HeadChopBone.ApplyCondition.AlwaysApply } };
+            }
+
+            // ---- touch / creak senders on the visible limbs
+            var palm = new Dictionary<string, Transform>();
+            palm["HandL"] = HandNode(anim, proxies, HumanBodyBones.LeftHand, "HandL", s);
+            palm["HandR"] = HandNode(anim, proxies, HumanBodyBones.RightHand, "HandR", s);
+            palm["FootL"] = NewNode(Prefix + "FootL", V(HumanBodyBones.LeftFoot), V(HumanBodyBones.LeftFoot).position, root.rotation).transform;
+            palm["FootR"] = NewNode(Prefix + "FootR", V(HumanBodyBones.RightFoot), V(HumanBodyBones.RightFoot).position, root.rotation).transform;
+            if (o.touchFollowsVisibleHands && (o.restrictArms))
+                MoveTouchToVisibleHands(desc, anim, proxies, palm, s);
+            if (o.limbCreaks)
+                foreach (var k in LimbKeys)
+                {
+                    var snd = palm[k].GetComponent<VRCContactSender>();
+                    if (snd == null) snd = Sender(palm[k].gameObject, (k.StartsWith("Hand") ? 0.065f : 0.08f) * s, new List<string>());
+                    if (!snd.collisionTags.Contains("BasLimb" + k)) snd.collisionTags.Add("BasLimb" + k);
+                }
+
+            // ---- contacts: squish, nose, limb velocity
+            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
+            Quaternion frameRot = Quaternion.LookRotation(fwd, up);
+            if (o.squish)
+            {
+                var c = root.position + up * (1.35f * s) - fwd * (1.9f * s);
+                var size = new Vector3(Mathf.Min(4.3f * s, 6f), Mathf.Min(3.0f * s, 6f), Mathf.Min(6.0f * s, 6f));
+                var ro = NewNode(Prefix + "SquishOthers", hips, c, frameRot);
+                var rs = NewNode(Prefix + "SquishSelf", hips, c, frameRot);
+                SquishReceiver(ro, "BasSquishO", size, false, true, new List<string> { "Hand", "Finger", "Foot", "Head", "Torso" }, body);
+                SquishReceiver(rs, "BasSquishS", size, true, false, new List<string> { "Hand", "Finger" }, body);
+            }
+            var nosePos = realHead.position + up * (0.184f * s) + fwd * (0.538f * s);
+            var mouthPos = realHead.position + up * (0.07f * s) + fwd * (0.45f * s);
+            AudioSource headAudio = null;
+            if (o.noseSqueak || o.vinylVoice)
+                headAudio = MakeAudio(NewNode(Prefix + "HeadAudio", visHead, mouthPos, root.rotation), 6f, 16f, s);
+            if (o.noseSqueak)
+            {
+                var nose = NewNode(Prefix + "Nose", visHead, nosePos, root.rotation);
+                var r = Undo.AddComponent<VRCContactReceiver>(nose);
+                r.shapeType = ContactBase.ShapeType.Sphere; r.radius = 0.07f * s;
+                r.receiverType = ContactReceiver.ReceiverType.Constant; r.parameter = P_Nose;
+                r.allowSelf = true; r.allowOthers = true; r.localOnly = false;
+                r.collisionTags = new List<string> { "Hand", "Finger" };
+            }
+            var limbAudio = new Dictionary<string, AudioSource>();
+            if (o.limbCreaks)
+            {
+                foreach (var k in LimbKeys)
+                {
+                    bool hand = k.StartsWith("Hand");
+                    var anchor = hand ? chest : hips;
+                    var node = NewNode(Prefix + "LimbRecv_" + k, anchor, anchor.position, frameRot);
+                    var r = Undo.AddComponent<VRCContactReceiver>(node);
+                    r.shapeType = ContactBase.ShapeType.Sphere; r.radius = Mathf.Min((hand ? 2.4f : 1.8f) * s, 3f);
+                    r.receiverType = ContactReceiver.ReceiverType.Proximity; r.parameter = "BasLimb_" + k;
+                    r.allowSelf = true; r.allowOthers = false; r.localOnly = false;
+                    r.collisionTags = new List<string> { "BasLimb" + k };
+                    r.advancedParameters = ContactReceiver.AdvancedParameter.SenderVelocity;
+                    limbAudio[k] = MakeAudio(NewNode(Prefix + "Audio_" + k, palm[k], palm[k].position, root.rotation), 4f, 10f, s);
+                }
+            }
+
+            // ---- vision limiter (first person only)
+            GameObject vision = null;
+            if (o.visionLimiter && o.restrictHead && visHead != realHead)
+                vision = BuildVisionLimiter(anim, sys, visHead, fwd, up, s, o.visionCone);
+
+            // ---- vinyl voice: move the real (voice) head bone far away; the visible head is the proxy
+            VRCPositionConstraint voiceMute = null;
+            if (o.vinylVoice)
+            {
+                var voidT = NewNode(Prefix + "VoiceVoid", sys, root.position - up * 1500f, root.rotation).transform;
+                var muteGo = NewNode(Prefix + "VoiceMute", sys, root.position, root.rotation);
+                voiceMute = Undo.AddComponent<VRCPositionConstraint>(muteGo);
+                voiceMute.TargetTransform = realHead;
+                voiceMute.Sources.Add(new VRCConstraintSource { SourceTransform = voidT, Weight = 1f });
+                voiceMute.AffectsPositionX = voiceMute.AffectsPositionY = voiceMute.AffectsPositionZ = true;
+                voiceMute.PositionOffset = Vector3.zero;
+                voiceMute.PositionAtRest = realHead.localPosition;
+                voiceMute.Locked = true;
+                voiceMute.IsActive = false;              // never activated in the editor; the FX layer turns it on in game
+                if (visHead == realHead)
+                    Debug.LogWarning("[Basaultus] Vinyl voice works best with head restriction enabled (the visible head is then a proxy). Without it the head mesh would follow the voice origin away.");
+            }
+
+            // ---- animator, parameters, menu
+            var fx = GetOrCreateFX(desc);
+            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio);
+            BuildParameters(desc, o);
+            BuildMenu(desc, o);
+
+            EditorUtility.SetDirty(desc);
+            AssetDatabase.SaveAssets();
+            Undo.CollapseUndoOperations(group);
+            Debug.Log($"[Basaultus] Build complete: {proxies.Count} proxy bones, {weighted.Count} restricted joints.");
+        }
+
+        // ============================================================================================ cleanup
+        public static void Clean(VRCAvatarDescriptor desc, bool alsoAnimator)
+        {
+            if (desc == null) return;
+            var root = desc.transform;
+            var all = root.GetComponentsInChildren<Transform>(true);
+            var byName = new Dictionary<string, Transform>();
+            foreach (var t in all) if (!t.name.StartsWith(Prefix) && !byName.ContainsKey(t.name)) byName[t.name] = t;
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var b = smr.bones; bool changed = false;
+                for (int i = 0; i < b.Length; i++)
+                    if (b[i] != null && b[i].name.StartsWith(ProxyPrefix) && byName.TryGetValue(b[i].name.Substring(ProxyPrefix.Length), out var orig))
+                    { b[i] = orig; changed = true; }
+                if (changed) { Undo.RecordObject(smr, "Restore bones"); smr.bones = b; }
+            }
+            foreach (var t in all.Where(t => t != null && t.name.StartsWith(Prefix)).ToArray())
+                if (t != null && (t.parent == null || !t.parent.name.StartsWith(Prefix))) Undo.DestroyObjectImmediate(t.gameObject);
+            // restore descriptor hand / finger colliders that this tool disabled
+            Undo.RecordObject(desc, "Restore colliders");
+            desc.collider_handL = Restore(desc.collider_handL); desc.collider_handR = Restore(desc.collider_handR);
+            desc.collider_fingerIndexL = Restore(desc.collider_fingerIndexL); desc.collider_fingerIndexR = Restore(desc.collider_fingerIndexR);
+            desc.collider_fingerMiddleL = Restore(desc.collider_fingerMiddleL); desc.collider_fingerMiddleR = Restore(desc.collider_fingerMiddleR);
+            desc.collider_fingerRingL = Restore(desc.collider_fingerRingL); desc.collider_fingerRingR = Restore(desc.collider_fingerRingR);
+            desc.collider_fingerLittleL = Restore(desc.collider_fingerLittleL); desc.collider_fingerLittleR = Restore(desc.collider_fingerLittleR);
+            if (alsoAnimator)
+            {
+                var fxL = desc.baseAnimationLayers?.FirstOrDefault(l => l.type == VRCAvatarDescriptor.AnimLayerType.FX);
+                if (fxL.HasValue && fxL.Value.animatorController is AnimatorController fx) RemoveBasLayers(fx);
+                if (desc.expressionParameters != null)
+                {
+                    Undo.RecordObject(desc.expressionParameters, "Remove params");
+                    desc.expressionParameters.parameters = (desc.expressionParameters.parameters ?? new VRCExpressionParameters.Parameter[0])
+                        .Where(p => p == null || !p.name.StartsWith(Prefix)).ToArray();
+                    EditorUtility.SetDirty(desc.expressionParameters);
+                }
+                if (desc.expressionsMenu != null)
+                {
+                    Undo.RecordObject(desc.expressionsMenu, "Remove menu");
+                    desc.expressionsMenu.controls.RemoveAll(c => c != null && c.name == "Basaultus");
+                    EditorUtility.SetDirty(desc.expressionsMenu);
+                }
+                AssetDatabase.SaveAssets();
+                Debug.Log("[Basaultus] Systems removed.");
+            }
+        }
+
+        static VRCAvatarDescriptor.ColliderConfig Restore(VRCAvatarDescriptor.ColliderConfig c)
+        {
+            if (c.state == VRCAvatarDescriptor.ColliderConfig.State.Disabled) c.state = VRCAvatarDescriptor.ColliderConfig.State.Automatic;
+            return c;
+        }
+
+        // ============================================================================================ helpers
+        static GameObject NewNode(string name, Transform parent, Vector3 worldPos, Quaternion worldRot)
+        {
+            var go = new GameObject(name);
+            Undo.RegisterCreatedObjectUndo(go, "Basaultus node");
+            var t = go.transform;
+            t.SetParent(parent, false);
+            t.position = worldPos;
+            t.rotation = worldRot;
+            var ls = parent != null ? parent.lossyScale : Vector3.one;
+            t.localScale = new Vector3(1f / Mathf.Max(ls.x, 1e-6f), 1f / Mathf.Max(ls.y, 1e-6f), 1f / Mathf.Max(ls.z, 1e-6f));
+            return go;
+        }
+
+        static void UnpackIfNeeded(GameObject go)
+        {
+            if (!PrefabUtility.IsPartOfPrefabInstance(go)) return;
+            var rootGo = PrefabUtility.GetOutermostPrefabInstanceRoot(go);
+            PrefabUtility.UnpackPrefabInstance(rootGo, PrefabUnpackMode.Completely, InteractionMode.UserAction);
+        }
+
+        // this rig's tail chain starts at the armature root, so it would not follow the hips; parent it to the hips
+        static void FixTailParent(Animator anim)
+        {
+            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            var tail = FindTailRoot(anim);
+            if (tail == null || hips == null || tail.IsChildOf(hips)) return;
+            Undo.SetTransformParent(tail, hips, "Parent tail to hips");
+            Debug.Log("[Basaultus] Tail root re-parented under the hips so the tail follows the body.");
+        }
+
+        static Transform FindTailRoot(Animator anim)
+        {
+            return anim.transform.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "spine.006");
+        }
+
+        static bool SubtreeHasBone(Transform t, HashSet<Transform> bones)
+        {
+            if (bones.Contains(t)) return true;
+            foreach (Transform c in t) if (SubtreeHasBone(c, bones)) return true;
+            return false;
+        }
+
+        static void ProxyChain(Animator anim, HumanBodyBones rootBone, HashSet<Transform> bones, Dictionary<Transform, Transform> map, Vector3 up, float lowerAngle)
+        {
+            var src = anim.GetBoneTransform(rootBone);
+            if (src == null || src.parent == null) return;
+            var proxyRoot = CloneRecursive(src, src.parent, bones, map);
+            if (lowerAngle > 0f)
+            {
+                // arms rest pose: lowered toward the sides instead of the T-pose
+                var child = anim.GetBoneTransform(rootBone == HumanBodyBones.LeftUpperArm ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                if (child != null)
+                {
+                    var dir = (child.position - src.position).normalized;
+                    var axis = Vector3.Cross(dir, -up);
+                    if (axis.sqrMagnitude > 1e-6f)
+                    {
+                        var restWorld = Quaternion.AngleAxis(lowerAngle, axis.normalized) * src.rotation;
+                        var restLocal = Quaternion.Inverse(src.parent.rotation) * restWorld;
+                        proxyRoot.GetComponent<VRCRotationConstraint>().RotationAtRest = restLocal.eulerAngles;
+                    }
+                }
+            }
+        }
+
+        static Transform CloneRecursive(Transform src, Transform parent, HashSet<Transform> bones, Dictionary<Transform, Transform> map)
+        {
+            var go = new GameObject(ProxyPrefix + src.name);
+            Undo.RegisterCreatedObjectUndo(go, "Proxy bone");
+            var t = go.transform;
+            t.SetParent(parent, false);
+            t.localPosition = src.localPosition;
+            t.localRotation = src.localRotation;
+            t.localScale = src.localScale;
+            map[src] = t;
+            var rc = go.AddComponent<VRCRotationConstraint>();
+            rc.Sources.Add(new VRCConstraintSource { SourceTransform = src, Weight = 1f });
+            rc.SolveInLocalSpace = true;
+            rc.AffectsRotationX = rc.AffectsRotationY = rc.AffectsRotationZ = true;
+            rc.RotationAtRest = src.localEulerAngles;
+            rc.RotationOffset = Vector3.zero;
+            rc.GlobalWeight = 1f;
+            rc.IsActive = true;
+            rc.Locked = true;
+            foreach (Transform c in src)
+                if (!c.name.StartsWith(Prefix) && SubtreeHasBone(c, bones)) CloneRecursive(c, t, bones, map);
+            return t;
+        }
+
+        static void AddWeighted(Animator anim, HumanBodyBones hb, Dictionary<Transform, Transform> map, List<(Transform, float)> list, float strength)
+        {
+            var t = anim.GetBoneTransform(hb);
+            if (t != null && map.TryGetValue(t, out var p)) list.Add((p, Mathf.Clamp01(strength)));
+        }
+
+        static Transform HandNode(Animator anim, Dictionary<Transform, Transform> map, HumanBodyBones handBone, string key, float s)
+        {
+            var hand = anim.GetBoneTransform(handBone);
+            var vis = map.TryGetValue(hand, out var p) ? p : hand;
+            var mid = anim.GetBoneTransform(handBone == HumanBodyBones.LeftHand ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+            var pos = mid != null ? Vector3.Lerp(hand.position, mid.position, 0.55f) : hand.position;
+            return NewNode(Prefix + key, vis, pos, anim.transform.rotation).transform;
+        }
+
+        static VRCContactSender Sender(GameObject go, float radius, List<string> tags)
+        {
+            var snd = Undo.AddComponent<VRCContactSender>(go);
+            snd.shapeType = ContactBase.ShapeType.Sphere;
+            snd.radius = radius;
+            snd.localOnly = false;
+            snd.collisionTags = tags;
+            return snd;
+        }
+
+        static void MoveTouchToVisibleHands(VRCAvatarDescriptor desc, Animator anim, Dictionary<Transform, Transform> map, Dictionary<string, Transform> palm, float s)
+        {
+            Undo.RecordObject(desc, "Move touch colliders");
+            desc.collider_handL = Disabled(desc.collider_handL); desc.collider_handR = Disabled(desc.collider_handR);
+            desc.collider_fingerIndexL = Disabled(desc.collider_fingerIndexL); desc.collider_fingerIndexR = Disabled(desc.collider_fingerIndexR);
+            desc.collider_fingerMiddleL = Disabled(desc.collider_fingerMiddleL); desc.collider_fingerMiddleR = Disabled(desc.collider_fingerMiddleR);
+            desc.collider_fingerRingL = Disabled(desc.collider_fingerRingL); desc.collider_fingerRingR = Disabled(desc.collider_fingerRingR);
+            desc.collider_fingerLittleL = Disabled(desc.collider_fingerLittleL); desc.collider_fingerLittleR = Disabled(desc.collider_fingerLittleR);
+            foreach (var side in new[] { "L", "R" })
+            {
+                var h = palm["Hand" + side];
+                Sender(h.gameObject, 0.065f * s, new List<string> { "Hand", "Hand" + side });
+                GlobalCollider(h.gameObject, 0.065f * s);
+                var distal = anim.GetBoneTransform(side == "L" ? HumanBodyBones.LeftIndexDistal : HumanBodyBones.RightIndexDistal);
+                if (distal == null) continue;
+                var vis = map.TryGetValue(distal, out var p) ? p : distal;
+                var tip = distal.childCount > 0 ? distal.GetChild(0).position : distal.position + (distal.position - distal.parent.position) * 0.8f;
+                var node = NewNode(Prefix + "IndexTip" + side, vis, Vector3.Lerp(distal.position, tip, 0.6f), anim.transform.rotation);
+                Sender(node, 0.022f * s, new List<string> { "Finger", "Finger" + side, "FingerIndex", "FingerIndex" + side });
+                GlobalCollider(node, 0.022f * s);
+            }
+        }
+
+        static VRCAvatarDescriptor.ColliderConfig Disabled(VRCAvatarDescriptor.ColliderConfig c)
+        {
+            c.state = VRCAvatarDescriptor.ColliderConfig.State.Disabled;
+            return c;
+        }
+
+        static void GlobalCollider(GameObject go, float radius)
+        {
+            var col = Undo.AddComponent<VRCPhysBoneCollider>(go);
+            var so = new SerializedObject(col);
+            SetInt(so, "shapeType", 0);                 // Sphere
+            SetFloat(so, "radius", radius);
+            SetInt(so, "globalCollision", 1);           // AdvancedBool.True
+            SetBool(so, "globalCollisionAllowSelf", true);
+            SetBool(so, "globalCollisionAllowOthers", true);
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void SetInt(SerializedObject so, string n, int v) { var p = so.FindProperty(n); if (p != null) { if (p.propertyType == SerializedPropertyType.Enum) p.enumValueIndex = v; else p.intValue = v; } }
+        static void SetFloat(SerializedObject so, string n, float v) { var p = so.FindProperty(n); if (p != null) p.floatValue = v; }
+        static void SetBool(SerializedObject so, string n, bool v) { var p = so.FindProperty(n); if (p != null) p.boolValue = v; }
+
+        static void SquishReceiver(GameObject go, string name, Vector3 size, bool self, bool others, List<string> tags, SkinnedMeshRenderer body)
+        {
+            var r = Undo.AddComponent<VRCContactReceiver>(go);
+            r.shapeType = ContactBase.ShapeType.Box;
+            r.size = size;
+            r.receiverType = ContactReceiver.ReceiverType.Proximity;
+            r.parameter = name;
+            r.separateShaderParameter = name;
+            r.writeToMaterials = true;
+            r.shaderTargetRenderers = new Renderer[] { body };
+            r.allowSelf = self; r.allowOthers = others; r.localOnly = false;
+            r.collisionTags = tags;
+        }
+
+        static AudioSource MakeAudio(GameObject go, float gain, float far, float s)
+        {
+            var a = Undo.AddComponent<AudioSource>(go);
+            a.playOnAwake = false; a.loop = false; a.spatialBlend = 1f; a.dopplerLevel = 0f;
+            a.rolloffMode = AudioRolloffMode.Logarithmic; a.minDistance = 0.5f * s; a.maxDistance = far; a.volume = 1f;
+            var spat = Undo.AddComponent<VRCSpatialAudioSource>(go);
+            var so = new SerializedObject(spat);
+            SetFloat(so, "Gain", gain); SetFloat(so, "Far", far); SetFloat(so, "Near", 0.3f * s);
+            SetBool(so, "EnableSpatialization", true);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return a;
+        }
+
+        // ============================================================================================ PhysBones
+        static void AddPhysBones(Animator anim, Transform sys, float s)
+        {
+            var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
+            if (chest != null)
+                foreach (Transform c in chest.Cast<Transform>().ToList())
+                    if (c.name.ToLowerInvariant().Contains("breast") && c.childCount > 0)
+                    {
+                        // inflatable pecs: buoyant (almost no gravity), springy rebound, squishy, limited swing
+                        var pb = NewPhysBone(sys, c);
+                        pb.pull = 0.32f; pb.spring = 0.6f; pb.stiffness = 0.3f;
+                        pb.gravity = 0.02f; pb.gravityFalloff = 0.8f;
+                        pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.45f;
+                        pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = 28f;
+                        pb.radius = 0.16f * s / Mathf.Max(c.lossyScale.x, 1e-6f);
+                        pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
+                        pb.grabMovement = 0.5f;
+                        pb.maxStretch = 0.12f; pb.maxSquish = 0.35f; pb.stretchMotion = 0.6f;
+                    }
+            var tail = FindTailRoot(anim);
+            if (tail != null)
+            {
+                // inflated tube: holds its shape (stiff), light sag, bouncy, barely stretches, squishes a bit
+                var pb = NewPhysBone(sys, tail);
+                pb.pull = 0.22f; pb.spring = 0.5f; pb.stiffness = 0.62f;
+                pb.gravity = 0.07f; pb.gravityFalloff = 0.55f;
+                pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.35f;
+                pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = 22f;
+                pb.radius = 0.42f * s / Mathf.Max(tail.lossyScale.x, 1e-6f);
+                pb.radiusCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.18f));
+                pb.allowPosing = VRCPhysBoneBase.AdvancedBool.True;
+                pb.grabMovement = 0.6f;
+                pb.maxStretch = 0.08f; pb.maxSquish = 0.25f; pb.stretchMotion = 0.5f;
+            }
+        }
+
+        static VRCPhysBone NewPhysBone(Transform sys, Transform rootBone)
+        {
+            // sibling of the chain root (same lossy scale as the bone, but not part of the simulated chain)
+            var go = new GameObject(Prefix + "PB_" + rootBone.name);
+            Undo.RegisterCreatedObjectUndo(go, "PhysBone node");
+            go.transform.SetParent(rootBone.parent != null ? rootBone.parent : sys, false);
+            go.transform.localPosition = rootBone.localPosition;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            var pb = Undo.AddComponent<VRCPhysBone>(go);
+            pb.rootTransform = rootBone;
+            pb.version = VRCPhysBoneBase.Version.Version_1_1;
+            pb.integrationType = VRCPhysBoneBase.IntegrationType.Advanced;
+            pb.allowCollision = VRCPhysBoneBase.AdvancedBool.True;
+            pb.allowGrabbing = VRCPhysBoneBase.AdvancedBool.True;
+            pb.snapToHand = false;
+            pb.isAnimated = false;
+            pb.resetWhenDisabled = false;
+            return pb;
+        }
+
+        // ============================================================================================ vision limiter
+        static GameObject BuildVisionLimiter(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, float cone)
+        {
+            var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
+            var go = NewNode(Prefix + "VisionLimiter", sys, neck.position, Quaternion.LookRotation(fwd, up));
+            go.transform.localScale = Vector3.one * (1.15f * s);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = SphereMesh();
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = VisionMaterial(cone);
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            var pc = go.AddComponent<VRCPositionConstraint>();
+            pc.Sources.Add(new VRCConstraintSource { SourceTransform = neck, Weight = 1f });
+            pc.AffectsPositionX = pc.AffectsPositionY = pc.AffectsPositionZ = true;
+            pc.ActivateConstraint();
+            var rc = go.AddComponent<VRCRotationConstraint>();
+            rc.Sources.Add(new VRCConstraintSource { SourceTransform = visHead, Weight = 1f });
+            rc.AffectsRotationX = rc.AffectsRotationY = rc.AffectsRotationZ = true;
+            rc.ActivateConstraint();    // keeps the current offset: the sphere's +Z follows where the restricted head faces
+            go.SetActive(false);
+            return go;
+        }
+
+        static Mesh SphereMesh()
+        {
+            string path = Folder("Generated") + "/BAS_VisionSphere.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null) return existing;
+            const int lat = 18, lon = 32;
+            var v = new List<Vector3>(); var tri = new List<int>();
+            for (int i = 0; i <= lat; i++)
+            {
+                float th = Mathf.PI * i / lat;
+                for (int j = 0; j <= lon; j++)
+                {
+                    float ph = 2 * Mathf.PI * j / lon;
+                    v.Add(new Vector3(Mathf.Sin(th) * Mathf.Cos(ph), Mathf.Cos(th), Mathf.Sin(th) * Mathf.Sin(ph)));
+                }
+            }
+            for (int i = 0; i < lat; i++)
+                for (int j = 0; j < lon; j++)
+                {
+                    int a = i * (lon + 1) + j, b = a + lon + 1;
+                    tri.Add(a); tri.Add(b); tri.Add(a + 1);
+                    tri.Add(a + 1); tri.Add(b); tri.Add(b + 1);
+                }
+            var m = new Mesh { name = "BAS_VisionSphere" };
+            m.SetVertices(v); m.SetTriangles(tri, 0); m.RecalculateNormals(); m.RecalculateBounds();
+            AssetDatabase.CreateAsset(m, path);
+            return m;
+        }
+
+        static Material VisionMaterial(float cone)
+        {
+            string path = Folder("Generated") + "/BAS_VisionLimit.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            var sh = Shader.Find("Basaultus/Vision Limit");
+            if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
+            mat.shader = sh;
+            mat.SetFloat("_Cone", cone);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        // ============================================================================================ material
+        static Material BuildMaterial()
+        {
+            var sh = Shader.Find("Basaultus/Pooltoy Vinyl Squish");
+            if (sh == null) { Debug.LogError("[Basaultus] Shader 'Basaultus/Pooltoy Vinyl Squish' not found."); return null; }
+            string path = Folder("Generated") + "/Basaultus_Vinyl.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
+            mat.shader = sh;
+            mat.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/Basaultus_BaseColor.png"));
+            mat.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/Basaultus_Normal.png"));
+            mat.SetTexture("_MaskMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/Basaultus_Mask.png"));
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        static void AssignMaterial(SkinnedMeshRenderer smr, Material m)
+        {
+            Undo.RecordObject(smr, "Assign material");
+            var mats = smr.sharedMaterials;
+            if (mats == null || mats.Length == 0) mats = new Material[1];
+            for (int i = 0; i < mats.Length; i++) mats[i] = m;
+            smr.sharedMaterials = mats;
+        }
+
+        static string Folder(string sub)
+        {
+            string p = Root + "/" + sub;
+            if (!AssetDatabase.IsValidFolder(p)) AssetDatabase.CreateFolder(Root, sub);
+            return p;
+        }
+
+        // ============================================================================================ animator
+        static AnimatorController GetOrCreateFX(VRCAvatarDescriptor desc)
+        {
+            Undo.RecordObject(desc, "FX layer");
+            desc.customizeAnimationLayers = true;
+            var layers = desc.baseAnimationLayers;
+            if (layers == null || layers.Length == 0)
+            {
+                layers = new[]
+                {
+                    new VRCAvatarDescriptor.CustomAnimLayer { type = VRCAvatarDescriptor.AnimLayerType.Base, isDefault = true, isEnabled = true },
+                    new VRCAvatarDescriptor.CustomAnimLayer { type = VRCAvatarDescriptor.AnimLayerType.Additive, isDefault = true, isEnabled = true },
+                    new VRCAvatarDescriptor.CustomAnimLayer { type = VRCAvatarDescriptor.AnimLayerType.Gesture, isDefault = true, isEnabled = true },
+                    new VRCAvatarDescriptor.CustomAnimLayer { type = VRCAvatarDescriptor.AnimLayerType.Action, isDefault = true, isEnabled = true },
+                    new VRCAvatarDescriptor.CustomAnimLayer { type = VRCAvatarDescriptor.AnimLayerType.FX, isDefault = true, isEnabled = true },
+                };
+            }
+            int idx = Array.FindIndex(layers, l => l.type == VRCAvatarDescriptor.AnimLayerType.FX);
+            if (idx < 0)
+            {
+                layers = layers.Concat(new[] { new VRCAvatarDescriptor.CustomAnimLayer { type = VRCAvatarDescriptor.AnimLayerType.FX, isDefault = true, isEnabled = true } }).ToArray();
+                idx = layers.Length - 1;
+            }
+            var L = layers[idx];
+            string gen = Folder("Generated");
+            AnimatorController fx = L.isDefault ? null : L.animatorController as AnimatorController;
+            if (fx == null)
+            {
+                string p = gen + "/BAS_FX.controller";
+                fx = AssetDatabase.LoadAssetAtPath<AnimatorController>(p) ?? AnimatorController.CreateAnimatorControllerAtPath(p);
+            }
+            else if (!AssetDatabase.GetAssetPath(fx).StartsWith(gen))
+            {
+                // never edit the user's own controller in place: work on a copy
+                string copy = AssetDatabase.GenerateUniqueAssetPath(gen + "/" + fx.name + "_BAS.controller");
+                AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(fx), copy);
+                fx = AssetDatabase.LoadAssetAtPath<AnimatorController>(copy);
+            }
+            L.animatorController = fx; L.isDefault = false; L.isEnabled = true;
+            layers[idx] = L;
+            desc.baseAnimationLayers = layers;
+            return fx;
+        }
+
+        static void RemoveBasLayers(AnimatorController c)
+        {
+            for (int i = c.layers.Length - 1; i >= 0; i--)
+                if (c.layers[i].name.StartsWith("BAS ")) c.RemoveLayer(i);
+            foreach (var p in c.parameters.Where(p => p.name.StartsWith(Prefix) || p.name.StartsWith("BasLimb_")).ToArray())
+                c.RemoveParameter(p);
+            EditorUtility.SetDirty(c);
+        }
+
+        static AnimatorStateMachine NewLayer(AnimatorController c, string name)
+        {
+            var sm = new AnimatorStateMachine { name = name, hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(sm, AssetDatabase.GetAssetPath(c));
+            c.AddLayer(new AnimatorControllerLayer { name = name, defaultWeight = 1f, stateMachine = sm });
+            return sm;
+        }
+
+        static AnimatorState St(AnimatorStateMachine sm, string name, Motion m, int x, int y)
+        {
+            var st = sm.AddState(name, new Vector3(x, y, 0));
+            st.writeDefaultValues = false;
+            st.motion = m;
+            return st;
+        }
+
+        static AnimatorStateTransition Tr(AnimatorState a, AnimatorState b, float exitTime = -1f)
+        {
+            var t = a.AddTransition(b);
+            t.hasExitTime = exitTime >= 0f;
+            t.exitTime = Mathf.Max(exitTime, 0f);
+            t.duration = 0f;
+            t.hasFixedDuration = true;
+            t.offset = 0f;
+            t.interruptionSource = TransitionInterruptionSource.None;
+            return t;
+        }
+
+        static void Param(AnimatorController c, string name, AnimatorControllerParameterType type)
+        {
+            if (c.parameters.Any(p => p.name == name)) return;
+            c.AddParameter(name, type);
+        }
+
+        static AnimationClip Clip(string name, params (string path, Type type, string prop, float value)[] curves)
+        {
+            string path = Folder("Generated") + "/" + name + ".anim";
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            if (clip == null) { clip = new AnimationClip(); AssetDatabase.CreateAsset(clip, path); }
+            clip.ClearCurves();
+            foreach (var (p, t, prop, val) in curves)
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(p, t, prop), AnimationCurve.Constant(0f, 1f / 60f, val));
+            EditorUtility.SetDirty(clip);
+            return clip;
+        }
+
+        static BlendTree Tree1D(AnimatorController c, string name, string param, AnimationClip a, AnimationClip b)
+        {
+            var bt = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = param, useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(bt, AssetDatabase.GetAssetPath(c));
+            bt.AddChild(a, 0f);
+            bt.AddChild(b, 1f);
+            return bt;
+        }
+
+        static void PlayAudio(AnimatorState st, AudioSource src, Transform root, AudioClip[] clips, Vector2 vol, Vector2 pitch, VRC_AnimatorPlayAudio.Order order)
+        {
+            var pa = st.AddStateMachineBehaviour<VRCAnimatorPlayAudio>();
+            pa.Source = src;
+            pa.SourcePath = AnimationUtility.CalculateTransformPath(src.transform, root);
+            pa.Clips = clips;
+            pa.PlaybackOrder = order;
+            pa.Volume = vol; pa.VolumeApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
+            pa.Pitch = pitch; pa.PitchApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
+            pa.ClipsApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
+            pa.Loop = false; pa.LoopApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
+            pa.PlayOnEnter = true; pa.StopOnEnter = false; pa.PlayOnExit = false; pa.StopOnExit = false;
+            pa.DelayInSeconds = 0f;
+        }
+
+        static AudioClip[] Sounds(string prefix)
+        {
+            return AssetDatabase.FindAssets(prefix + " t:AudioClip", new[] { Root + "/Sounds" })
+                .Select(g => AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(g)))
+                .Where(a => a != null && a.name.StartsWith(prefix)).OrderBy(a => a.name).ToArray();
+        }
+
+        static void BuildLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, List<(Transform proxy, float strength)> weighted,
+                                Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio)
+        {
+            RemoveBasLayers(fx);
+            Param(fx, P_Restrict, AnimatorControllerParameterType.Float);
+            Param(fx, P_Inflate, AnimatorControllerParameterType.Float);
+            Param(fx, P_Voice, AnimatorControllerParameterType.Bool);
+            Param(fx, P_Nose, AnimatorControllerParameterType.Bool);
+            Param(fx, "IsLocal", AnimatorControllerParameterType.Bool);
+            Param(fx, "Voice", AnimatorControllerParameterType.Float);
+            string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
+            var wait = Clip("BAS_Wait1s", (Path(root.Find(Prefix + "Systems")), typeof(Transform), "m_LocalScale.x", 1f));
+            var waitCurve = AnimationUtility.GetEditorCurve(wait, AnimationUtility.GetCurveBindings(wait)[0]);
+            waitCurve.AddKey(1f, 1f);
+            AnimationUtility.SetEditorCurve(wait, AnimationUtility.GetCurveBindings(wait)[0], waitCurve);
+
+            // ---------- restriction (visual): proxy constraint weights
+            if (weighted.Count > 0)
+            {
+                var c0 = Clip("BAS_Restrict_0", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f)).ToArray());
+                var c1 = Clip("BAS_Restrict_100", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f - w.strength)).ToArray());
+                var sm = NewLayer(fx, "BAS Restriction");
+                sm.defaultState = St(sm, "Restrict", Tree1D(fx, "BAS Restrict Blend", P_Restrict, c0, c1), 300, 100);
+            }
+            // ---------- restriction (functional): walking lock
+            {
+                var sm = NewLayer(fx, "BAS Restriction Locomotion");
+                var idle = St(sm, "Idle", wait, 300, 0);
+                var lck = St(sm, "Walking Locked", wait, 300, 100);
+                var unl = St(sm, "Unlock", wait, 300, 200);
+                lck.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
+                unl.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
+                sm.defaultState = idle;
+                Tr(idle, lck).AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict);
+                Tr(lck, unl).AddCondition(AnimatorConditionMode.Less, o.locomotionLock - 0.05f, P_Restrict);
+                Tr(unl, lck).AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict);
+                Tr(unl, idle, 0.05f);
+            }
+            // ---------- restriction (functional): full tracking lock, re-applied every second (emotes / jumps reset tracking)
+            {
+                var sm = NewLayer(fx, "BAS Restriction Tracking");
+                var idle = St(sm, "Idle", wait, 300, 0);
+                var la = St(sm, "Locked A", wait, 300, 100);
+                var lb = St(sm, "Locked B", wait, 550, 100);
+                var unl = St(sm, "Unlock", wait, 300, 200);
+                foreach (var st in new[] { la, lb })
+                {
+                    var tc = st.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
+                    tc.trackingHead = tc.trackingLeftHand = tc.trackingRightHand = tc.trackingHip = tc.trackingLeftFoot = tc.trackingRightFoot =
+                        VRC_AnimatorTrackingControl.TrackingType.Animation;
+                }
+                var tu = unl.AddStateMachineBehaviour<VRCAnimatorTrackingControl>();
+                tu.trackingHead = tu.trackingLeftHand = tu.trackingRightHand = tu.trackingHip = tu.trackingLeftFoot = tu.trackingRightFoot =
+                    VRC_AnimatorTrackingControl.TrackingType.Tracking;
+                sm.defaultState = idle;
+                Tr(idle, la).AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict);
+                Tr(la, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, P_Restrict);
+                Tr(lb, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, P_Restrict);
+                Tr(la, lb, 1f);
+                Tr(lb, la, 1f);
+                Tr(unl, la).AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict);
+                Tr(unl, idle, 0.05f);
+            }
+            // ---------- vision limiter (wearer only)
+            if (vision != null)
+            {
+                var off = Clip("BAS_Vision_Off", (Path(vision.transform), typeof(GameObject), "m_IsActive", 0f));
+                var on = Clip("BAS_Vision_On", (Path(vision.transform), typeof(GameObject), "m_IsActive", 1f));
+                var sm = NewLayer(fx, "BAS Vision Limit");
+                var a = St(sm, "Off", off, 300, 0);
+                var b = St(sm, "On", on, 300, 100);
+                sm.defaultState = a;
+                var t1 = Tr(a, b);
+                t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
+                t1.AddCondition(AnimatorConditionMode.Greater, 0.02f, P_Restrict);
+                Tr(b, a).AddCondition(AnimatorConditionMode.Less, 0.015f, P_Restrict);
+                Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
+            }
+            // ---------- muscle inflate
+            {
+                string bodyPath = Path(body.transform);
+                var i0 = Clip("BAS_Inflate_0", (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 0f));
+                var i1 = Clip("BAS_Inflate_100", (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 100f));
+                var sm = NewLayer(fx, "BAS Inflate");
+                sm.defaultState = St(sm, "Inflate", Tree1D(fx, "BAS Inflate Blend", P_Inflate, i0, i1), 300, 100);
+            }
+            // ---------- nose squeak
+            if (o.noseSqueak && headAudio != null)
+            {
+                var clips = Sounds("nose_squeak");
+                var sm = NewLayer(fx, "BAS Nose Squeak");
+                var idle = St(sm, "Idle", wait, 300, 0);
+                var sq = St(sm, "Squeak", wait, 300, 100);
+                PlayAudio(sq, headAudio, root, clips, new Vector2(0.85f, 1f), new Vector2(0.93f, 1.08f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                sm.defaultState = idle;
+                Tr(idle, sq).AddCondition(AnimatorConditionMode.If, 0f, P_Nose);
+                Tr(sq, idle, 0.12f).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Nose);
+            }
+            // ---------- limb creaks: hand / foot speed relative to the chest / hips (contact Advanced Parameters)
+            if (o.limbCreaks)
+            {
+                var clips = Sounds("limb_creak");
+                foreach (var k in LimbKeys)
+                {
+                    if (!limbAudio.TryGetValue(k, out var src)) continue;
+                    string vp = "BasLimb_" + k + "_SenderVelocityMagnitude";
+                    Param(fx, vp, AnimatorControllerParameterType.Float);
+                    Param(fx, "BasLimb_" + k, AnimatorControllerParameterType.Float);
+                    bool hand = k.StartsWith("Hand");
+                    float t1 = hand ? 0.9f : 1.1f, t2 = hand ? 2.2f : 2.6f;
+                    var sm = NewLayer(fx, "BAS Creak " + k);
+                    var idle = St(sm, "Idle", wait, 300, 0);
+                    var soft = St(sm, "Soft", wait, 150, 120);
+                    var hard = St(sm, "Hard", wait, 450, 120);
+                    PlayAudio(soft, src, root, clips, new Vector2(0.25f, 0.4f) * o.creakVolume, new Vector2(0.95f, 1.12f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    PlayAudio(hard, src, root, clips, new Vector2(0.6f, 0.85f) * o.creakVolume, new Vector2(0.85f, 1.0f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    sm.defaultState = idle;
+                    Tr(idle, hard).AddCondition(AnimatorConditionMode.Greater, t2, vp);
+                    Tr(idle, soft).AddCondition(AnimatorConditionMode.Greater, t1, vp);
+                    Tr(soft, idle, 0.35f);
+                    Tr(hard, idle, 0.45f);
+                }
+            }
+            // ---------- vinyl voice: mute (move voice origin away) + talking creaks
+            if (o.vinylVoice && voiceMute != null && headAudio != null)
+            {
+                string mp = Path(voiceMute.transform);
+                var off = Clip("BAS_VoiceMute_Off", (mp, typeof(VRCPositionConstraint), "IsActive", 0f));
+                var on = Clip("BAS_VoiceMute_On", (mp, typeof(VRCPositionConstraint), "IsActive", 1f));
+                var sm = NewLayer(fx, "BAS Vinyl Voice");
+                var a = St(sm, "Voice Normal", off, 300, 0);
+                var b = St(sm, "Voice Muted", on, 300, 100);
+                sm.defaultState = a;
+                Tr(a, b).AddCondition(AnimatorConditionMode.If, 0f, P_Voice);
+                Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Voice);
+
+                var clips = Sounds("voice_creak");
+                var sm2 = NewLayer(fx, "BAS Vinyl Voice Sounds");
+                var silent = St(sm2, "Silent", wait, 300, 0);
+                var ta = St(sm2, "Talk A", wait, 150, 120);
+                var tb = St(sm2, "Talk B", wait, 450, 120);
+                PlayAudio(ta, headAudio, root, clips, new Vector2(0.8f, 1f), new Vector2(0.88f, 1.18f), VRC_AnimatorPlayAudio.Order.Random);
+                PlayAudio(tb, headAudio, root, clips, new Vector2(0.8f, 1f), new Vector2(0.88f, 1.18f), VRC_AnimatorPlayAudio.Order.Random);
+                sm2.defaultState = silent;
+                var go1 = Tr(silent, ta);
+                go1.AddCondition(AnimatorConditionMode.If, 0f, P_Voice);
+                go1.AddCondition(AnimatorConditionMode.Greater, 0.12f, "Voice");
+                foreach (var st in new[] { ta, tb })
+                {
+                    Tr(st, silent).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Voice);
+                    Tr(st, silent, 0.16f).AddCondition(AnimatorConditionMode.Less, 0.06f, "Voice");
+                }
+                Tr(ta, tb, 0.18f).AddCondition(AnimatorConditionMode.Greater, 0.06f, "Voice");
+                Tr(tb, ta, 0.21f).AddCondition(AnimatorConditionMode.Greater, 0.06f, "Voice");
+            }
+            EditorUtility.SetDirty(fx);
+        }
+
+        // ============================================================================================ parameters & menu
+        static void BuildParameters(VRCAvatarDescriptor desc, Options o)
+        {
+            string gen = Folder("Generated");
+            var ep = desc.expressionParameters;
+            if (ep == null)
+            {
+                ep = ScriptableObject.CreateInstance<VRCExpressionParameters>();
+                ep.parameters = new VRCExpressionParameters.Parameter[0];
+                AssetDatabase.CreateAsset(ep, AssetDatabase.GenerateUniqueAssetPath(gen + "/BAS_Parameters.asset"));
+            }
+            else if (!AssetDatabase.GetAssetPath(ep).StartsWith(gen))
+            {
+                string copy = AssetDatabase.GenerateUniqueAssetPath(gen + "/" + ep.name + "_BAS.asset");
+                AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(ep), copy);
+                ep = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(copy);
+            }
+            var list = (ep.parameters ?? new VRCExpressionParameters.Parameter[0]).Where(p => p != null && !p.name.StartsWith(Prefix)).ToList();
+            list.Add(new VRCExpressionParameters.Parameter { name = P_Restrict, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = false, networkSynced = true });
+            list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
+            if (o.vinylVoice)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            ep.parameters = list.ToArray();
+            if (ep.CalcTotalCost() > VRCExpressionParameters.MAX_PARAMETER_COST)
+                Debug.LogError($"[Basaultus] Synced parameters exceed the {VRCExpressionParameters.MAX_PARAMETER_COST}-bit budget. Remove some parameters.");
+            EditorUtility.SetDirty(ep);
+            Undo.RecordObject(desc, "Parameters");
+            desc.customExpressions = true;
+            desc.expressionParameters = ep;
+        }
+
+        static void BuildMenu(VRCAvatarDescriptor desc, Options o)
+        {
+            string gen = Folder("Generated");
+            string subPath = gen + "/BAS_Menu.asset";
+            var sub = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(subPath);
+            if (sub == null) { sub = ScriptableObject.CreateInstance<VRCExpressionsMenu>(); AssetDatabase.CreateAsset(sub, subPath); }
+            sub.controls = new List<VRCExpressionsMenu.Control>
+            {
+                new VRCExpressionsMenu.Control { name = "Restriction", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
+                    subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Restrict } } },
+                new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
+                    subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } },
+            };
+            if (o.vinylVoice)
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Vinyl Voice", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Voice }, value = 1f });
+            EditorUtility.SetDirty(sub);
+
+            var menu = desc.expressionsMenu;
+            if (menu == null)
+            {
+                menu = ScriptableObject.CreateInstance<VRCExpressionsMenu>();
+                menu.controls = new List<VRCExpressionsMenu.Control>();
+                AssetDatabase.CreateAsset(menu, AssetDatabase.GenerateUniqueAssetPath(gen + "/BAS_RootMenu.asset"));
+            }
+            else if (!AssetDatabase.GetAssetPath(menu).StartsWith(gen))
+            {
+                string copy = AssetDatabase.GenerateUniqueAssetPath(gen + "/" + menu.name + "_BAS.asset");
+                AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(menu), copy);
+                menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(copy);
+            }
+            menu.controls.RemoveAll(c => c != null && c.name == "Basaultus");
+            if (menu.controls.Count >= VRCExpressionsMenu.MAX_CONTROLS)
+                Debug.LogError("[Basaultus] Your root expressions menu is full (8 controls). Add Generated/BAS_Menu.asset as a submenu yourself.");
+            else
+                menu.controls.Add(new VRCExpressionsMenu.Control { name = "Basaultus", type = VRCExpressionsMenu.Control.ControlType.SubMenu, subMenu = sub });
+            EditorUtility.SetDirty(menu);
+            Undo.RecordObject(desc, "Menu");
+            desc.customExpressions = true;
+            desc.expressionsMenu = menu;
+        }
+    }
+}

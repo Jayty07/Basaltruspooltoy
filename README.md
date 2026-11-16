@@ -1,0 +1,91 @@
+# Basaultus Pooltoy (VRChat avatar)
+
+A vinyl pooltoy version of Basaultus with:
+
+- **Restriction slider:** limits the arms, legs and head, both visually and functionally (see below).
+- **Muscle Inflate slider:** a `MuscleInflate` blend shape. Muscles flatten against each other instead of clipping through, and the head stays visible.
+- **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
+- **Nose squeak** when the nose is touched.
+- **Vinyl limb creaks:** 5 pressure squeak and creak variations when the arms or legs move.
+- **Vinyl Voice toggle:** mutes your voice for others and plays vinyl squeaks while you talk.
+- **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
+- **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
+
+## Requirements
+
+- Unity **2022.3** (the version VRChat uses)
+- **VRChat Avatars SDK 3.10.6 or newer**, installed through the VRChat Creator Companion. Material Contacts and contact velocity parameters only exist from 3.10.6.
+
+## Install (Git Bash)
+
+Run this in **Git Bash** with your VRChat Unity project's folder in place of the path:
+
+```bash
+cd "/c/Users/YOU/Documents/MyVRChatProject" && git clone --depth 1 https://github.com/Jayty07/basaltruspooltoy.git /tmp/basaltruspooltoy && cp -r /tmp/basaltruspooltoy/Assets/Basaultus ./Assets/ && rm -rf /tmp/basaltruspooltoy
+```
+
+Run the same command again later to update the files.
+
+You can also import `Basaultus_Pooltoy.unitypackage` from this repo instead (*Assets > Import Package > Custom Package*).
+
+## Setup in Unity
+
+1. Open **Tools > Basaultus Pooltoy > Setup Window**.
+2. Click **Configure imports**. This sets up the humanoid rig and texture/audio settings. The rig's right-side bones are named `*.L.001`, so the bone mapping is set explicitly.
+3. Click **Create avatar in scene**. This adds the avatar with a descriptor, view position and material.
+4. Click **Build / Rebuild all systems**. You can re-run it at any time; **Remove systems** undoes it.
+5. Upload with the VRChat SDK as usual.
+
+The build works on copies of any FX controller, expression parameters and menu you already have; your originals are never edited.
+
+## Expression menu: Basaultus
+
+| Control | Type | What it does |
+|---|---|---|
+| Restriction | Radial | 0% is free movement and 100% is fully locked. |
+| Inflate | Radial | Muscle inflation, 0 to 100%. |
+| Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
+
+### What the Restriction slider does
+
+- **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The slider pulls them toward a relaxed pose (arms down at the sides), so at 50% a joint only moves about half as far.
+- **Walking:** at 60% and above, thumbstick walking and turning are disabled. Roomscale movement still works.
+- **Full lock:** at 98% and above, VRChat tracking for the head, hands, hips and feet switches to animation. The lock re-applies every second, so emotes and jumps can't release it.
+- **Touch:** hand and finger touch contacts and PhysBone hand colliders sit on the **visible, restricted hands**. Boops, pats, squish and pushing PhysBones come from where your hands appear to be.
+- **Head and view:** when your real head turns past where the restricted head points, the view beyond that limit fades to dark. Only you see this; other players, mirrors and cameras don't.
+
+### Things VRChat does not allow avatars to change
+
+- **Camera rotation:** your VR camera always follows your headset. The vision limiter above is the closest an avatar can get.
+- **Menus and world pickups:** these always attach to your real controllers. PhysBone grabbing may still use your real hand position, except at the full lock.
+- **Voice mute:** it works by moving the head bone (where VRChat plays your voice) far below the world; the visible head is the proxy, so it stays put. Test it with a friend. If you use desktop mode, check that your camera isn't affected.
+
+## Performance notes
+
+| Component | Count |
+|---|---|
+| Contacts | 13 |
+| VRC Constraints | about 60 (proxy skeleton) |
+| PhysBones | 3 |
+| Audio sources | 5 |
+
+Textures are 4K. To save VRAM, set the texture Max Size to 2048 in the import settings.
+
+## Tuning
+
+- **Squish:** on the material (`Basaultus_Vinyl`), adjust *Dent Size Multiplier*, *Max Dent Depth* and *Soft Falloff*. *Debug View > Sender Spheres* shows how big the shader thinks each touching hand or finger is.
+- **PhysBones:** edit the `BAS_PB_*` objects. The pecs are next to the chest bone; the tail is next to the tail root under the hips.
+- **Creak sensitivity:** in the FX copy, open the layers named `BAS Creak *` and edit the velocity thresholds.
+
+## Files
+
+```
+Assets/Basaultus/
+  Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape)
+  Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
+  Shaders/    Pooltoy Vinyl Squish, Vision Limit
+  Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
+  Editor/     BasaultusSetup.cs (one-click setup)
+Previews/     renders
+tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
+```
