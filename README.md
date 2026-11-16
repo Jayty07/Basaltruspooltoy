@@ -48,6 +48,7 @@ The build works on copies of any FX controller, expression parameters and menu y
 | Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
 | Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
+| Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
 
 ### Pump and valve
 
@@ -75,6 +76,16 @@ The amount comes from the menu (while **Restrict Limbs** is on) and from inflati
 - **Menus and world pickups:** these always attach to your real controllers. PhysBone grabbing may still use your real hand position, except at the full lock.
 - **Voice mute:** it works by moving the head bone (where VRChat plays your voice) far below the world; the visible head is the proxy, so it stays put. Test it with a friend. If you use desktop mode, check that your camera isn't affected.
 
+### Printed Eye View (VR)
+
+Each of your eyes sees from the printed eye on its side of the snout, about 20 cm apart instead of the usual ~6.3 cm, looking straight ahead the way your (visible) head faces. Your own snout, horn and jaw show from there too. **It's off by default.** Turn it on from the menu if you want it: wide-set eyes make the world look small and close, and it can be uncomfortable.
+
+- **How it works:** VRChat never lets an avatar move the real camera, so a local-only full-screen shader rebuilds each eye's view. It takes the picture your real eye rendered, uses the scene's depth buffer to work out what the printed eye would see, and draws a copy of your head from the printed eye on top. VRChat normally shrinks your head in first person, so a Head Chop keeps it full size while the effect is on.
+- **Depth light:** many worlds don't give shaders a depth buffer, so while the effect is on a tiny local-only directional light switches on. It's far too faint to light anything, but it makes Unity render depth. It counts as 1 light for performance rank; turn off *Depth light for eye view* in the setup window if you'd rather not have it (the effect then only works in worlds that already provide depth).
+- **Limits:** the printed eyes can see things your real eyes can't (around close edges). Those spots are filled from the nearest visible pixel. Parts outside what your headset rendered come out dark at the edges. Very close objects can smear. Mirrors and VRChat's cameras show the normal view. If you resize your avatar in game, the eye spacing stays at the built size.
+- **Desktop:** there's no separate left and right eye, so the toggle does nothing. To test on desktop in Unity, set *Desktop Preview* to *Left Eye* or *Right Eye* on both `Generated/BAS_PrintedEyeView` and `Generated/BAS_PrintedEyeHead`, then enter Play mode with Gesture Manager and turn the toggle on. *Build* resets *Desktop Preview* to off.
+- **Quest:** not supported (needs GrabPass, which Quest avatars can't use).
+
 ## Performance notes
 
 | Component | Count |
@@ -85,6 +96,7 @@ The amount comes from the menu (while **Restrict Limbs** is on) and from inflati
 | Audio sources | 7 |
 | Skinned meshes | 3 (body, hose, handles) |
 | Particle systems | 1 (valve air) |
+| Lights | 1 while Printed Eye View is on (depth light), otherwise 0 |
 
 Textures are 4K. To save VRAM, set the texture Max Size to 2048 in the import settings.
 

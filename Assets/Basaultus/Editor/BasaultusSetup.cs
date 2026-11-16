@@ -109,6 +109,14 @@ namespace Basaultus.Pooltoy
             opt.physBones = EditorGUILayout.Toggle("Pec + tail PhysBones", opt.physBones);
             opt.creakVolume = EditorGUILayout.Slider("Creak volume", opt.creakVolume, 0f, 1.5f);
 
+            opt.eyeView = EditorGUILayout.Toggle(new GUIContent("Printed Eye View toggle (VR)",
+                "Adds a menu toggle (off by default) that makes each eye see from the printed eye on that side of the snout, looking " +
+                "straight ahead, with your own head visible. Only you see it. Can be uncomfortable: wide-set eyes make the world look small."), opt.eyeView);
+            using (new EditorGUI.DisabledScope(!opt.eyeView))
+                opt.eyeViewDepthLight = EditorGUILayout.Toggle(new GUIContent("Depth light for eye view",
+                    "The effect needs the scene's depth texture; many worlds don't make one. This adds a tiny local-only directional light " +
+                    "(only while the effect is on) that makes Unity render it. Counts as 1 light for performance rank."), opt.eyeViewDepthLight);
+
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Pump, valve & handles", EditorStyles.boldLabel);
             opt.pump = EditorGUILayout.Toggle(new GUIContent("Pump + valve inflation",
@@ -163,6 +171,8 @@ namespace Basaultus.Pooltoy
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
             public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
+            public bool eyeView = true;              // "Printed Eye View" menu toggle (off by default in game)
+            public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
             public bool pump = true, pumpSelf = false, valveSelf = true;   // floor pump for others; only the valve deflates
             public float pumpStep = 0.04f, deflateSeconds = 12f;
             public float inflateRestriction = 1f;    // how much full inflation restricts (combined with the menu amount)
@@ -178,6 +188,7 @@ namespace Basaultus.Pooltoy
         const string ProxyPrefix = "BAS_P_";
         const string P_RestrictOn = "BAS_RestrictOn";
         const string P_WalkOn = "BAS_WalkPulseOn", P_WalkOff = "BAS_WalkPulseOff";   // local: slow-walk phase speeds (animated parameters)
+        const string P_EyeView = "BAS_EyeView";      // local: Printed Eye View on
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
 
@@ -514,9 +525,11 @@ namespace Basaultus.Pooltoy
             Transform V(HumanBodyBones hb) { var t = anim.GetBoneTransform(hb); return t != null && proxies.TryGetValue(t, out var p) ? p : t; }
             var realHead = anim.GetBoneTransform(HumanBodyBones.Head);
             var visHead = V(HumanBodyBones.Head);
+            VRCHeadChop hideChop = null;
             if (visHead != realHead)
             {
                 var hc = Undo.AddComponent<VRCHeadChop>(sys.gameObject);
+                hideChop = hc;
                 hc.globalScaleFactor = 1f;
                 hc.targetBones = new[] { new VRCHeadChop.HeadChopBone { transform = visHead, scaleFactor = 0f, applyCondition = VRCHeadChop.HeadChopBone.ApplyCondition.AlwaysApply } };
             }
@@ -599,6 +612,14 @@ namespace Basaultus.Pooltoy
             if (o.visionLimiter && o.restrictHead && visHead != realHead)
                 vision = BuildVisionLimiter(anim, sys, visHead, fwd, up, s, o.visionCone);
 
+            // ---- printed eye view (VR, local only, menu toggle)
+            GameObject eyeView = null;
+            if (o.eyeView)
+            {
+                Step("printed eye view");
+                eyeView = BuildEyeView(anim, root, sys, visHead, body, fwd, up, s, o);
+            }
+
             // ---- vinyl voice: move the real (voice) head bone far away; the visible head is the proxy
             VRCPositionConstraint voiceMute = null;
             if (o.vinylVoice)
@@ -621,6 +642,7 @@ namespace Basaultus.Pooltoy
             Step("FX controller");
             var fx = GetOrCreateFX(desc);
             BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles);
+            if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
             Step("expression parameters and menu");
             BuildParameters(desc, o);
             BuildMenu(desc, o);
@@ -1455,6 +1477,8 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.eyeView)   // local only: nobody else needs it, and it always starts off
+                list.Add(new VRCExpressionParameters.Parameter { name = P_EyeView, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
             if (o.pump)
             {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpOut, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
@@ -1496,6 +1520,9 @@ namespace Basaultus.Pooltoy
             if (o.vinylVoice)
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Vinyl Voice", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Voice }, value = 1f });
+            if (o.eyeView)
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Printed Eye View", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_EyeView }, value = 1f });
             EditorUtility.SetDirty(sub);
 
             var menu = desc.expressionsMenu;
