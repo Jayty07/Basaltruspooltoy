@@ -5,8 +5,8 @@ A vinyl pooltoy version of Basaultus with:
 - **Restrict Limbs toggle and Restriction Amount dial:** limit the arms, legs and head, both visually and functionally (see below).
 - **Muscle Inflate slider:** a `MuscleInflate` blend shape. Muscles flatten against each other instead of clipping through, and the head stays visible.
 - **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
-- **Nose squeak** when the nose is touched.
-- **Vinyl limb creaks:** 5 pressure squeak and creak variations when the arms or legs move.
+- **Nose squeak** when the nose is touched: a short, honky balloon squeak.
+- **Vinyl limb creaks:** 5 deep, balloon-like pressure squeaks, creaks and stretchy groans when the arms or legs move.
 - **Vinyl Voice toggle:** mutes your voice for others and plays vinyl squeaks while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
 - **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
@@ -52,7 +52,7 @@ The build works on copies of any FX controller, expression parameters and menu y
 It only applies while **Restrict Limbs** is on. Turning the toggle off releases everything immediately.
 
 
-- **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The amount dial pulls them toward a relaxed pose (arms down at the sides), so at 50% a joint only moves about half as far.
+- **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The amount dial pulls them toward a rest pose with the arms held out and raised from the body, 30° below the T-pose (change it with *Arms rest angle* in the setup window; negative values raise the arms above horizontal). At 50% a joint only moves about half as far.
 - **Walking:** at 60% and above, thumbstick walking and turning are disabled. Roomscale movement still works.
 - **Full lock:** at 98% and above, VRChat tracking for the head, hands, hips and feet switches to animation. The lock re-applies every second, so emotes and jumps can't release it.
 - **Touch:** hand and finger touch contacts and PhysBone hand colliders sit on the **visible, restricted hands**. Boops, pats, squish and pushing PhysBones come from where your hands appear to be.

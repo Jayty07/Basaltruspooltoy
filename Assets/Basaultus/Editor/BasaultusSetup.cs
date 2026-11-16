@@ -72,7 +72,7 @@ namespace Basaultus.Pooltoy
             opt.armStrength = EditorGUILayout.Slider("Arm strength at 100%", opt.armStrength, 0f, 1f);
             opt.legStrength = EditorGUILayout.Slider("Leg strength at 100%", opt.legStrength, 0f, 1f);
             opt.headStrength = EditorGUILayout.Slider("Head strength at 100%", opt.headStrength, 0f, 1f);
-            opt.armRestDown = EditorGUILayout.Slider("Arms rest angle (down)", opt.armRestDown, 0f, 85f);
+            opt.armRestDown = EditorGUILayout.Slider(new GUIContent("Arms rest angle (down)", "Degrees below the T-pose the restricted arms settle at. Negative raises them above horizontal."), opt.armRestDown, -30f, 85f);
             opt.locomotionLock = EditorGUILayout.Slider("Walking locks at", opt.locomotionLock, 0.05f, 1f);
             opt.trackingLock = EditorGUILayout.Slider("Full tracking lock at", opt.trackingLock, 0.5f, 1f);
             opt.touchFollowsVisibleHands = EditorGUILayout.Toggle(new GUIContent("Touch follows visible hands",
@@ -107,7 +107,7 @@ namespace Basaultus.Pooltoy
         {
             public bool restrictArms = true, restrictLegs = true, restrictHead = true;
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
-            public float armRestDown = 68f;
+            public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
@@ -541,9 +541,9 @@ namespace Basaultus.Pooltoy
             var src = anim.GetBoneTransform(rootBone);
             if (src == null || src.parent == null) return;
             var proxyRoot = CloneRecursive(src, src.parent, bones, map);
-            if (lowerAngle > 0f)
+            if (Mathf.Abs(lowerAngle) > 0.01f)
             {
-                // arms rest pose: lowered toward the sides instead of the T-pose
+                // arms rest pose: angled down from the T-pose (or up, for negative angles)
                 var child = anim.GetBoneTransform(rootBone == HumanBodyBones.LeftUpperArm ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
                 if (child != null)
                 {
@@ -1092,7 +1092,7 @@ namespace Basaultus.Pooltoy
                 var sm = NewLayer(fx, "BAS Nose Squeak");
                 var idle = St(sm, "Idle", wait, 300, 0);
                 var sq = St(sm, "Squeak", wait, 300, 100);
-                PlayAudio(sq, headAudio, root, clips, new Vector2(0.85f, 1f), new Vector2(0.93f, 1.08f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                PlayAudio(sq, headAudio, root, clips, new Vector2(0.85f, 1f), new Vector2(0.9f, 1.04f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
                 sm.defaultState = idle;
                 Tr(idle, sq).AddCondition(AnimatorConditionMode.If, 0f, P_Nose);
                 Tr(sq, idle, 0.12f).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Nose);
@@ -1113,8 +1113,8 @@ namespace Basaultus.Pooltoy
                     var idle = St(sm, "Idle", wait, 300, 0);
                     var soft = St(sm, "Soft", wait, 150, 120);
                     var hard = St(sm, "Hard", wait, 450, 120);
-                    PlayAudio(soft, src, root, clips, new Vector2(0.25f, 0.4f) * o.creakVolume, new Vector2(0.95f, 1.12f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
-                    PlayAudio(hard, src, root, clips, new Vector2(0.6f, 0.85f) * o.creakVolume, new Vector2(0.85f, 1.0f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    PlayAudio(soft, src, root, clips, new Vector2(0.25f, 0.4f) * o.creakVolume, new Vector2(0.9f, 1.04f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    PlayAudio(hard, src, root, clips, new Vector2(0.6f, 0.85f) * o.creakVolume, new Vector2(0.8f, 0.95f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
                     sm.defaultState = idle;
                     Tr(idle, hard).AddCondition(AnimatorConditionMode.Greater, t2, vp);
                     Tr(idle, soft).AddCondition(AnimatorConditionMode.Greater, t1, vp);
@@ -1140,8 +1140,8 @@ namespace Basaultus.Pooltoy
                 var silent = St(sm2, "Silent", wait, 300, 0);
                 var ta = St(sm2, "Talk A", wait, 150, 120);
                 var tb = St(sm2, "Talk B", wait, 450, 120);
-                PlayAudio(ta, headAudio, root, clips, new Vector2(0.8f, 1f), new Vector2(0.88f, 1.18f), VRC_AnimatorPlayAudio.Order.Random);
-                PlayAudio(tb, headAudio, root, clips, new Vector2(0.8f, 1f), new Vector2(0.88f, 1.18f), VRC_AnimatorPlayAudio.Order.Random);
+                PlayAudio(ta, headAudio, root, clips, new Vector2(0.8f, 1f), new Vector2(0.85f, 1.05f), VRC_AnimatorPlayAudio.Order.Random);
+                PlayAudio(tb, headAudio, root, clips, new Vector2(0.8f, 1f), new Vector2(0.85f, 1.05f), VRC_AnimatorPlayAudio.Order.Random);
                 sm2.defaultState = silent;
                 var go1 = Tr(silent, ta);
                 go1.AddCondition(AnimatorConditionMode.If, 0f, P_Voice);
