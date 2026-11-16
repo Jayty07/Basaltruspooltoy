@@ -1459,7 +1459,6 @@ namespace Basaultus.Pooltoy
             {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpOut, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpPlaced, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
-                list.Add(new VRCExpressionParameters.Parameter { name = P_PumpPress, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = false, networkSynced = true });
                 list.Add(new VRCExpressionParameters.Parameter { name = P_ValveOpen, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             }
             ep.parameters = list.ToArray();

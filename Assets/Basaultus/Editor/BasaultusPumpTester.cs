@@ -14,13 +14,14 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Dynamics.Contact.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
 
 namespace Basaultus.Pooltoy
 {
     public class BasaultusPumpTester : EditorWindow
     {
         public const string HandName = "BAS_TestHand";
-        const string PumpPress = "BAS_PumpPress", ValveTouch = "BAS_ValveTouch", InflateParam = "BAS_Inflate";
+        const string PumpBone = "BAS_Pump", PumpPress = "BAS_Pump_Squish", ValveTouch = "BAS_ValveTouch", InflateParam = "BAS_Inflate";
         const string RestrictEff = "BAS_RestrictEff", WalkOn = "BAS_WalkPulseOn", WalkOff = "BAS_WalkPulseOff";
         const float StrokeSeconds = 0.6f;
 
@@ -41,7 +42,9 @@ namespace Basaultus.Pooltoy
         float pumpStep = 0.04f, deflateSeconds = 12f, inflateRestriction = 1f, handleLo = 0.15f, handleHi = 0.85f, walkLock = 0.6f;
         AnimationClip rampInflate, rampHandle, rampRestrict, clipShown, clipHidden, clipUnhooked, clipStowed, clipPlaced;
         readonly List<(float r, float on, float off)> walkPulse = new List<(float r, float on, float off)>();
-        VRCContactReceiver pumpReceiver, valveReceiver;
+        VRCContactReceiver valveReceiver;
+        Transform rod, grip;                     // T-handle PhysBone: rod root at the barrel cap, grip = the T-bar
+        Vector3 gripRest; float maxSquish = 0.9f, strokeAt = 0.55f, rearmAt = 0.25f;
         AudioClip[] strokeClips = new AudioClip[0];
         AudioClip valveOpenClip, valveCloseClip, hissClip;
 
@@ -91,7 +94,7 @@ namespace Basaultus.Pooltoy
             loaded = true; loadError = null;
             foreach (var old in new[] { rampInflate, rampHandle, rampRestrict }) if (old != null) DestroyImmediate(old);
             rampInflate = rampHandle = rampRestrict = clipShown = clipHidden = clipUnhooked = clipStowed = clipPlaced = null;
-            walkPulse.Clear(); pumpReceiver = valveReceiver = null;
+            walkPulse.Clear(); valveReceiver = null; rod = grip = null;
             if (avatar == null) { loadError = "Pick the avatar."; return; }
             AnimatorController fx = null;
             foreach (var l in avatar.baseAnimationLayers)
@@ -137,6 +140,14 @@ namespace Basaultus.Pooltoy
                         break;
                     case "BAS Pump Strokes":
                         { var v = DriverValue(sm, "Down (+air)"); if (v.HasValue && v.Value > 0f) pumpStep = v.Value; }
+                        foreach (var cs in sm.states)
+                            foreach (var t in cs.state.transitions)
+                                foreach (var c in t.conditions)
+                                {
+                                    if (c.parameter != PumpPress) continue;
+                                    if (c.mode == AnimatorConditionMode.Greater) strokeAt = c.threshold;
+                                    else if (c.mode == AnimatorConditionMode.Less) rearmAt = c.threshold;
+                                }
                         break;
                     case "BAS Deflate":
                         { var v = DriverValue(sm, "Leak A"); if (v.HasValue && v.Value < 0f) deflateSeconds = 0.1f / -v.Value; }
@@ -162,9 +173,23 @@ namespace Basaultus.Pooltoy
                 }
             }
             foreach (var r in avatar.GetComponentsInChildren<VRCContactReceiver>(true))
+                if (r.parameter == ValveTouch) valveReceiver = r;
+            // the T-handle PhysBone: preview its slide with a ramp on the grip's height
+            var hpb = avatar.GetComponentsInChildren<VRCPhysBone>(true).FirstOrDefault(p => p.parameter == PumpBone);
+            if (hpb != null)
             {
-                if (r.parameter == PumpPress) pumpReceiver = r;
-                else if (r.parameter == ValveTouch) valveReceiver = r;
+                rod = hpb.rootTransform != null ? hpb.rootTransform : hpb.transform;
+                grip = rod.Find("BAS_PumpHandle");
+                if (grip != null)
+                {
+                    gripRest = grip.localPosition; maxSquish = Mathf.Clamp01(hpb.maxSquish);
+                    handleLo = 0f; handleHi = 1f;
+                    rampHandle = new AnimationClip { name = "BAS_TesterHandle", hideFlags = HideFlags.HideAndDontSave };
+                    string gp = AnimationUtility.CalculateTransformPath(grip, avatar.transform);
+                    float y0 = gripRest.y, y1 = gripRest.y * (1f - maxSquish);
+                    AnimationUtility.SetEditorCurve(rampHandle, EditorCurveBinding.FloatCurve(gp, typeof(Transform), "m_LocalPosition.y"),
+                        new AnimationCurve(new Keyframe(0f, y0, 0f, y1 - y0), new Keyframe(1f, y1, y1 - y0, 0f)));
+                }
             }
             strokeClips = SoundClips("pump_stroke");
             valveOpenClip = SoundClips("valve_open").FirstOrDefault();
@@ -239,12 +264,19 @@ namespace Basaultus.Pooltoy
         static float ScaleOf(Transform t) { var l = t.lossyScale; return Mathf.Max(Mathf.Abs(l.x), Mathf.Abs(l.y), Mathf.Abs(l.z)); }
         static float HandRadius(Transform h) => 0.5f * ScaleOf(h);          // a Unity sphere primitive has radius 0.5
 
-        // VRChat proximity receiver: 1 at its centre, 0 at its radius (measured to the surface of the sender)
-        float ProximityPress(Transform hand)
+        // how far the test hand pushes the T-bar down (0 = resting on it at the top, 1 = bottom of the stroke), like the
+        // PhysBone squish a pushing or grabbing hand produces in game
+        float HandPress(Transform hand)
         {
-            float rad = Mathf.Max(pumpReceiver.radius * ScaleOf(pumpReceiver.transform), 1e-4f);
-            float d = Mathf.Max(0f, Vector3.Distance(pumpReceiver.transform.position, hand.position) - HandRadius(hand));
-            return Mathf.Clamp01(1f - d / rad);
+            var up = rod.up;
+            var top = rod.TransformPoint(gripRest);
+            float len = Vector3.Distance(top, rod.TransformPoint(gripRest * (1f - maxSquish)));
+            if (len < 1e-5f) return 0f;
+            var rel = hand.position - top;
+            if (Vector3.ProjectOnPlane(rel, up).magnitude > 0.6f * len + HandRadius(hand)) return 0f;   // not over the T-bar
+            float below = -(Vector3.Dot(rel, up) - HandRadius(hand));                                  // hand bottom under the T-bar top
+            if (below > 1.3f * len) return 0f;                                                          // way below: not on the handle
+            return Mathf.Clamp01(below / len);
         }
 
         bool TouchingValve(Transform hand)
@@ -284,19 +316,19 @@ namespace Basaultus.Pooltoy
                 if (autoT >= autoEnd) { autoT = -1f; press = 0f; }
                 else press = 0.5f - 0.5f * Mathf.Cos(2f * Mathf.PI * autoT);
             }
-            else if (hand != null && pumpReceiver != null) press = ProximityPress(hand);
+            else if (hand != null && grip != null) press = HandPress(hand);
 
             // BAS Pump Strokes: a push past 70 % adds air (valve shut, pump out), then the handle has to come back under 30 %
             if (armed)
             {
-                if (press > 0.7f && pumpOut && !valveOpen && inflate < 0.995f)
+                if (press > strokeAt && pumpOut && !valveOpen && inflate < 0.995f)
                 {
                     inflate = Mathf.Min(1f, inflate + pumpStep);
                     armed = false; strokes++;
                     if (strokeClips.Length > 0) Play(strokeClips[UnityEngine.Random.Range(0, strokeClips.Length)]);
                 }
             }
-            else if (press < 0.3f) armed = true;
+            else if (press < rearmAt) armed = true;
 
             // BAS Valve Toggle: touching the valve flips it; the hand has to leave (and 0.25 s pass) before it flips again
             bool touch = hand != null && valveReceiver != null && TouchingValve(hand);
@@ -441,9 +473,10 @@ namespace Basaultus.Pooltoy
             using (new EditorGUI.DisabledScope(clipPlaced == null))
                 placed = EditorGUILayout.Toggle(new GUIContent("Place Pump (menu)", "Off: on your back. On: set down in front of your right foot " +
                     "(anchored to the world in game; here the avatar doesn't move, so it just stands there)."), placed);
-            bool handDrives = FindHand() != null && pumpReceiver != null;
+            bool handDrives = FindHand() != null && grip != null;
             using (new EditorGUI.DisabledScope(handDrives || autoT >= 0f))
-                press = EditorGUILayout.Slider(new GUIContent("Push on the handle", handDrives ? "The test hand is pushing the handle." : "Drag past 70 % and back under 30 % for one stroke."), press, 0f, 1f);
+                press = EditorGUILayout.Slider(new GUIContent("Push on the handle", handDrives ? "The test hand is pushing the handle." :
+                    $"Drag past {strokeAt * 100f:0} % and back under {rearmAt * 100f:0} % for one stroke."), press, 0f, 1f);
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Pump once")) Strokes(1);

@@ -28,7 +28,9 @@ namespace Basaultus.Pooltoy
     {
         const string P_RestrictEff = "BAS_RestrictEff";   // local: menu restriction combined with inflation (animated parameter)
         const string P_PumpOut = "BAS_PumpOut";           // synced: pump shown
-        const string P_PumpPress = "BAS_PumpPress";       // synced: how far the pump handle is pushed (receiver)
+        const string P_PumpBone = "BAS_Pump";              // the T-handle PhysBone's parameter name
+        const string P_PumpPress = P_PumpBone + "_Squish"; // local: how far the T-handle is pushed down (0 up .. 1 bottom)
+        const float PumpStrokeAt = 0.55f, PumpRearmAt = 0.25f;   // a stroke counts a bit past halfway down
         const string P_ValveOpen = "BAS_ValveOpen";       // synced: valve open
         const string P_ValveTouch = "BAS_ValveTouch";     // local receiver
         const string P_PumpPlaced = "BAS_PumpPlaced";     // synced: pump set down in the world (off = on your back)
@@ -311,8 +313,11 @@ namespace Basaultus.Pooltoy
             Undo.AddComponent<MeshFilter>(bodyGo).sharedMesh = SaveMesh(mb.ToMesh("BAS_PumpMesh"), "BAS_PumpMesh");
             Undo.AddComponent<MeshRenderer>(bodyGo).sharedMaterials = new[] { orange, dark };
 
-            float travel = 0.34f * s, topY = 1.12f * s;
-            var handle = NewNode(Prefix + "PumpHandle", pt, pt.TransformPoint(new Vector3(0f, topY, 0f)), pt.rotation).transform;
+            // T-handle: a one-bone PhysBone (rod root at the barrel cap -> handle) that others can grab or push down; it slides
+            // down into the barrel (squish) and springs back up. Its _Squish parameter is the stroke.
+            float travel = 0.34f * s, topY = 1.12f * s, capY = 0.74f * s;
+            var rod = NewNode(Prefix + "PumpRod", pt, pt.TransformPoint(new Vector3(0f, capY, 0f)), pt.rotation).transform;
+            var handle = NewNode(Prefix + "PumpHandle", rod, pt.TransformPoint(new Vector3(0f, topY, 0f)), pt.rotation).transform;
             var hb = new MeshBuilder();
             hb.Cylinder(new Vector3(-0.17f, 0f, 0f) * s, Vector3.right, 0.022f * s, 0.34f * s, 18);       // T-bar
             hb.Cylinder(new Vector3(0f, -0.44f, 0f) * s, Vector3.up, 0.011f * s, 0.44f * s, 12);           // piston rod
@@ -322,13 +327,27 @@ namespace Basaultus.Pooltoy
             rig.handleUp = handle.localPosition;
             rig.handleDown = handle.localPosition - new Vector3(0f, travel, 0f);
 
-            // proximity receiver at the bottom of the stroke: ~0.15 with a hand resting on the T-bar, ~0.9 pushed down
-            var rcv = NewNode(Prefix + "PumpReceiver", pt, pt.TransformPoint(new Vector3(0f, topY - travel, 0f)), pt.rotation);
-            var rc = Undo.AddComponent<VRCContactReceiver>(rcv);
-            rc.shapeType = ContactBase.ShapeType.Sphere; rc.radius = travel + 0.07f * s;
-            rc.receiverType = ContactReceiver.ReceiverType.Proximity; rc.parameter = P_PumpPress;
-            rc.allowSelf = o.pumpSelf; rc.allowOthers = true; rc.localOnly = false;
-            rc.collisionTags = new List<string> { "Hand", "Finger" };
+            var hpb = NewPhysBone(root, rod);
+            hpb.parameter = P_PumpBone;
+            hpb.integrationType = VRCPhysBoneBase.IntegrationType.Advanced;
+            hpb.pull = 0.6f; hpb.spring = 0.15f; hpb.stiffness = 0.6f; hpb.gravity = 0f;
+            hpb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; hpb.immobile = 1f;      // walking doesn't shake it
+            hpb.limitType = VRCPhysBoneBase.LimitType.Angle; hpb.maxAngleX = 4f;              // stays upright
+            hpb.maxStretch = 0f; hpb.maxSquish = travel / (topY - capY);                      // slides down the full stroke
+            hpb.stretchMotion = 0f;                                                           // only hands squish it
+            hpb.radius = 0.07f * s / Mathf.Max(rod.lossyScale.x, 1e-6f);
+            hpb.grabMovement = 1f; hpb.snapToHand = false;
+            hpb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
+            hpb.resetWhenDisabled = true;
+            if (o.pumpSelf) { hpb.allowGrabbing = VRCPhysBoneBase.AdvancedBool.True; hpb.allowCollision = VRCPhysBoneBase.AdvancedBool.True; }
+            else
+            {
+                // other players only: "Other" with the self/others filter (set by name so an SDK change can't break compiling)
+                bool g = SetPermissionFilter(hpb, "grabFilter", false, true), c = SetPermissionFilter(hpb, "collisionFilter", false, true);
+                hpb.allowGrabbing = g ? VRCPhysBoneBase.AdvancedBool.Other : VRCPhysBoneBase.AdvancedBool.True;
+                hpb.allowCollision = c ? VRCPhysBoneBase.AdvancedBool.Other : VRCPhysBoneBase.AdvancedBool.True;
+                if (!g || !c) Debug.LogWarning("[Basaultus] Couldn't limit the pump handle to other players on this SDK; you can grab it too.");
+            }
             rig.pumpAudio = MakeAudio(NewNode(Prefix + "PumpAudio", pt, pt.TransformPoint(new Vector3(0f, 0.6f * s, 0f)), pt.rotation), 4f, 10f, s);
 
             // "near" contact: a sender on the pump, a receiver round your hips (each client checks it for itself)
@@ -398,6 +417,19 @@ namespace Basaultus.Pooltoy
             ac.Locked = true; ac.IsActive = true; ac.FreezeToWorld = false;
             pt.localScale = rig.pumpScale * PumpBackScale;                       // starts stowed
             return rig;
+        }
+
+        static bool SetPermissionFilter(VRCPhysBoneBase pb, string field, bool self, bool others)
+        {
+            var f = typeof(VRCPhysBoneBase).GetField(field) ?? pb.GetType().GetField(field);
+            if (f == null) return false;
+            object filter = f.GetValue(pb);
+            if (filter == null) return false;
+            var fs = filter.GetType().GetField("allowSelf"); var fo = filter.GetType().GetField("allowOthers");
+            if (fs == null || fo == null) return false;
+            fs.SetValue(filter, self); fo.SetValue(filter, others);
+            f.SetValue(pb, filter);
+            return true;
         }
 
         static GameObject BuildHose(Transform root, Transform start, Transform ctrl, Transform ctrl2, Transform end, float radius, Material mat, float s)
@@ -811,15 +843,6 @@ namespace Basaultus.Pooltoy
                 var t2 = Tr(sHidden, sUnhooked); t2.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t2.AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
                 var t3 = Tr(sHidden, sUnhooked); t3.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t3.AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpNear);
             }
-            // ---- pump handle follows the push (synced, so everyone sees it move)
-            {
-                var up = Clip("BAS_PumpHandle_Up", (handleP, typeof(Transform), "m_LocalPosition.x", rig.handleUp.x),
-                    (handleP, typeof(Transform), "m_LocalPosition.y", rig.handleUp.y), (handleP, typeof(Transform), "m_LocalPosition.z", rig.handleUp.z));
-                var down = Clip("BAS_PumpHandle_Down", (handleP, typeof(Transform), "m_LocalPosition.x", rig.handleDown.x),
-                    (handleP, typeof(Transform), "m_LocalPosition.y", rig.handleDown.y), (handleP, typeof(Transform), "m_LocalPosition.z", rig.handleDown.z));
-                var sm = NewLayer(fx, "BAS Pump Handle");
-                sm.defaultState = St(sm, "Handle", Tree1DT(fx, "BAS Pump Handle Blend", P_PumpPress, up, 0.15f, down, 0.85f), 300, 0);
-            }
             // ---- pump strokes: every full push adds air (only with the valve shut)
             {
                 var sm = NewLayer(fx, "BAS Pump Strokes");
@@ -831,14 +854,14 @@ namespace Basaultus.Pooltoy
                 PlayAudio(sDown, rig.pumpAudio, root, Sounds("pump_stroke"), new Vector2(0.75f, 0.9f), new Vector2(0.94f, 1.06f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
                 sm.defaultState = sUp;
                 var t = Tr(sUp, sDown);
-                t.AddCondition(AnimatorConditionMode.Greater, 0.7f, P_PumpPress);
+                t.AddCondition(AnimatorConditionMode.Greater, PumpStrokeAt, P_PumpPress);
                 t.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
                 t.AddCondition(AnimatorConditionMode.If, 0f, P_PumpNear);       // no hose, no air
                 t.AddCondition(AnimatorConditionMode.Less, 0.995f, P_Inflate);
                 Tr(sDown, sFull).AddCondition(AnimatorConditionMode.Greater, 1f, P_Inflate);
-                Tr(sDown, sUp).AddCondition(AnimatorConditionMode.Less, 0.3f, P_PumpPress);
-                Tr(sFull, sUp).AddCondition(AnimatorConditionMode.Less, 0.3f, P_PumpPress);
+                Tr(sDown, sUp).AddCondition(AnimatorConditionMode.Less, PumpRearmAt, P_PumpPress);
+                Tr(sFull, sUp).AddCondition(AnimatorConditionMode.Less, PumpRearmAt, P_PumpPress);
             }
             // ---- valve: touch to open, touch again to close (edge-triggered, held states debounce)
             {
