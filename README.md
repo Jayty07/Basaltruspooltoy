@@ -3,12 +3,13 @@
 A vinyl pooltoy version of Basaultus with:
 
 - **Restrict Limbs toggle and Restriction Amount dial:** limit the arms, legs and head, both visually and functionally (see below).
-- **Muscle Inflate slider:** a `MuscleInflate` blend shape. Muscles flatten against each other instead of clipping through, and the head stays visible.
+- **Pump and valve inflation:** other players pump you up with a floor pump (hose to the belly valve). The only way to let the air out is opening the belly valve. Inflating also restricts you. Uses the `MuscleInflate` blend shape: muscles flatten against each other instead of clipping through, and the head stays visible.
 - **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
 - **Nose squeak** when the nose is touched (a real squeaker recording, in three takes).
 - **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
+- **Vinyl handles** welded on the arms, thighs, back and tail. Other players can grab and tug them.
 - **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
 
 ## Requirements
@@ -44,12 +45,19 @@ The build works on copies of any FX controller, expression parameters and menu y
 |---|---|---|
 | Restrict Limbs | Toggle | Turns the limb restriction on or off. |
 | Restriction Amount | Radial | How strong the restriction is while it's on, from 0% to 100%. Defaults to 100% and is saved. |
-| Inflate | Radial | Muscle inflation, 0 to 100%. |
+| Show Pump | Toggle | Shows or hides the floor pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
+
+### Pump and valve
+
+- **Pumping:** the floor pump stands in front of your right foot with a hose to the belly valve. Another player pushes the T-handle down; every full stroke adds 4% air (*Air per pump stroke* in the setup window) with a pump sound. You can't pump yourself unless *I can use the pump too* is ticked. Pumping does nothing while the valve is open.
+- **Deflating:** touching the valve opens it with a pop. The hose unhooks, the valve hisses and puffs air, and you deflate steadily (empty in 12 seconds from full, *Full deflate time*). Touch it again to close it. There's no menu control for deflating.
+- **Restriction:** inflation restricts you too, combined with the menu amount (two 50% sources make 75%). At full inflation you reach the full lock. Lower *Inflation restricts* in the setup window to soften this.
+- Inflation is saved, so you stay pumped up after reloading the avatar.
 
 ### What the restriction does
 
-It only applies while **Restrict Limbs** is on. Turning the toggle off releases everything immediately.
+The amount comes from the menu (while **Restrict Limbs** is on) and from inflation. Turning the toggle off releases the menu part immediately.
 
 
 - **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The amount dial pulls them toward a rest pose with the arms held out and raised from the body, 30° below the T-pose (change it with *Arms rest angle* in the setup window; negative values raise the arms above horizontal). At 50% a joint only moves about half as far.
@@ -68,12 +76,21 @@ It only applies while **Restrict Limbs** is on. Turning the toggle off releases 
 
 | Component | Count |
 |---|---|
-| Contacts | 13 |
-| VRC Constraints | about 60 (proxy skeleton) |
-| PhysBones | 3 |
-| Audio sources | 5 |
+| Contacts | 15 |
+| VRC Constraints | about 72 (proxy skeleton + hose) |
+| PhysBones | 11 (3 + one per handle; untick *Handles can be grabbed* to drop 8) |
+| Audio sources | 7 |
+| Skinned meshes | 3 (body, hose, handles) |
+| Particle systems | 1 (valve air) |
 
 Textures are 4K. To save VRAM, set the texture Max Size to 2048 in the import settings.
+
+## Testing the touch squish
+
+Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRChat's client creates the hand and finger contacts and feeds them to the shader, and neither exists in the editor. Two ways to test:
+
+- **In Unity:** in the setup window click *Add squish test sphere*, then drag the sphere into the body in the Scene view. It feeds the shader the same data VRChat would (up to 8 spheres; scale a sphere to change the contact size). *Remove test spheres* cleans up. The spheres are tagged EditorOnly and never upload.
+- **In VRChat:** *Build & Test* from the VRChat SDK control panel, then touch yourself in a mirror or ask a friend.
 
 ## Tuning
 

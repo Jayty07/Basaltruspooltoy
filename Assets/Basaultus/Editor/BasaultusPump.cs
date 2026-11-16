@@ -1,0 +1,645 @@
+// Basaultus Pooltoy - floor pump, belly valve, vinyl handles and the inflation -> restriction link.
+// Part of BasaultusBuilder (see BasaultusSetup.cs).
+//
+//   Pump   : other players push the T-handle down; every stroke adds air (parameter driver on the wearer).
+//   Valve  : the only way to let air out. Touch it to open (hiss + air puffs, steady deflation), touch again to close.
+//   Hose   : skinned tube from the pump to the valve, kept attached with VRC Position Constraints; unhooks while the
+//            valve is open.
+//   Handles: welded vinyl straps on the arms, thighs, back and tail; others can grab them (PhysBones).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+using VRC.Dynamics;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Dynamics.Constraint.Components;
+using VRC.SDK3.Dynamics.Contact.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
+using VRC.SDKBase;
+
+namespace Basaultus.Pooltoy
+{
+    public static partial class BasaultusBuilder
+    {
+        const string P_RestrictEff = "BAS_RestrictEff";   // local: menu restriction combined with inflation (animated parameter)
+        const string P_PumpOut = "BAS_PumpOut";           // synced: pump shown
+        const string P_PumpPress = "BAS_PumpPress";       // synced: how far the pump handle is pushed (receiver)
+        const string P_ValveOpen = "BAS_ValveOpen";       // synced: valve open
+        const string P_ValveTouch = "BAS_ValveTouch";     // local receiver
+
+        // attachment points measured on the model (cm; +y up, +z forward). delta = how far that surface point moves at
+        // full inflation (the MuscleInflate shape), so the props ride outward with the vinyl.
+        struct Attach
+        {
+            public string name, bone; public Vector3 pos, normal, along, delta;
+            public Attach(string n, string b, Vector3 p, Vector3 nr, Vector3 a, Vector3 d) { name = n; bone = b; pos = p; normal = nr; along = a; delta = d; }
+        }
+        static readonly Attach[] HandlePoints =
+        {
+            new Attach("ArmL", "upper_arm.L", new Vector3(74.18f, 220.83f, -11.96f), new Vector3(0.5546f, 0.7489f, -0.3627f), new Vector3(0.8153f, -0.5762f, 0.0568f), new Vector3(12.79f, 11.16f, -7.11f)),
+            new Attach("ArmR", "upper_arm.L.001", new Vector3(-74.18f, 220.83f, -11.96f), new Vector3(-0.5546f, 0.7489f, -0.3627f), new Vector3(-0.8153f, -0.5762f, 0.0568f), new Vector3(-12.79f, 11.16f, -7.11f)),
+            new Attach("ThighL", "thigh.L", new Vector3(68.18f, 99.86f, 13.59f), new Vector3(0.9937f, -0.073f, 0.085f), new Vector3(-0.0884f, -0.977f, 0.1943f), new Vector3(26.42f, -3.62f, 1.34f)),
+            new Attach("ThighR", "thigh.R", new Vector3(-68.18f, 99.86f, 13.59f), new Vector3(-0.9937f, -0.073f, 0.085f), new Vector3(0.0884f, -0.977f, 0.1943f), new Vector3(-26.42f, -3.62f, 1.34f)),
+            new Attach("BackL", "spine.003", new Vector3(21.51f, 173.64f, -39.6f), new Vector3(-0.1962f, -0.3328f, -0.9224f), new Vector3(-0.0692f, 0.943f, -0.3255f), new Vector3(-3.87f, -7.57f, -22.9f)),
+            new Attach("BackR", "spine.003", new Vector3(-21.51f, 173.64f, -39.6f), new Vector3(0.1962f, -0.3328f, -0.9224f), new Vector3(0.0692f, 0.943f, -0.3255f), new Vector3(3.87f, -7.57f, -22.9f)),
+            new Attach("TailL", "spine.009", new Vector3(36.11f, 107.16f, -174.65f), new Vector3(0.9994f, -0.0217f, -0.0266f), new Vector3(-0.0266f, 0.0006f, -0.9996f), new Vector3(6.26f, -0.02f, -0.48f)),
+            new Attach("TailR", "spine.009", new Vector3(-36.11f, 107.16f, -174.65f), new Vector3(-0.9994f, -0.0217f, -0.0266f), new Vector3(0.0266f, 0.0006f, -0.9996f), new Vector3(-6.26f, -0.02f, -0.48f)),
+        };
+        static readonly Vector3 ValvePos = new Vector3(7.0f, 143.0f, 37.603f), ValveNormal = new Vector3(0.2548f, -0.3296f, 0.9091f);
+        static readonly Vector3 ValveDelta = new Vector3(1.94f, -3.17f, 5.86f);
+        const float ValveTop = 2.845f;                   // cap height above the valve base (cm)
+        const string ValveBone = "pelvis.L";
+
+        public class PumpRig
+        {
+            public GameObject pump, hose, air;
+            public Transform handle;
+            public Vector3 handleUp, handleDown;
+            public AudioSource pumpAudio, valveAudio;
+            public Material dark;
+        }
+
+        // ============================================================================================ model-space helpers
+        static Transform FindDeep(Transform root, string name) =>
+            root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == name);
+
+        // the FBX axis conversion can mirror model x; upper_arm.L sits at model x = +53.6, so measure which side it landed on
+        static float ModelXSign(Transform root, Vector3 right)
+        {
+            var t = FindDeep(root, "upper_arm.L");
+            if (t == null) return 1f;
+            return Vector3.Dot(t.position - root.position, right) >= 0f ? 1f : -1f;
+        }
+        static Vector3 ModelVec(Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, Vector3 cm) =>
+            (right * (xs * cm.x) + up * cm.y + fwd * cm.z) * (0.01f * s);
+        static Vector3 ModelPoint(Transform root, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, Vector3 cm) =>
+            root.position + ModelVec(right, up, fwd, s, xs, cm);
+        static Vector3 ModelDir(Vector3 right, Vector3 up, Vector3 fwd, float xs, Vector3 d) =>
+            (right * (xs * d.x) + up * d.y + fwd * d.z).normalized;
+
+        // ============================================================================================ assets
+        static Material SolidVinyl(string name, Color color, float smooth)
+        {
+            var sh = Shader.Find("Basaultus/Pooltoy Vinyl Squish") ?? Shader.Find("Standard");
+            string path = Folder("Generated") + "/" + name + ".mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            m.shader = sh;
+            m.SetColor("_Color", color);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_SeamDarken", 0f);
+            m.SetFloat("_AOStrength", 0f);
+            m.SetFloat("_Squish", 0f);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Mesh SaveMesh(Mesh m, string name)
+        {
+            string path = Folder("Generated") + "/" + name + ".asset";
+            var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            m.name = name;
+            if (old != null) { EditorUtility.CopySerialized(m, old); old.name = name; EditorUtility.SetDirty(old); return old; }
+            AssetDatabase.CreateAsset(m, path);
+            return m;
+        }
+
+        // small procedural mesh builder: cylinders / elliptic prisms, boxes, swept straps; optional single-bone skinning
+        class MeshBuilder
+        {
+            public readonly List<Vector3> V = new List<Vector3>(), N = new List<Vector3>();
+            public readonly List<Vector2> U = new List<Vector2>();
+            public readonly List<BoneWeight> W = new List<BoneWeight>();
+            readonly List<List<int>> sub = new List<List<int>> { new List<int>() };
+            int cur;
+            public int bone;
+            public Matrix4x4 xf = Matrix4x4.identity;
+
+            public void UseSubmesh(int i) { while (sub.Count <= i) sub.Add(new List<int>()); cur = i; }
+
+            int Add(Vector3 p, Vector3 n, Vector2 uv)
+            {
+                V.Add(xf.MultiplyPoint3x4(p)); N.Add(xf.MultiplyVector(n).normalized); U.Add(uv);
+                W.Add(new BoneWeight { boneIndex0 = bone, weight0 = 1f });
+                return V.Count - 1;
+            }
+
+            // orientation from the vertex normals, so winding never has to be worked out by hand
+            void Tri(int a, int b, int c)
+            {
+                var fn = Vector3.Cross(V[b] - V[a], V[c] - V[a]);
+                if (Vector3.Dot(fn, N[a] + N[b] + N[c]) < 0f) { int k = b; b = c; c = k; }
+                var t = sub[cur]; t.Add(a); t.Add(b); t.Add(c);
+            }
+
+            static void Basis(Vector3 axis, out Vector3 a, out Vector3 b)
+            {
+                var r = Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right;
+                a = Vector3.Cross(axis, r).normalized; b = Vector3.Cross(axis, a).normalized;
+            }
+
+            public void Prism(Vector3 c0, Vector3 axis, float ra, float rb, float h, int seg)
+            {
+                axis.Normalize(); Basis(axis, out var a, out var b);
+                var c1 = c0 + axis * h;
+                int s0 = V.Count;
+                for (int i = 0; i <= seg; i++)
+                {
+                    float ang = 2f * Mathf.PI * i / seg, ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
+                    var off = a * (ca * ra) + b * (sa * rb);
+                    var n = a * (ca / Mathf.Max(ra, 1e-6f)) + b * (sa / Mathf.Max(rb, 1e-6f));
+                    Add(c0 + off, n, new Vector2((float)i / seg, 0f));
+                    Add(c1 + off, n, new Vector2((float)i / seg, 1f));
+                }
+                for (int i = 0; i < seg; i++) { int k = s0 + i * 2; Tri(k, k + 1, k + 3); Tri(k, k + 3, k + 2); }
+                Cap(c1, axis, a, b, ra, rb, seg);
+                Cap(c0, -axis, a, b, ra, rb, seg);
+            }
+
+            void Cap(Vector3 c, Vector3 n, Vector3 a, Vector3 b, float ra, float rb, int seg)
+            {
+                int ctr = Add(c, n, new Vector2(0.5f, 0.5f)); int r0 = V.Count;
+                for (int i = 0; i < seg; i++)
+                {
+                    float ang = 2f * Mathf.PI * i / seg;
+                    Add(c + a * (Mathf.Cos(ang) * ra) + b * (Mathf.Sin(ang) * rb), n, new Vector2(0.5f + 0.5f * Mathf.Cos(ang), 0.5f + 0.5f * Mathf.Sin(ang)));
+                }
+                for (int i = 0; i < seg; i++) Tri(ctr, r0 + i, r0 + (i + 1) % seg);
+            }
+
+            public void Cylinder(Vector3 c0, Vector3 axis, float r, float h, int seg) => Prism(c0, axis, r, r, h, seg);
+
+            public void Box(Vector3 c, Vector3 size)
+            {
+                var hs = size * 0.5f;
+                foreach (var n in new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back })
+                {
+                    var u = Mathf.Abs(n.y) > 0.5f ? Vector3.right : Vector3.up;
+                    var w = Vector3.Cross(n, u);
+                    var fc = c + Vector3.Scale(n, hs);
+                    var du = Vector3.Scale(u, hs); var dw = Vector3.Scale(w, hs);
+                    int k = Add(fc - du - dw, n, new Vector2(0, 0)); Add(fc + du - dw, n, new Vector2(1, 0));
+                    Add(fc + du + dw, n, new Vector2(1, 1)); Add(fc - du + dw, n, new Vector2(0, 1));
+                    Tri(k, k + 1, k + 2); Tri(k, k + 2, k + 3);
+                }
+            }
+
+            // closed profile (x = across the width, y = through the thickness) swept along a path
+            public void Sweep(Vector3[] P, Vector3[] side, Vector3[] nrm, Vector2[] prof, Vector2[] profN)
+            {
+                int m = prof.Length, s0 = V.Count;
+                for (int i = 0; i < P.Length; i++)
+                    for (int j = 0; j < m; j++)
+                        Add(P[i] + side[i] * prof[j].x + nrm[i] * prof[j].y, side[i] * profN[j].x + nrm[i] * profN[j].y,
+                            new Vector2((float)j / m, (float)i / (P.Length - 1)));
+                for (int i = 0; i < P.Length - 1; i++)
+                    for (int j = 0; j < m; j++)
+                    {
+                        int a = s0 + i * m + j, b = s0 + i * m + (j + 1) % m;
+                        Tri(a, a + m, b + m); Tri(a, b + m, b);
+                    }
+                foreach (int i in new[] { 0, P.Length - 1 })
+                {
+                    var tan = (i == 0 ? P[0] - P[1] : P[i] - P[i - 1]).normalized;
+                    int ctr = Add(P[i], tan, new Vector2(0.5f, 0.5f)); int r0 = V.Count;
+                    for (int j = 0; j < m; j++) Add(P[i] + side[i] * prof[j].x + nrm[i] * prof[j].y, tan, prof[j]);
+                    for (int j = 0; j < m; j++) Tri(ctr, r0 + j, r0 + (j + 1) % m);
+                }
+            }
+
+            public Mesh ToMesh(string name, bool skinned = false)
+            {
+                var mesh = new Mesh { name = name };
+                if (V.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetUVs(0, U);
+                mesh.subMeshCount = sub.Count;
+                for (int i = 0; i < sub.Count; i++) mesh.SetTriangles(sub[i], i);
+                if (skinned) mesh.boneWeights = W.ToArray();
+                mesh.RecalculateBounds();
+                mesh.RecalculateTangents();
+                return mesh;
+            }
+        }
+
+        static void AddTriOriented(List<int> T, List<Vector3> V, List<Vector3> N, int a, int b, int c)
+        {
+            var fn = Vector3.Cross(V[b] - V[a], V[c] - V[a]);
+            if (Vector3.Dot(fn, N[a] + N[b] + N[c]) < 0f) { int k = b; b = c; c = k; }
+            T.Add(a); T.Add(b); T.Add(c);
+        }
+
+        // ============================================================================================ pump + valve + hose
+        static PumpRig BuildPump(Animator anim, Transform root, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, Options o,
+                                 List<(Transform t, Vector3 l0, Vector3 l1)> movers)
+        {
+            var rig = new PumpRig();
+            var frameRot = Quaternion.LookRotation(fwd, up);
+            var orange = SolidVinyl("BAS_PropOrange", new Color(0.965f, 0.42f, 0.06f), 0.85f);
+            var dark = SolidVinyl("BAS_PropDark", new Color(0.17f, 0.15f, 0.145f), 0.8f);
+            rig.dark = dark;
+
+            // ---- valve: anchor on the pelvis, riding outward with the inflation like the vinyl around it
+            var vbone = FindDeep(root, ValveBone) ?? anim.GetBoneTransform(HumanBodyBones.Hips);
+            var vn = ModelDir(right, up, fwd, xs, ValveNormal);
+            var vpos = ModelPoint(root, right, up, fwd, s, xs, ValvePos) + vn * (ValveTop * 0.01f * s);
+            var valve = NewNode(Prefix + "Valve", vbone, vpos, Quaternion.LookRotation(vn, up)).transform;
+            movers.Add((valve, valve.localPosition, vbone.InverseTransformPoint(vpos + ModelVec(right, up, fwd, s, xs, ValveDelta))));
+            var vr = Undo.AddComponent<VRCContactReceiver>(valve.gameObject);
+            vr.shapeType = ContactBase.ShapeType.Sphere; vr.radius = 0.06f * s;
+            vr.receiverType = ContactReceiver.ReceiverType.Constant; vr.parameter = P_ValveTouch;
+            vr.allowSelf = o.valveSelf; vr.allowOthers = true; vr.localOnly = false;
+            vr.collisionTags = new List<string> { "Hand", "Finger" };
+            rig.valveAudio = MakeAudio(NewNode(Prefix + "ValveAudio", valve, valve.position, valve.rotation), 3f, 8f, s);
+            rig.air = NewNode(Prefix + "ValveAir", valve, valve.position + vn * (0.01f * s), valve.rotation);
+            AirParticles(rig.air, s);
+            rig.air.SetActive(false);
+
+            // ---- floor pump in front of the right foot
+            var pump = NewNode(Prefix + "Pump", root, root.position + right * (1.32f * s) + fwd * (1.0f * s), frameRot);
+            rig.pump = pump;
+            var pt = pump.transform;
+            var mb = new MeshBuilder();
+            mb.UseSubmesh(0);                                                                              // orange barrel
+            mb.Cylinder(new Vector3(0f, 0.024f, 0f) * s, Vector3.up, 0.065f * s, 0.70f * s, 28);
+            mb.UseSubmesh(1);                                                                              // dark plastic
+            mb.Box(new Vector3(0f, 0.012f, 0f) * s, new Vector3(0.36f, 0.024f, 0.15f) * s);               // foot plate
+            mb.Cylinder(new Vector3(0f, 0.724f, 0f) * s, Vector3.up, 0.052f * s, 0.03f * s, 24);          // top cap
+            mb.Cylinder(new Vector3(-0.06f, 0.07f, 0f) * s, Vector3.left, 0.017f * s, 0.06f * s, 14);     // outlet spout (towards the body)
+            var bodyGo = NewNode(Prefix + "PumpBody", pt, pt.position, pt.rotation);
+            Undo.AddComponent<MeshFilter>(bodyGo).sharedMesh = SaveMesh(mb.ToMesh("BAS_PumpMesh"), "BAS_PumpMesh");
+            Undo.AddComponent<MeshRenderer>(bodyGo).sharedMaterials = new[] { orange, dark };
+
+            float travel = 0.34f * s, topY = 1.12f * s;
+            var handle = NewNode(Prefix + "PumpHandle", pt, pt.TransformPoint(new Vector3(0f, topY, 0f)), pt.rotation).transform;
+            var hb = new MeshBuilder();
+            hb.Cylinder(new Vector3(-0.17f, 0f, 0f) * s, Vector3.right, 0.022f * s, 0.34f * s, 18);       // T-bar
+            hb.Cylinder(new Vector3(0f, -0.44f, 0f) * s, Vector3.up, 0.011f * s, 0.44f * s, 12);           // piston rod
+            Undo.AddComponent<MeshFilter>(handle.gameObject).sharedMesh = SaveMesh(hb.ToMesh("BAS_PumpHandleMesh"), "BAS_PumpHandleMesh");
+            Undo.AddComponent<MeshRenderer>(handle.gameObject).sharedMaterial = dark;
+            rig.handle = handle;
+            rig.handleUp = handle.localPosition;
+            rig.handleDown = handle.localPosition - new Vector3(0f, travel, 0f);
+
+            // proximity receiver at the bottom of the stroke: ~0.15 with a hand resting on the T-bar, ~0.9 pushed down
+            var rcv = NewNode(Prefix + "PumpReceiver", pt, pt.TransformPoint(new Vector3(0f, topY - travel, 0f)), pt.rotation);
+            var rc = Undo.AddComponent<VRCContactReceiver>(rcv);
+            rc.shapeType = ContactBase.ShapeType.Sphere; rc.radius = travel + 0.07f * s;
+            rc.receiverType = ContactReceiver.ReceiverType.Proximity; rc.parameter = P_PumpPress;
+            rc.allowSelf = o.pumpSelf; rc.allowOthers = true; rc.localOnly = false;
+            rc.collisionTags = new List<string> { "Hand", "Finger" };
+            rig.pumpAudio = MakeAudio(NewNode(Prefix + "PumpAudio", pt, pt.TransformPoint(new Vector3(0f, 0.6f * s, 0f)), pt.rotation), 4f, 10f, s);
+
+            // ---- hose: pump spout -> (sags to the floor in front of the thighs) -> valve
+            var hs = NewNode(Prefix + "HoseStart", pt, pt.TransformPoint(new Vector3(-0.12f * s, 0.07f * s, 0f)), pt.rotation).transform;
+            var he = NewNode(Prefix + "HoseEnd", valve, valve.position + vn * (0.012f * s), valve.rotation).transform;
+            var hc = NewNode(Prefix + "HoseSag", root, root.position + right * (0.55f * s) + up * (0.06f * s) + fwd * (1.35f * s), frameRot).transform;
+            rig.hose = BuildHose(root, hs, hc, he, 0.022f * s, dark, s);
+            return rig;
+        }
+
+        static GameObject BuildHose(Transform root, Transform start, Transform ctrl, Transform end, float radius, Material mat, float s)
+        {
+            const int NBONES = 12, SUB = 4, SEG = 12;
+            var up = root.up;
+            Vector3 B(float t) => (1 - t) * (1 - t) * start.position + 2 * t * (1 - t) * ctrl.position + t * t * end.position;
+            Vector3 D(float t)
+            {
+                var d = 2 * (1 - t) * (ctrl.position - start.position) + 2 * t * (end.position - ctrl.position);
+                return d.sqrMagnitude > 1e-10f ? d.normalized : root.forward;
+            }
+            var rigT = NewNode(Prefix + "HoseRig", root, root.position, root.rotation).transform;
+            var bones = new Transform[NBONES];
+            for (int i = 0; i < NBONES; i++)
+            {
+                float t = i / (float)(NBONES - 1);
+                var d = D(t);
+                var bgo = NewNode(Prefix + "HoseBone_" + i, rigT, B(t), Quaternion.LookRotation(d, Mathf.Abs(Vector3.Dot(d, up)) > 0.98f ? root.forward : up));
+                // quadratic Bezier through the three anchors: weights (1-t)^2, 2t(1-t), t^2
+                var pc = Undo.AddComponent<VRCPositionConstraint>(bgo);
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = start, Weight = (1 - t) * (1 - t) });
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = ctrl, Weight = 2 * t * (1 - t) });
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = end, Weight = t * t });
+                pc.AffectsPositionX = pc.AffectsPositionY = pc.AffectsPositionZ = true;
+                pc.PositionAtRest = bgo.transform.localPosition;
+                pc.PositionOffset = Vector3.zero;
+                pc.SolveInLocalSpace = false;
+                pc.Locked = true;
+                pc.IsActive = true;
+                bones[i] = bgo.transform;
+            }
+            var hose = NewNode(Prefix + "Hose", root, root.position, root.rotation);
+            var ht = hose.transform;
+            var V = new List<Vector3>(); var N = new List<Vector3>(); var UV = new List<Vector2>(); var BW = new List<BoneWeight>(); var T = new List<int>();
+            int rings = (NBONES - 1) * SUB + 1;
+            var prevSide = Vector3.Cross(D(0f), up);
+            if (prevSide.sqrMagnitude < 1e-6f) prevSide = root.right;
+            prevSide.Normalize();
+            for (int r = 0; r < rings; r++)
+            {
+                float u = r / (float)(rings - 1);
+                var c = B(u); var tan = D(u);
+                var side = Vector3.Cross(tan, Vector3.Cross(prevSide, tan));          // parallel-transported frame: no twisting
+                side = side.sqrMagnitude > 1e-8f ? side.normalized : prevSide;
+                prevSide = side;
+                var nrm = Vector3.Cross(tan, side).normalized;
+                float fb = u * (NBONES - 1); int b0 = Mathf.Min((int)fb, NBONES - 2); float w1 = fb - b0;
+                for (int j = 0; j < SEG; j++)
+                {
+                    float ang = 2 * Mathf.PI * j / SEG;
+                    var dir = side * Mathf.Cos(ang) + nrm * Mathf.Sin(ang);
+                    V.Add(ht.InverseTransformPoint(c + dir * radius));
+                    N.Add(ht.InverseTransformDirection(dir));
+                    UV.Add(new Vector2(j / (float)SEG, u * 8f));
+                    BW.Add(w1 <= 0.5f ? new BoneWeight { boneIndex0 = b0, weight0 = 1f - w1, boneIndex1 = b0 + 1, weight1 = w1 }
+                                      : new BoneWeight { boneIndex0 = b0 + 1, weight0 = w1, boneIndex1 = b0, weight1 = 1f - w1 });
+                }
+            }
+            for (int r = 0; r < rings - 1; r++)
+                for (int j = 0; j < SEG; j++)
+                {
+                    int a = r * SEG + j, b = r * SEG + (j + 1) % SEG;
+                    AddTriOriented(T, V, N, a, a + SEG, b + SEG);
+                    AddTriOriented(T, V, N, a, b + SEG, b);
+                }
+            var mesh = new Mesh { name = "BAS_HoseMesh" };
+            mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetUVs(0, UV); mesh.SetTriangles(T, 0);
+            mesh.boneWeights = BW.ToArray();
+            mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
+            mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            var smr = Undo.AddComponent<SkinnedMeshRenderer>(hose);
+            smr.sharedMesh = SaveMesh(mesh, "BAS_HoseMesh");
+            smr.bones = bones; smr.rootBone = bones[0];
+            smr.sharedMaterial = mat;
+            smr.updateWhenOffscreen = false;
+            smr.localBounds = new Bounds(Vector3.zero, Vector3.one * (6f * s));
+            return hose;
+        }
+
+        static void AirParticles(GameObject go, float s)
+        {
+            var ps = Undo.AddComponent<ParticleSystem>(go);
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);    // duration can't change while playing
+            var main = ps.main;
+            main.loop = true; main.playOnAwake = true; main.duration = 1f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f * s, 1.3f * s);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.02f * s, 0.045f * s);
+            main.startColor = new Color(1f, 1f, 1f, 0.3f);
+            main.gravityModifier = -0.04f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 60;
+            var em = ps.emission; em.rateOverTime = 45f;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 14f; sh.radius = 0.008f * s;
+            var sz = ps.sizeOverLifetime; sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.6f), new Keyframe(1f, 2.4f)));
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.15f), new GradientAlphaKey(0f, 1f) });
+            col.color = new ParticleSystem.MinMaxGradient(g);
+            var pr = go.GetComponent<ParticleSystemRenderer>();
+            pr.renderMode = ParticleSystemRenderMode.Billboard;
+            pr.sharedMaterial = AssetDatabase.GetBuiltinExtraResource<Material>("Default-ParticleSystem.mat");
+        }
+
+        // ============================================================================================ handles
+        static void BuildHandles(Transform root, Transform sys, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd,
+                                 float s, float xs, Options o, List<(Transform t, Vector3 l0, Vector3 l1)> movers)
+        {
+            var dark = SolidVinyl("BAS_PropDark", new Color(0.17f, 0.15f, 0.145f), 0.8f);
+            var go = NewNode(Prefix + "Handles", root, root.position, root.rotation);
+            var ht = go.transform;
+            var mb = new MeshBuilder();
+            var pivots = new List<Transform>();
+            foreach (var h in HandlePoints)
+            {
+                var bone = FindDeep(root, h.bone);
+                if (bone == null) { Debug.LogWarning("[Basaultus] Handle bone not found: " + h.bone); continue; }
+                if (proxies.TryGetValue(bone, out var vis)) bone = vis;            // follow the visible (restricted) limb
+                var n = ModelDir(right, up, fwd, xs, h.normal);
+                var al = ModelDir(right, up, fwd, xs, h.along);
+                var z = Vector3.Cross(al, n).normalized;
+                var rot = Quaternion.LookRotation(z, n);                           // local x = along the limb, y = out of the vinyl
+                var p = ModelPoint(root, right, up, fwd, s, xs, h.pos) - n * (0.004f * s);
+                var pivot = NewNode(Prefix + "Handle_" + h.name, bone, p, rot).transform;
+                NewNode(Prefix + "HandleTip_" + h.name, pivot, p + n * (0.09f * s), rot);
+                movers.Add((pivot, pivot.localPosition, bone.InverseTransformPoint(p + ModelVec(right, up, fwd, s, xs, h.delta))));
+                mb.bone = pivots.Count;
+                mb.xf = ht.worldToLocalMatrix * Matrix4x4.TRS(p, rot, Vector3.one);
+                HandleGeometry(mb, s);
+                pivots.Add(pivot);
+                if (o.handleGrab)
+                {
+                    var pb = NewPhysBone(sys, pivot);
+                    pb.pull = 0.55f; pb.spring = 0.3f; pb.stiffness = 0.45f; pb.gravity = 0f;
+                    pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.9f;
+                    pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = 28f;
+                    pb.radius = 0.05f * s / Mathf.Max(pivot.lossyScale.x, 1e-6f);
+                    pb.allowCollision = VRCPhysBoneBase.AdvancedBool.False;
+                    pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
+                    pb.grabMovement = 0.9f;
+                    pb.isAnimated = true;
+                }
+            }
+            if (pivots.Count == 0) { UnityEngine.Object.DestroyImmediate(go); return; }
+            var mesh = mb.ToMesh("BAS_HandlesMesh", true);
+            mesh.bindposes = pivots.Select(pv => pv.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
+            var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
+            smr.sharedMesh = SaveMesh(mesh, "BAS_HandlesMesh");
+            smr.bones = pivots.ToArray(); smr.rootBone = root;
+            smr.sharedMaterial = dark;
+            smr.updateWhenOffscreen = false;
+            smr.localBounds = new Bounds(new Vector3(0f, 1.2f, -1.4f) * s, new Vector3(5f, 3.5f, 8f) * s);
+        }
+
+        // welded vinyl strap: an arch with two oval weld pads (local x = along, y = out of the surface, z = across)
+        static void HandleGeometry(MeshBuilder mb, float s)
+        {
+            float L = 0.26f * s, H = 0.085f * s, Wd = 0.055f * s, Th = 0.012f * s;
+            const int n = 26;
+            var P = new Vector3[n]; var side = new Vector3[n]; var nrm = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)(n - 1);
+                P[i] = new Vector3((t - 0.5f) * L, 0.004f * s + H * Mathf.Pow(Mathf.Sin(Mathf.PI * t), 0.75f), 0f);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                var tan = (P[Mathf.Min(i + 1, n - 1)] - P[Mathf.Max(i - 1, 0)]).normalized;
+                side[i] = Vector3.forward;
+                nrm[i] = new Vector3(-tan.y, tan.x, 0f).normalized;
+            }
+            float hw = Wd * 0.5f, hth = Th * 0.5f, c = Th * 0.35f;
+            var prof = new[] { new Vector2(hw, hth - c), new Vector2(hw - c, hth), new Vector2(-hw + c, hth), new Vector2(-hw, hth - c),
+                               new Vector2(-hw, -hth + c), new Vector2(-hw + c, -hth), new Vector2(hw - c, -hth), new Vector2(hw, -hth + c) };
+            var profN = new[] { new Vector2(0.92f, 0.38f), new Vector2(0.38f, 0.92f), new Vector2(-0.38f, 0.92f), new Vector2(-0.92f, 0.38f),
+                                new Vector2(-0.92f, -0.38f), new Vector2(-0.38f, -0.92f), new Vector2(0.38f, -0.92f), new Vector2(0.92f, -0.38f) };
+            mb.Sweep(P, side, nrm, prof, profN);
+            foreach (float sx in new[] { -1f, 1f })
+                mb.Prism(new Vector3(sx * L * 0.5f, 0f, 0f), Vector3.up, 0.036f * s, 0.05f * s, 0.008f * s, 20);
+        }
+
+        // ============================================================================================ animator helpers
+        static BlendTree Tree1DT(AnimatorController c, string name, string param, Motion a, float ta, Motion b, float tb)
+        {
+            var bt = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = param, useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(bt, AssetDatabase.GetAssetPath(c));
+            bt.AddChild(a, ta);
+            bt.AddChild(b, tb);
+            return bt;
+        }
+
+        static BlendTree Tree2D(AnimatorController c, string name, string px, string py, Motion m00, Motion m10, Motion m01, Motion m11)
+        {
+            var bt = new BlendTree { name = name, blendType = BlendTreeType.FreeformCartesian2D, blendParameter = px, blendParameterY = py, hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(bt, AssetDatabase.GetAssetPath(c));
+            bt.AddChild(m00, new Vector2(0f, 0f));
+            bt.AddChild(m10, new Vector2(1f, 0f));
+            bt.AddChild(m01, new Vector2(0f, 1f));
+            bt.AddChild(m11, new Vector2(1f, 1f));
+            return bt;
+        }
+
+        static void Drive(AnimatorState st, string param, float value, bool add)
+        {
+            var d = st.AddStateMachineBehaviour<VRCAvatarParameterDriver>();
+            d.localOnly = true;
+            if (d.parameters == null) d.parameters = new List<VRC_AvatarParameterDriver.Parameter>();
+            d.parameters.Add(new VRC_AvatarParameterDriver.Parameter
+            {
+                type = add ? VRC_AvatarParameterDriver.ChangeType.Add : VRC_AvatarParameterDriver.ChangeType.Set,
+                name = param,
+                value = value
+            });
+        }
+
+        static void ParamDefaultBool(AnimatorController fx, string name, bool value)
+        {
+            var ps = fx.parameters;
+            for (int i = 0; i < ps.Length; i++) if (ps[i].name == name) ps[i].defaultBool = value;
+            fx.parameters = ps;
+        }
+
+        // ============================================================================================ pump / valve layers
+        static void BuildPumpLayers(AnimatorController fx, Transform root, Options o, PumpRig rig, AnimationClip wait, Func<Transform, string> Path)
+        {
+            Param(fx, P_PumpOut, AnimatorControllerParameterType.Bool);
+            ParamDefaultBool(fx, P_PumpOut, true);
+            Param(fx, P_PumpPress, AnimatorControllerParameterType.Float);
+            Param(fx, P_ValveOpen, AnimatorControllerParameterType.Bool);
+            Param(fx, P_ValveTouch, AnimatorControllerParameterType.Bool);
+            string pumpP = Path(rig.pump.transform), hoseP = Path(rig.hose.transform), airP = Path(rig.air.transform), handleP = Path(rig.handle);
+
+            // ---- pump + hose visibility (the hose unhooks while the valve is open)
+            {
+                var shown = Clip("BAS_Pump_Shown", (pumpP, typeof(GameObject), "m_IsActive", 1f), (hoseP, typeof(GameObject), "m_IsActive", 1f));
+                var hidden = Clip("BAS_Pump_Hidden", (pumpP, typeof(GameObject), "m_IsActive", 0f), (hoseP, typeof(GameObject), "m_IsActive", 0f));
+                var unhooked = Clip("BAS_Pump_Unhooked", (pumpP, typeof(GameObject), "m_IsActive", 1f), (hoseP, typeof(GameObject), "m_IsActive", 0f));
+                var sm = NewLayer(fx, "BAS Pump Show");
+                var sShown = St(sm, "Shown", shown, 300, 0);
+                var sHidden = St(sm, "Hidden", hidden, 560, 0);
+                var sUnhooked = St(sm, "Unhooked", unhooked, 430, 120);
+                sm.defaultState = sShown;
+                Tr(sShown, sHidden).AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpOut);
+                Tr(sShown, sUnhooked).AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
+                Tr(sUnhooked, sHidden).AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpOut);
+                Tr(sUnhooked, sShown).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                var t1 = Tr(sHidden, sShown); t1.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t1.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                var t2 = Tr(sHidden, sUnhooked); t2.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t2.AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
+            }
+            // ---- pump handle follows the push (synced, so everyone sees it move)
+            {
+                var up = Clip("BAS_PumpHandle_Up", (handleP, typeof(Transform), "m_LocalPosition.x", rig.handleUp.x),
+                    (handleP, typeof(Transform), "m_LocalPosition.y", rig.handleUp.y), (handleP, typeof(Transform), "m_LocalPosition.z", rig.handleUp.z));
+                var down = Clip("BAS_PumpHandle_Down", (handleP, typeof(Transform), "m_LocalPosition.x", rig.handleDown.x),
+                    (handleP, typeof(Transform), "m_LocalPosition.y", rig.handleDown.y), (handleP, typeof(Transform), "m_LocalPosition.z", rig.handleDown.z));
+                var sm = NewLayer(fx, "BAS Pump Handle");
+                sm.defaultState = St(sm, "Handle", Tree1DT(fx, "BAS Pump Handle Blend", P_PumpPress, up, 0.15f, down, 0.85f), 300, 0);
+            }
+            // ---- pump strokes: every full push adds air (only with the valve shut)
+            {
+                var sm = NewLayer(fx, "BAS Pump Strokes");
+                var sUp = St(sm, "Up", wait, 300, 0);
+                var sDown = St(sm, "Down (+air)", wait, 300, 120);
+                var sFull = St(sm, "Full", wait, 560, 120);
+                Drive(sDown, P_Inflate, o.pumpStep, true);
+                Drive(sFull, P_Inflate, 1f, false);
+                PlayAudio(sDown, rig.pumpAudio, root, Sounds("pump_stroke"), new Vector2(0.75f, 0.9f), new Vector2(0.94f, 1.06f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                sm.defaultState = sUp;
+                var t = Tr(sUp, sDown);
+                t.AddCondition(AnimatorConditionMode.Greater, 0.7f, P_PumpPress);
+                t.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut);
+                t.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                t.AddCondition(AnimatorConditionMode.Less, 0.995f, P_Inflate);
+                Tr(sDown, sFull).AddCondition(AnimatorConditionMode.Greater, 1f, P_Inflate);
+                Tr(sDown, sUp).AddCondition(AnimatorConditionMode.Less, 0.3f, P_PumpPress);
+                Tr(sFull, sUp).AddCondition(AnimatorConditionMode.Less, 0.3f, P_PumpPress);
+            }
+            // ---- valve: touch to open, touch again to close (edge-triggered, held states debounce)
+            {
+                var sm = NewLayer(fx, "BAS Valve Toggle");
+                var closed = St(sm, "Closed", wait, 300, 0);
+                var opening = St(sm, "Opening (held)", wait, 560, 0);
+                var open = St(sm, "Open", wait, 560, 120);
+                var closing = St(sm, "Closing (held)", wait, 300, 120);
+                Drive(opening, P_ValveOpen, 1f, false);
+                Drive(closing, P_ValveOpen, 0f, false);
+                sm.defaultState = closed;
+                Tr(closed, opening).AddCondition(AnimatorConditionMode.If, 0f, P_ValveTouch);
+                Tr(opening, open, 0.25f).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveTouch);
+                Tr(open, closing).AddCondition(AnimatorConditionMode.If, 0f, P_ValveTouch);
+                Tr(closing, closed, 0.25f).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveTouch);
+                Tr(closed, open).AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);       // stay in step if it changes elsewhere
+                Tr(open, closed).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+            }
+            // ---- deflation: while the valve is open the air steadily leaves
+            {
+                float dt = 0.1f, step = -dt / Mathf.Max(o.deflateSeconds, 0.5f);
+                var sm = NewLayer(fx, "BAS Deflate");
+                var idle = St(sm, "Idle", wait, 300, 0);
+                var ta = St(sm, "Leak A", wait, 300, 120);
+                var tb = St(sm, "Leak B", wait, 560, 120);
+                var empty = St(sm, "Empty", wait, 430, 240);
+                Drive(ta, P_Inflate, step, true);
+                Drive(tb, P_Inflate, step, true);
+                Drive(empty, P_Inflate, 0f, false);
+                sm.defaultState = idle;
+                var go = Tr(idle, ta); go.AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen); go.AddCondition(AnimatorConditionMode.Greater, 0.012f, P_Inflate);
+                Tr(ta, tb, dt);
+                Tr(tb, ta, dt);
+                foreach (var st in new[] { ta, tb })
+                {
+                    Tr(st, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                    Tr(st, empty).AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate);
+                }
+                Tr(empty, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                Tr(empty, idle).AddCondition(AnimatorConditionMode.Greater, 0.03f, P_Inflate);
+            }
+            // ---- valve sounds + air puffs (driven by the synced valve state, so everyone hears and sees them)
+            {
+                var airOn = Clip("BAS_ValveAir_On", (airP, typeof(GameObject), "m_IsActive", 1f));
+                var airOff = Clip("BAS_ValveAir_Off", (airP, typeof(GameObject), "m_IsActive", 0f));
+                var sm = NewLayer(fx, "BAS Valve Air");
+                var shut = St(sm, "Shut", airOff, 300, 0);
+                var pop = St(sm, "Pop", airOff, 560, 0);
+                var hiss = St(sm, "Hissing", airOn, 560, 120);
+                var openEmpty = St(sm, "Open (empty)", airOff, 300, 240);
+                var close = St(sm, "Close", airOff, 300, 120);
+                PlayAudio(pop, rig.valveAudio, root, Sounds("valve_open"), new Vector2(0.8f, 0.95f), new Vector2(0.95f, 1.05f), VRC_AnimatorPlayAudio.Order.Random);
+                PlayAudio(hiss, rig.valveAudio, root, Sounds("valve_hiss"), new Vector2(0.55f, 0.7f), new Vector2(0.92f, 1.08f), VRC_AnimatorPlayAudio.Order.Random, true, true);
+                PlayAudio(close, rig.valveAudio, root, Sounds("valve_close"), new Vector2(0.8f, 0.95f), new Vector2(0.95f, 1.05f), VRC_AnimatorPlayAudio.Order.Random);
+                sm.defaultState = shut;
+                Tr(shut, pop).AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
+                Tr(pop, hiss, 0.25f).AddCondition(AnimatorConditionMode.Greater, 0.012f, P_Inflate);
+                Tr(pop, openEmpty, 0.25f).AddCondition(AnimatorConditionMode.Less, 0.013f, P_Inflate);
+                Tr(hiss, openEmpty).AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate);
+                Tr(openEmpty, hiss).AddCondition(AnimatorConditionMode.Greater, 0.03f, P_Inflate);
+                foreach (var st in new[] { pop, hiss, openEmpty })
+                    Tr(st, close).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                Tr(close, shut, 0.1f);
+            }
+        }
+    }
+}

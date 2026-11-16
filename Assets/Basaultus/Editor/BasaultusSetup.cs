@@ -93,6 +93,33 @@ namespace Basaultus.Pooltoy
             opt.creakVolume = EditorGUILayout.Slider("Creak volume", opt.creakVolume, 0f, 1.5f);
 
             EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Pump, valve & handles", EditorStyles.boldLabel);
+            opt.pump = EditorGUILayout.Toggle(new GUIContent("Pump + valve inflation",
+                "Other players pump you up with the floor pump. The only way to let air out is opening the belly valve. Replaces the Inflate dial."), opt.pump);
+            using (new EditorGUI.DisabledScope(!opt.pump))
+            {
+                opt.pumpStep = EditorGUILayout.Slider("Air per pump stroke", opt.pumpStep, 0.01f, 0.2f);
+                opt.deflateSeconds = EditorGUILayout.Slider("Full deflate time (s)", opt.deflateSeconds, 3f, 60f);
+                opt.pumpSelf = EditorGUILayout.Toggle("I can use the pump too", opt.pumpSelf);
+                opt.valveSelf = EditorGUILayout.Toggle("I can open my own valve", opt.valveSelf);
+            }
+            opt.inflateRestriction = EditorGUILayout.Slider(new GUIContent("Inflation restricts",
+                "How much full inflation restricts you. Combined with the menu restriction."), opt.inflateRestriction, 0f, 1f);
+            opt.handles = EditorGUILayout.Toggle("Vinyl handles (arms, thighs, back, tail)", opt.handles);
+            using (new EditorGUI.DisabledScope(!opt.handles))
+                opt.handleGrab = EditorGUILayout.Toggle(new GUIContent("Handles can be grabbed", "Adds a small PhysBone to each handle (8 total)."), opt.handleGrab);
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Testing", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Touch squish only reacts to VRChat's own hand contacts, which don't exist in Unity Play mode. " +
+                "Add a test sphere and drag it into the body in the Scene view to see the dents, or use Build & Test in VRChat.", MessageType.None);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Add squish test sphere")) BasaultusSquishTester.AddSphere(avatar);
+                if (GUILayout.Button("Remove test spheres")) BasaultusSquishTester.RemoveSpheres();
+            }
+
+            EditorGUILayout.Space();
             using (new EditorGUI.DisabledScope(avatar == null || body == null))
             {
                 if (GUILayout.Button("Step 3 - Build / Rebuild all systems", GUILayout.Height(32)))
@@ -104,7 +131,7 @@ namespace Basaultus.Pooltoy
         }
     }
 
-    public static class BasaultusBuilder
+    public static partial class BasaultusBuilder
     {
         public class Options
         {
@@ -113,6 +140,10 @@ namespace Basaultus.Pooltoy
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
+            public bool pump = true, pumpSelf = false, valveSelf = true;   // floor pump for others; only the valve deflates
+            public float pumpStep = 0.04f, deflateSeconds = 12f;
+            public float inflateRestriction = 1f;    // how much full inflation restricts (combined with the menu amount)
+            public bool handles = true, handleGrab = true;
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
@@ -409,6 +440,14 @@ namespace Basaultus.Pooltoy
                 }
             }
 
+            // ---- pump + valve + hose, vinyl handles (positions measured on the model, ride outward with the inflation)
+            var right = Vector3.Cross(up, fwd).normalized;
+            float xs = ModelXSign(root, right);
+            var movers = new List<(Transform t, Vector3 l0, Vector3 l1)>();
+            PumpRig rig = null;
+            if (o.pump) rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers);
+            if (o.handles) BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers);
+
             // ---- vision limiter (first person only)
             GameObject vision = null;
             if (o.visionLimiter && o.restrictHead && visHead != realHead)
@@ -434,7 +473,7 @@ namespace Basaultus.Pooltoy
 
             // ---- animator, parameters, menu
             var fx = GetOrCreateFX(desc);
-            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio);
+            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers);
             BuildParameters(desc, o);
             BuildMenu(desc, o);
 
@@ -975,7 +1014,8 @@ namespace Basaultus.Pooltoy
             return bt;
         }
 
-        static void PlayAudio(AnimatorState st, AudioSource src, Transform root, AudioClip[] clips, Vector2 vol, Vector2 pitch, VRC_AnimatorPlayAudio.Order order)
+        static void PlayAudio(AnimatorState st, AudioSource src, Transform root, AudioClip[] clips, Vector2 vol, Vector2 pitch, VRC_AnimatorPlayAudio.Order order,
+                              bool loop = false, bool stopOnExit = false)
         {
             var pa = st.AddStateMachineBehaviour<VRCAnimatorPlayAudio>();
             pa.Source = src;
@@ -985,8 +1025,8 @@ namespace Basaultus.Pooltoy
             pa.Volume = vol; pa.VolumeApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
             pa.Pitch = pitch; pa.PitchApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
             pa.ClipsApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
-            pa.Loop = false; pa.LoopApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
-            pa.PlayOnEnter = true; pa.StopOnEnter = false; pa.PlayOnExit = false; pa.StopOnExit = false;
+            pa.Loop = loop; pa.LoopApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
+            pa.PlayOnEnter = true; pa.StopOnEnter = false; pa.PlayOnExit = false; pa.StopOnExit = stopOnExit;
             pa.DelayInSeconds = 0f;
         }
 
@@ -998,7 +1038,8 @@ namespace Basaultus.Pooltoy
         }
 
         static void BuildLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, List<(Transform proxy, float strength)> weighted,
-                                Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio)
+                                Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio,
+                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers)
         {
             RemoveBasLayers(fx);
             Param(fx, P_RestrictOn, AnimatorControllerParameterType.Bool);
@@ -1014,6 +1055,23 @@ namespace Basaultus.Pooltoy
             Param(fx, "Voice", AnimatorControllerParameterType.Float);
             string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
             var wait = WaitClip("BAS_Wait1s", Path(root.Find(Prefix + "Systems")), 1f);   // 1 s long: exit times are in seconds
+            const string RE = P_RestrictEff;
+
+            // ---------- combined restriction: menu amount (when Restrict Limbs is on) and inflation, 1 - (1 - a)(1 - b).
+            // Computed with an animated animator parameter (blend tree of constant clips); every restriction layer reads it.
+            Param(fx, RE, AnimatorControllerParameterType.Float);
+            {
+                float ir = Mathf.Clamp01(o.inflateRestriction);
+                var e0 = Clip("BAS_Eff_0", ("", typeof(Animator), RE, 0f));
+                var e1 = Clip("BAS_Eff_100", ("", typeof(Animator), RE, 1f));
+                var ei = Clip("BAS_Eff_Inflated", ("", typeof(Animator), RE, ir));
+                var sm = NewLayer(fx, "BAS Restriction Combine");
+                var off = St(sm, "Menu Off", Tree1D(fx, "BAS Eff Inflate Only", P_Inflate, e0, ei), 300, 0);
+                var on = St(sm, "Menu On", Tree2D(fx, "BAS Eff Combined", P_Restrict, P_Inflate, e0, e1, ei, e1), 300, 100);
+                sm.defaultState = off;
+                Tr(off, on).AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                Tr(on, off).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+            }
 
             // ---------- restriction (visual): proxy constraint weights
             if (weighted.Count > 0)
@@ -1021,11 +1079,7 @@ namespace Basaultus.Pooltoy
                 var c0 = Clip("BAS_Restrict_0", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f)).ToArray());
                 var c1 = Clip("BAS_Restrict_100", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f - w.strength)).ToArray());
                 var sm = NewLayer(fx, "BAS Restriction");
-                var free = St(sm, "Free", c0, 300, 0);
-                var restr = St(sm, "Restricted", Tree1D(fx, "BAS Restrict Blend", P_Restrict, c0, c1), 300, 100);
-                sm.defaultState = free;
-                Tr(free, restr).AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
-                Tr(restr, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+                sm.defaultState = St(sm, "Restriction", Tree1D(fx, "BAS Restrict Blend", RE, c0, c1), 300, 100);
             }
             // ---------- restriction (functional): walking slows with the amount, then locks completely.
             // VRChat has no avatar-side walk-speed setting, so below the lock walking is pulsed on and off
@@ -1056,26 +1110,21 @@ namespace Basaultus.Pooltoy
                 }
                 void ToLock(AnimatorState state)
                 {
-                    var t = Tr(state, lck);
-                    t.AddCondition(AnimatorConditionMode.Greater, lockAt, P_Restrict);
-                    t.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                    Tr(state, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, RE);
                 }
                 void ToLevel(AnimatorState state, int k)
                 {
                     var t = Tr(state, lv[k].walk);
-                    t.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
-                    t.AddCondition(AnimatorConditionMode.Greater, lv[k].lo, P_Restrict);
-                    t.AddCondition(AnimatorConditionMode.Less, lv[k].hi, P_Restrict);
+                    t.AddCondition(AnimatorConditionMode.Greater, lv[k].lo, RE);
+                    t.AddCondition(AnimatorConditionMode.Less, lv[k].hi, RE);
                 }
                 ToLock(free);
                 for (int k = 0; k < lv.Count; k++) ToLevel(free, k);
-                Tr(lck, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
-                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, P_Restrict);
+                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, RE);
                 for (int k = 0; k < lv.Count; k++)
                     foreach (var state in new[] { lv[k].walk, lv[k].hold })
                     {
-                        Tr(state, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
-                        Tr(state, free).AddCondition(AnimatorConditionMode.Less, lv[0].lo - 0.02f, P_Restrict);
+                        Tr(state, free).AddCondition(AnimatorConditionMode.Less, (lv.Count > 0 ? lv[0].lo : lockAt) - 0.02f, RE);
                         ToLock(state);
                         for (int j = 0; j < lv.Count; j++) if (j != k) ToLevel(state, j);
                     }
@@ -1097,15 +1146,12 @@ namespace Basaultus.Pooltoy
                 tu.trackingHead = tu.trackingLeftHand = tu.trackingRightHand = tu.trackingHip = tu.trackingLeftFoot = tu.trackingRightFoot =
                     VRC_AnimatorTrackingControl.TrackingType.Tracking;
                 sm.defaultState = idle;
-                var k1 = Tr(idle, la); k1.AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict); k1.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                Tr(idle, la).AddCondition(AnimatorConditionMode.Greater, o.trackingLock, RE);
                 foreach (var lst in new[] { la, lb })
-                {
-                    Tr(lst, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, P_Restrict);
-                    Tr(lst, unl).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
-                }
+                    Tr(lst, unl).AddCondition(AnimatorConditionMode.Less, o.trackingLock - 0.03f, RE);
                 Tr(la, lb, 1f);
                 Tr(lb, la, 1f);
-                var k2 = Tr(unl, la); k2.AddCondition(AnimatorConditionMode.Greater, o.trackingLock, P_Restrict); k2.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                Tr(unl, la).AddCondition(AnimatorConditionMode.Greater, o.trackingLock, RE);
                 Tr(unl, idle, 0.05f);
             }
             // ---------- vision limiter (wearer only)
@@ -1119,17 +1165,24 @@ namespace Basaultus.Pooltoy
                 sm.defaultState = a;
                 var t1 = Tr(a, b);
                 t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
-                t1.AddCondition(AnimatorConditionMode.Greater, 0.02f, P_Restrict);
-                t1.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
-                Tr(b, a).AddCondition(AnimatorConditionMode.Less, 0.015f, P_Restrict);
-                Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+                t1.AddCondition(AnimatorConditionMode.Greater, 0.02f, RE);
+                Tr(b, a).AddCondition(AnimatorConditionMode.Less, 0.015f, RE);
                 Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
             }
             // ---------- muscle inflate
             {
                 string bodyPath = Path(body.transform);
-                var i0 = Clip("BAS_Inflate_0", (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 0f));
-                var i1 = Clip("BAS_Inflate_100", (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 100f));
+                var k0 = new List<(string, Type, string, float)> { (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 0f) };
+                var k1 = new List<(string, Type, string, float)> { (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 100f) };
+                if (movers != null)
+                    foreach (var (t, l0, l1) in movers)
+                    {
+                        string mp = Path(t);
+                        k0.Add((mp, typeof(Transform), "m_LocalPosition.x", l0.x)); k0.Add((mp, typeof(Transform), "m_LocalPosition.y", l0.y)); k0.Add((mp, typeof(Transform), "m_LocalPosition.z", l0.z));
+                        k1.Add((mp, typeof(Transform), "m_LocalPosition.x", l1.x)); k1.Add((mp, typeof(Transform), "m_LocalPosition.y", l1.y)); k1.Add((mp, typeof(Transform), "m_LocalPosition.z", l1.z));
+                    }
+                var i0 = Clip("BAS_Inflate_0", k0.ToArray());
+                var i1 = Clip("BAS_Inflate_100", k1.ToArray());
                 var sm = NewLayer(fx, "BAS Inflate");
                 sm.defaultState = St(sm, "Inflate", Tree1D(fx, "BAS Inflate Blend", P_Inflate, i0, i1), 300, 100);
             }
@@ -1202,6 +1255,9 @@ namespace Basaultus.Pooltoy
                 Tr(ta, tb, 0.18f).AddCondition(AnimatorConditionMode.Greater, 0.06f, "Voice");
                 Tr(tb, ta, 0.21f).AddCondition(AnimatorConditionMode.Greater, 0.06f, "Voice");
             }
+            // ---------- pump, valve, deflation
+            if (rig != null)
+                BuildPumpLayers(fx, root, o, rig, wait, Path);
             EditorUtility.SetDirty(fx);
         }
 
@@ -1228,6 +1284,12 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.pump)
+            {
+                list.Add(new VRCExpressionParameters.Parameter { name = P_PumpOut, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_PumpPress, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = false, networkSynced = true });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_ValveOpen, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            }
             ep.parameters = list.ToArray();
             if (ep.CalcTotalCost() > VRCExpressionParameters.MAX_PARAMETER_COST)
                 Debug.LogError($"[Basaultus] Synced parameters exceed the {VRCExpressionParameters.MAX_PARAMETER_COST}-bit budget. Remove some parameters.");
@@ -1249,9 +1311,13 @@ namespace Basaultus.Pooltoy
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_RestrictOn }, value = 1f },
                 new VRCExpressionsMenu.Control { name = "Restriction Amount", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Restrict } } },
-                new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
-                    subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } },
             };
+            if (o.pump)
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Show Pump", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_PumpOut }, value = 1f });
+            else
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
+                    subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } });
             if (o.vinylVoice)
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Vinyl Voice", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Voice }, value = 1f });
