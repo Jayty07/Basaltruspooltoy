@@ -222,6 +222,7 @@ namespace Basaultus.Pooltoy
             hd.upperArmTwist = 0.5f; hd.lowerArmTwist = 0.5f; hd.upperLegTwist = 0.5f; hd.lowerLegTwist = 0.5f;
             hd.armStretch = 0.05f; hd.legStretch = 0.05f; hd.feetSpacing = 0f; hd.hasTranslationDoF = false;
             imp.humanDescription = hd;
+            imp.userData = TPoseMarker;                                  // lets Build tell whether this import step is current
             imp.SaveAndReimport();
 
             Tex(Root + "/Textures/Basaultus_BaseColor.png", true, false);
@@ -273,12 +274,58 @@ namespace Basaultus.Pooltoy
             return list.ToArray();
         }
 
+        // The humanoid reference pose. Unity treats this pose as a perfect T-pose and copies any bend in it into every
+        // animation, and this model's bind pose isn't one (hips tilted 14 deg forward, neck 13 deg, knees bent 21 deg, feet
+        // tipped down 13 deg), which made the avatar lean forward in game. So the reference is a straightened copy of the
+        // bind pose: spine and neck vertical, legs straight down, feet flat, arms level. The model and its skinning are untouched.
+        const string TPoseMarker = "basaultus-tpose-2";
+
         static SkeletonBone[] BuildSkeleton(GameObject model)
         {
-            return model.GetComponentsInChildren<Transform>(true).Select(t => new SkeletonBone
+            var inst = UnityEngine.Object.Instantiate(model);
+            inst.name = model.name;
+            inst.hideFlags = HideFlags.HideAndDontSave;
+            try
             {
-                name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
-            }).ToArray();
+                inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                inst.transform.localScale = Vector3.one;
+                var all = inst.GetComponentsInChildren<Transform>(true);
+                Transform F(string n) => all.FirstOrDefault(t => t.name == n);
+                // rotate a bone (with everything under it) so that it points at its child along dir
+                void Aim(string bone, string child, Func<Vector3, Vector3> dir)
+                {
+                    var b = F(bone); var c = F(child);
+                    if (b == null || c == null) return;
+                    var cur = c.position - b.position;
+                    if (cur.sqrMagnitude < 1e-12f) return;
+                    var want = dir(cur);
+                    if (want.sqrMagnitude < 1e-12f) return;
+                    b.rotation = Quaternion.FromToRotation(cur, want) * b.rotation;
+                }
+                Func<Vector3, Vector3> Up = _ => Vector3.up, Down = _ => Vector3.down;
+                Func<Vector3, Vector3> Level = d => Vector3.ProjectOnPlane(d, Vector3.up).normalized;           // flat, same heading
+                Func<Vector3, Vector3> Out = d => new Vector3(Mathf.Sign(d.x), 0f, 0f);                          // straight out sideways
+                // spine first (it carries the legs and arms with it), then legs, then arms
+                string[] chain = { "spine", "spine.001", "spine.002", "spine.003", "spine.004", "spine.005" };
+                for (int i = 0; i < chain.Length - 1; i++) Aim(chain[i], chain[i + 1], Up);
+                foreach (var sd in new[] { "L", "R" })
+                {
+                    Aim("thigh." + sd, "shin." + sd, Down);
+                    Aim("shin." + sd, "foot." + sd, Down);
+                    Aim("foot." + sd, "toe." + sd, Level);
+                }
+                foreach (var sd in new[] { ".L", ".L.001" })
+                {
+                    Aim("upper_arm" + sd, "forearm" + sd, Out);
+                    Aim("forearm" + sd, "hand" + sd, Out);
+                    Aim("hand" + sd, "f_middle.01" + sd, Out);
+                }
+                return inst.GetComponentsInChildren<Transform>(true).Select(t => new SkeletonBone
+                {
+                    name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale
+                }).ToArray();
+            }
+            finally { UnityEngine.Object.DestroyImmediate(inst); }
         }
 
         // ============================================================================================ scene avatar
@@ -392,6 +439,13 @@ namespace Basaultus.Pooltoy
 
         static void BuildSteps(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
         {
+            var mi = AssetImporter.GetAtPath(Root + "/Model/Basaultus_Pooltoy_v3.fbx") as ModelImporter;
+            if (mi != null && mi.userData != TPoseMarker)
+            {
+                Step("re-running Configure imports (humanoid T-pose fix)");
+                Debug.Log("[Basaultus] Updating the humanoid setup first (corrected T-pose, fixes the forward lean in game).");
+                ConfigureImports();
+            }
             var anim = desc.GetComponent<Animator>();
             if (anim == null || !anim.isHuman)
             {
