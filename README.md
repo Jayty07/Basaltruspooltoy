@@ -96,6 +96,8 @@ tools/        the Python generators used to bake the textures, blend shape and s
 
 ## Troubleshooting
 
+**The model is plain white, with no textures.** The textures were imported with *Texture Shape: Cube*, which can't go in the material's 2D slots. The shipped `.meta` files now set them to 2D, *Configure imports* forces 2D, and *Build* re-imports any texture that comes in with the wrong shape. If you still see white, select the four PNGs in `Assets/Basaultus/Textures`, set *Texture Shape* to **2D**, and click *Build / Rebuild* again.
+
 **"Unable to load the unmanaged library ... BurstCache ... error code 4551"** comes from Windows, not from this package. Windows Smart App Control (or another app-control policy) is blocking the DLLs that Unity's Burst compiler builds. Fix it either way:
 
 - **In Unity (simplest):** *Jobs > Burst > Enable Compilation*, untick it. Everything still works; Burst code just runs as normal C# in the editor.

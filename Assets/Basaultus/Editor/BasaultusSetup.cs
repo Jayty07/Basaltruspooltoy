@@ -149,6 +149,7 @@ namespace Basaultus.Pooltoy
             var imp = AssetImporter.GetAtPath(fbx) as ModelImporter;
             if (imp == null) { Debug.LogError("[Basaultus] FBX not found at " + fbx); return; }
             imp.importBlendShapes = true;
+            imp.importBlendShapeNormals = ModelImporterNormals.None;   // the FBX has no smoothing groups to calculate them from
             imp.importNormals = ModelImporterNormals.Import;
             imp.importTangents = ModelImporterTangents.CalculateMikk;
             imp.materialImportMode = ModelImporterMaterialImportMode.None;
@@ -187,6 +188,7 @@ namespace Basaultus.Pooltoy
         {
             var ti = AssetImporter.GetAtPath(path) as TextureImporter;
             if (ti == null) { Debug.LogWarning("[Basaultus] Missing texture " + path); return; }
+            ti.textureShape = TextureImporterShape.Texture2D;          // a Cube shape leaves the material's 2D slots empty
             ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
             ti.sRGBTexture = srgb;
             ti.maxTextureSize = 4096;
@@ -223,6 +225,8 @@ namespace Basaultus.Pooltoy
         // ============================================================================================ scene avatar
         public static VRCAvatarDescriptor CreateAvatarInScene()
         {
+            var mi = AssetImporter.GetAtPath(Root + "/Model/Basaultus_Pooltoy_v3.fbx") as ModelImporter;
+            if (mi != null && mi.animationType != ModelImporterAnimationType.Human) ConfigureImports();
             var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Basaultus_Pooltoy_v3.fbx");
             if (fbx == null) { Debug.LogError("[Basaultus] FBX missing."); return null; }
             var go = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
@@ -231,17 +235,21 @@ namespace Basaultus.Pooltoy
             var desc = go.GetComponent<VRCAvatarDescriptor>();
             if (desc == null) desc = Undo.AddComponent<VRCAvatarDescriptor>(go);
             var anim = go.GetComponent<Animator>();
-            if (anim != null && anim.isHuman)
-            {
-                Frame(anim, go.transform, out var fwd, out var up, out var s);
-                var head = anim.GetBoneTransform(HumanBodyBones.Head);
-                desc.ViewPosition = go.transform.InverseTransformPoint(head.position + up * (0.194f * s) + fwd * (0.379f * s));
-            }
+            if (anim != null && anim.isHuman) SetViewPosition(desc, anim);
             else Debug.LogWarning("[Basaultus] Run 'Configure imports' first so the model is humanoid.");
             var smr = FindBody(desc);
             if (smr != null) { var m = BuildMaterial(); if (m != null) AssignMaterial(smr, m); }
             Selection.activeGameObject = go;
             return desc;
+        }
+
+        static void SetViewPosition(VRCAvatarDescriptor desc, Animator anim)
+        {
+            Frame(anim, desc.transform, out var fwd, out var up, out var s);
+            var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            if (head == null) return;
+            Undo.RecordObject(desc, "Set view position");
+            desc.ViewPosition = desc.transform.InverseTransformPoint(head.position + up * (0.194f * s) + fwd * (0.379f * s));
         }
 
         public static SkinnedMeshRenderer FindBody(VRCAvatarDescriptor desc)
@@ -282,6 +290,8 @@ namespace Basaultus.Pooltoy
             UnpackIfNeeded(desc.gameObject);
             FixTailParent(anim);
             Frame(anim, root, out var fwd, out var up, out var s);
+            if ((desc.ViewPosition - new Vector3(0f, 1.6f, 0.2f)).sqrMagnitude < 1e-6f || desc.ViewPosition == Vector3.zero)
+                SetViewPosition(desc, anim);
 
             var sys = NewNode(Prefix + "Systems", root, root.position, root.rotation).transform;
             sys.localScale = Vector3.one;
@@ -803,11 +813,29 @@ namespace Basaultus.Pooltoy
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
             mat.shader = sh;
-            mat.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/Basaultus_BaseColor.png"));
-            mat.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/Basaultus_Normal.png"));
-            mat.SetTexture("_MaskMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/Basaultus_Mask.png"));
+            mat.SetTexture("_MainTex", Tex2D(Root + "/Textures/Basaultus_BaseColor.png", true, false));
+            mat.SetTexture("_BumpMap", Tex2D(Root + "/Textures/Basaultus_Normal.png", false, true));
+            mat.SetTexture("_MaskMap", Tex2D(Root + "/Textures/Basaultus_Mask.png", false, false));
             EditorUtility.SetDirty(mat);
+            AssetDatabase.SaveAssetIfDirty(mat);
             return mat;
+        }
+
+        // loads a texture as Texture2D; if it was imported as a Cube (or with the wrong type) it is re-imported first
+        static Texture2D Tex2D(string path, bool srgb, bool normal)
+        {
+            var t = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+            bool wrong = ti != null && (ti.textureShape != TextureImporterShape.Texture2D ||
+                                        (normal && ti.textureType != TextureImporterType.NormalMap) || ti.sRGBTexture != srgb);
+            if (t == null || wrong)
+            {
+                Tex(path, srgb, normal);
+                t = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                if (t == null) Debug.LogError("[Basaultus] Couldn't load " + path + " as a 2D texture.");
+                else Debug.Log("[Basaultus] Re-imported " + path + " as a 2D texture.");
+            }
+            return t;
         }
 
         static void AssignMaterial(SkinnedMeshRenderer smr, Material m)

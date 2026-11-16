@@ -29,7 +29,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         _Wrap ("Soft Light Wrap", Range(0, 0.5)) = 0.15
         _MinLight ("Minimum Ambient", Range(0, 0.5)) = 0.08
 
-        [Header(Touch Squish (VRChat Material Contacts))]
+        [Header(Touch Squish  VRChat Material Contacts)]
         [Toggle] _Squish ("Enable Squish", Float) = 1
         _SquishStrength ("Squish Strength", Range(0, 2)) = 1
         _SquishRadiusScale ("Dent Size Multiplier", Range(0.5, 5)) = 2.2

@@ -544,7 +544,27 @@ PH = rng.uniform(0, 2 * np.pi, 8)
 
 import os
 FACE_ONLY = os.environ.get("FACE_ONLY") == "1"
-SEL = np.where((P[:, 1] > 200) & (P[:, 2] > -5) & (np.abs(P[:, 0]) < 40))[0] if FACE_ONLY else np.arange(NT)
+HEAD_ONLY = os.environ.get("HEAD_ONLY") == "1"      # rebuild the head's normal + mask only (base color untouched)
+W_HEAD = (G[:, GI["head"]] + G[:, GI["headback"]]).astype(np.float64)
+if HEAD_ONLY:
+    SEL = np.where(W_HEAD > 0.2)[0]
+elif FACE_ONLY:
+    SEL = np.where((P[:, 1] > 200) & (P[:, 2] > -5) & (np.abs(P[:, 0]) < 40))[0]
+else:
+    SEL = np.arange(NT)
+if HEAD_ONLY:
+    SF = np.load(f"{OUT}/spike_field_{RES}.npz")
+    SF_M = SF["m"].astype(np.float64); SF_G = SF["grad"].astype(np.float64)
+
+
+def spike_seg_sdf(idx):
+    """Signed distance (cm, negative inside) to the crease-aligned spike boundary, plus its outward direction."""
+    mm = SF_M[idx]; gg = SF_G[idx]
+    gm = np.linalg.norm(gg, axis=1)
+    d = np.where(gm > 1e-4, (0.5 - mm) / np.maximum(gm, 1e-4), np.where(mm > 0.5, -5.0, 5.0))
+    d = np.clip(d, -5.0, 5.0)
+    dirv = np.where((gm > 1e-4)[:, None], -gg / np.maximum(gm, 1e-4)[:, None], 0.0)
+    return d, dirv
 CH = 400000
 for c0 in range(0, len(SEL), CH):
     idx = SEL[c0:c0 + CH]
@@ -613,11 +633,16 @@ for c0 in range(0, len(SEL), CH):
         gt = gpo - (gpo * Nc).sum(1, keepdims=True) * Nc
         gm = np.maximum(np.linalg.norm(gt, axis=1), 0.08)
         dpo_s = np.where(dpo < BIG, dpo / gm, BIG)
-        regions.append(("headorange", dpo_s, gt / gm[:, None], COL["orange"], SMOOTH["orange"], True))
-    add("horn", horn_sdf(Pc), grad3(horn_sdf, Pc, eps=0.3), COL["orange"], SMOOTH["orange"])
+        # printed marking: no weld seam around it when rebuilding the head (those ridges made the face look odd)
+        regions.append(("headorange", dpo_s, gt / gm[:, None], COL["orange"], SMOOTH["orange"], not HEAD_ONLY))
+    add("horn", horn_sdf(Pc), grad3(horn_sdf, Pc, eps=0.3), COL["orange"], SMOOTH["orange"], seam=not HEAD_ONLY)
     # spikes
-    d_sp, g_sp = spike_sdf(idx)
-    add("spike", d_sp, g_sp, COL["spike"], SMOOTH["spike"])
+    if HEAD_ONLY:
+        d_sp, g_sp = spike_seg_sdf(idx)
+        add("spike", d_sp, g_sp, COL["spike"], SMOOTH["spike"], normalize=False)
+    else:
+        d_sp, g_sp = spike_sdf(idx)
+        add("spike", d_sp, g_sp, COL["spike"], SMOOTH["spike"])
     # claws
     (dc, ac), (dr, ar), (dl, al_) = digit_sdfs(idx)
     add("claw", dc, ac, COL["claw"], SMOOTH["claw"])
@@ -698,9 +723,15 @@ for c0 in range(0, len(SEL), CH):
     seam_d = np.where(better, dd, seam_d)
     seam_dir = np.where(better[:, None], np.array([0, 1.0, 0])[None] * np.sign(dt)[:, None], seam_dir)
     # midline seams: head top, horn, dorsal spikes
-    midm = ((Gc[:, GI["head"]] + Gc[:, GI["headback"]]) > 0.5) & (((Pc[:, 1] > 239.5) & (Pc[:, 2] < 46)) | (Pc[:, 1] < 214))
-    midm |= (d_sp < 0) & (np.abs(Pc[:, 0]) < 6)
-    dmx = Pc[:, 0] + 0.55
+    if HEAD_ONLY:
+        # the face gets exactly one weld seam: straight up the centre line (chin, mouth, snout, horn, brow),
+        # stopping where the head-top spikes start
+        midm = ((Gc[:, GI["head"]] + Gc[:, GI["headback"]]) > 0.35) & (Pc[:, 2] > 8) & (d_sp > 0.3)
+        dmx = Pc[:, 0].copy()
+    else:
+        midm = ((Gc[:, GI["head"]] + Gc[:, GI["headback"]]) > 0.5) & (((Pc[:, 1] > 239.5) & (Pc[:, 2] < 46)) | (Pc[:, 1] < 214))
+        midm |= (d_sp < 0) & (np.abs(Pc[:, 0]) < 6)
+        dmx = Pc[:, 0] + 0.55
     dd = np.where(midm, np.abs(dmx), BIG)
     better = dd < seam_d
     seam_d = np.where(better, dd, seam_d)
@@ -740,6 +771,8 @@ for c0 in range(0, len(SEL), CH):
         if name_ in ("spike", "claw", "ring"):
             rigid_like |= ds_ < 0.5
     strength = np.where(rigid_like | IS_VALVE[idx], 0.0, strength)
+    if HEAD_ONLY:
+        strength[:] = 0.0          # molded head: no stretch wrinkles
     nz = np.sin(Pc @ np.array([0.21, 0.13, 0.17]) + PH[3]) * np.sin(Pc @ np.array([-0.11, 0.19, 0.07]) + PH[4])
     lamw = 3.2 * (1 + 0.25 * nz)
     phw = 2 * np.pi * (Pc * along).sum(1) / lamw + 1.5 * np.sin(Pc @ np.array([0.05, 0.08, -0.06]) + PH[5])
@@ -807,6 +840,41 @@ def dilate(img, covered, iters):
     return img
 
 
+if HEAD_ONLY:
+    tag = f"_{RES}"
+    yy, xx = ys[SEL], xs[SEL]
+    sel_w = smoothstep(0.3, 0.65, W_HEAD[SEL]).astype(np.float32)   # blend into the untouched neck / body normals
+    nts_s = nts[SEL].astype(np.float32); sm_s = smooth[SEL].astype(np.float32); sl_s = seam_mask[SEL].astype(np.float32)
+    covy, covx = ys.copy(), xs.copy()
+    for _nm in ("P", "N", "T", "B", "G", "TEX", "FSEAM", "GSEAM", "GPEC", "HNAR", "HWIDE", "GH", "GTOR", "AO", "D",
+                "albedo", "grad_h", "Nn", "nts", "smooth", "seam_mask"):
+        globals().pop(_nm, None)
+    import gc; gc.collect()
+    def load(path):
+        im = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        return im[..., ::-1].copy() if im.shape[2] == 3 else np.concatenate([im[..., 2::-1], im[..., 3:4]], 2)
+    n8 = load(f"{OUT}/tex_normal{tag}.png"); m8 = load(f"{OUT}/tex_mask{tag}.png")
+    no = n8[yy, xx].astype(np.float32) / 127.5 - 1
+    nn = no * (1 - sel_w[:, None]) + nts_s * sel_w[:, None]
+    nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-6)
+    n8[yy, xx] = np.clip(nn * 127.5 + 127.5 + 0.5, 0, 255).astype(np.uint8)
+    mo = m8[yy, xx, :2].astype(np.float32) / 255
+    mo[:, 0] = mo[:, 0] * (1 - sel_w) + sm_s * sel_w
+    mo[:, 1] = mo[:, 1] * (1 - sel_w) + sl_s * sel_w
+    m8[yy, xx, :2] = np.clip(mo * 255 + 0.5, 0, 255).astype(np.uint8)
+    # rebuild the padding around the head's UV islands from the new texels (nearest covered texel)
+    cov = np.zeros((RES, RES), bool); cov[covy, covx] = True
+    pad = 12 if RES <= 2048 else 20
+    headpix = np.zeros((RES, RES), bool); headpix[yy, xx] = True
+    reach = ndimage.binary_dilation(headpix, iterations=pad) & ~cov
+    _, (iy, ix) = ndimage.distance_transform_edt(~cov, return_indices=True)
+    ry, rx = np.nonzero(reach)
+    sy, sx = iy[ry, rx], ix[ry, rx]
+    n8[ry, rx] = n8[sy, sx]; m8[ry, rx, :2] = m8[sy, sx, :2]
+    cv2.imwrite(f"{OUT}/tex_normal{tag}.png", n8[..., ::-1])
+    cv2.imwrite(f"{OUT}/tex_mask{tag}.png", np.concatenate([m8[..., 2::-1], m8[..., 3:4]], 2))
+    print("head-only normal + mask saved", len(SEL), "texels,", len(ry), "padding px", time.time() - t0)
+    raise SystemExit(0)
 if FACE_ONLY:
     def merge(path, vals, ch):
         im = cv2.imread(path, cv2.IMREAD_UNCHANGED)
