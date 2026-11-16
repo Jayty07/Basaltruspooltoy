@@ -36,8 +36,11 @@ namespace Basaultus.Pooltoy
         [MenuItem("Tools/Basaultus Pooltoy/Setup Window")]
         static void Open() => GetWindow<BasaultusSetupWindow>("Basaultus Setup");
 
+        string lastStuck;
+
         void OnEnable()
         {
+            lastStuck = BasaultusBuilder.LastUnfinishedStep();
             if (avatar == null) avatar = FindObjectsOfType<VRCAvatarDescriptor>().FirstOrDefault();
             if (avatar != null && body == null) body = BasaultusBuilder.FindBody(avatar);
         }
@@ -47,6 +50,16 @@ namespace Basaultus.Pooltoy
             scroll = EditorGUILayout.BeginScrollView(scroll);
             EditorGUILayout.LabelField("Basaultus Pooltoy Setup", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox("Needs VRChat Avatars SDK 3.10.6 or newer (Material Contacts and Advanced Contact Parameters).", MessageType.Info);
+            if (lastStuck != null)
+            {
+                EditorGUILayout.HelpBox("The last build didn't finish (Unity closed or crashed). It stopped during:\n" + lastStuck +
+                    "\nPlease send the build log (button below) so the cause can be fixed.", MessageType.Error);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Show build log")) EditorUtility.RevealInFinder(BasaultusBuilder.BuildLogPath);
+                    if (GUILayout.Button("Dismiss")) lastStuck = null;
+                }
+            }
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Step 1 - Imports", EditorStyles.boldLabel);
@@ -129,7 +142,10 @@ namespace Basaultus.Pooltoy
             using (new EditorGUI.DisabledScope(avatar == null || body == null))
             {
                 if (GUILayout.Button("Step 3 - Build / Rebuild all systems", GUILayout.Height(32)))
+                {
+                    lastStuck = null;
                     BasaultusBuilder.Build(avatar, body, opt);
+                }
                 if (GUILayout.Button("Remove systems"))
                     BasaultusBuilder.Clean(avatar, true);
             }
@@ -317,20 +333,79 @@ namespace Basaultus.Pooltoy
             s = head != null ? Mathf.Max(0.05f, Vector3.Dot(head.position - root.position, up) / 2.1505f) : 1f;
         }
 
+        // ============================================================================================ build log
+        // Every build step is appended straight to Logs/BasaultusBuild.log (opened and closed each time, so it survives an
+        // editor crash). If Unity dies mid-build, the setup window shows the step it reached on the next launch.
+        public const string BuildLogPath = "Logs/BasaultusBuild.log";
+
+        static void BeginBuildLog(VRCAvatarDescriptor desc, Options o)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory("Logs");
+                if (System.IO.File.Exists(BuildLogPath)) System.IO.File.Copy(BuildLogPath, "Logs/BasaultusBuild-prev.log", true);
+                System.IO.File.WriteAllText(BuildLogPath,
+                    $"Basaultus build log  {DateTime.Now:yyyy-MM-dd HH:mm:ss}  Unity {Application.unityVersion}\n" +
+                    $"avatar: {(desc != null ? desc.name : "none")}  pump {o.pump}  handles {o.handles} (grab {o.handleGrab})  slow walking {o.slowWalking} ({o.slowPulseMs:0} ms)  " +
+                    $"physbones {o.physBones}  squish {o.squish}  restrict arms/legs/head {o.restrictArms}/{o.restrictLegs}/{o.restrictHead}\n");
+            }
+            catch (Exception) { }
+            Step("BUILD START");
+        }
+
+        static void Step(string what)
+        {
+            try { System.IO.File.AppendAllText(BuildLogPath, $"{DateTime.Now:HH:mm:ss.fff}  {what}\n"); } catch (Exception) { }
+        }
+
+        // the last step of a build that never reached "BUILD DONE" (null if the last build finished or failed normally)
+        public static string LastUnfinishedStep()
+        {
+            try
+            {
+                if (!System.IO.File.Exists(BuildLogPath)) return null;
+                var lines = System.IO.File.ReadAllLines(BuildLogPath).Where(l => l.Trim().Length > 0).ToList();
+                int start = lines.FindLastIndex(l => l.Contains("BUILD START"));
+                if (start < 0) return null;
+                if (lines.Skip(start).Any(l => l.Contains("BUILD DONE") || l.Contains("BUILD FAILED") || l.Contains("BUILD STOPPED"))) return null;
+                string last = lines[lines.Count - 1];
+                return last.Length > 14 ? last.Substring(14) : last;
+            }
+            catch (Exception) { return null; }
+        }
+
         // ============================================================================================ build
         public static void Build(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
+        {
+            BeginBuildLog(desc, o);
+            try
+            {
+                BuildSteps(desc, body, o);
+                Step("BUILD DONE");
+            }
+            catch (Exception e)
+            {
+                Step("BUILD FAILED: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace);
+                throw;
+            }
+        }
+
+        static void BuildSteps(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
         {
             var anim = desc.GetComponent<Animator>();
             if (anim == null || !anim.isHuman)
             {
+                Step("BUILD STOPPED: the Animator isn't humanoid");
                 EditorUtility.DisplayDialog("Basaultus", "The avatar's Animator must be humanoid. Run 'Configure imports' first.", "OK");
                 return;
             }
             BasaultusPumpTester.StopPreview();       // never build on top of previewed (animated) values
             Undo.SetCurrentGroupName("Basaultus Build");
             int group = Undo.GetCurrentGroup();
+            Step("removing the previous build");
             Clean(desc, false);
             var root = desc.transform;
+            Step("unpacking prefab, tail parent fix");
             UnpackIfNeeded(desc.gameObject);
             FixTailParent(anim);
             Frame(anim, root, out var fwd, out var up, out var s);
@@ -340,10 +415,13 @@ namespace Basaultus.Pooltoy
             var sys = NewNode(Prefix + "Systems", root, root.position, root.rotation).transform;
             sys.localScale = Vector3.one;
 
+            Step("material and textures");
             var mat = BuildMaterial();
             if (mat != null) AssignMaterial(body, mat);
 
+            Step("pec + tail PhysBones");
             if (o.physBones) AddPhysBones(anim, sys, s);
+            Step("restriction proxy skeleton");
 
             // ---- restriction proxies
             var proxies = new Dictionary<Transform, Transform>();
@@ -371,6 +449,7 @@ namespace Basaultus.Pooltoy
                 AddWeighted(anim, HumanBodyBones.Neck, proxies, weighted, o.headStrength * 0.6f);
                 AddWeighted(anim, HumanBodyBones.Head, proxies, weighted, o.headStrength);
             }
+            Step("rebinding meshes to the proxy skeleton");
             foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 var b = smr.bones; bool changed = false;
@@ -389,6 +468,7 @@ namespace Basaultus.Pooltoy
             }
 
             // ---- touch / creak senders on the visible limbs
+            Step("hand + foot contacts");
             var palm = new Dictionary<string, Transform>();
             palm["HandL"] = HandNode(anim, proxies, HumanBodyBones.LeftHand, "HandL", s);
             palm["HandR"] = HandNode(anim, proxies, HumanBodyBones.RightHand, "HandR", s);
@@ -405,6 +485,7 @@ namespace Basaultus.Pooltoy
                 }
 
             // ---- contacts: squish, nose, limb velocity
+            Step("squish, nose and creak contacts");
             var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
             var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
             Quaternion frameRot = Quaternion.LookRotation(fwd, up);
@@ -454,10 +535,12 @@ namespace Basaultus.Pooltoy
             float xs = ModelXSign(root, right);
             var movers = new List<(Transform t, Vector3 l0, Vector3 l1)>();
             PumpRig rig = null;
-            if (o.pump) rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers);
+            if (o.pump) { Step("pump, valve and hose"); rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers); }
+            if (o.handles) Step("vinyl handles");
             var handles = o.handles ? BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers) : null;
 
             // ---- vision limiter (first person only)
+            Step("vision limiter and vinyl voice");
             GameObject vision = null;
             if (o.visionLimiter && o.restrictHead && visHead != realHead)
                 vision = BuildVisionLimiter(anim, sys, visHead, fwd, up, s, o.visionCone);
@@ -481,13 +564,17 @@ namespace Basaultus.Pooltoy
             }
 
             // ---- animator, parameters, menu
+            Step("FX controller");
             var fx = GetOrCreateFX(desc);
             BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles);
+            Step("expression parameters and menu");
             BuildParameters(desc, o);
             BuildMenu(desc, o);
 
+            Step("saving assets");
             EditorUtility.SetDirty(desc);
             AssetDatabase.SaveAssets();
+            Step("finishing undo group");
             Undo.CollapseUndoOperations(group);
             Debug.Log($"[Basaultus] Build complete: {proxies.Count} proxy bones, {weighted.Count} restricted joints.");
             BasaultusPumpTester.NotifyRebuilt();
@@ -1295,11 +1382,12 @@ namespace Basaultus.Pooltoy
         {
             string gen = Folder("Generated");
             var ep = desc.expressionParameters;
+            if (ep == null) ep = AssetDatabase.LoadAssetAtPath<VRCExpressionParameters>(gen + "/BAS_Parameters.asset");   // reuse, don't pile up copies
             if (ep == null)
             {
                 ep = ScriptableObject.CreateInstance<VRCExpressionParameters>();
                 ep.parameters = new VRCExpressionParameters.Parameter[0];
-                AssetDatabase.CreateAsset(ep, AssetDatabase.GenerateUniqueAssetPath(gen + "/BAS_Parameters.asset"));
+                AssetDatabase.CreateAsset(ep, gen + "/BAS_Parameters.asset");
             }
             else if (!AssetDatabase.GetAssetPath(ep).StartsWith(gen))
             {
@@ -1353,12 +1441,15 @@ namespace Basaultus.Pooltoy
             EditorUtility.SetDirty(sub);
 
             var menu = desc.expressionsMenu;
+            if (menu == sub) menu = null;                              // never let the root menu be its own submenu
+            if (menu == null) menu = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(gen + "/BAS_RootMenu.asset");   // reuse
             if (menu == null)
             {
                 menu = ScriptableObject.CreateInstance<VRCExpressionsMenu>();
                 menu.controls = new List<VRCExpressionsMenu.Control>();
-                AssetDatabase.CreateAsset(menu, AssetDatabase.GenerateUniqueAssetPath(gen + "/BAS_RootMenu.asset"));
+                AssetDatabase.CreateAsset(menu, gen + "/BAS_RootMenu.asset");
             }
+            if (menu.controls == null) menu.controls = new List<VRCExpressionsMenu.Control>();
             else if (!AssetDatabase.GetAssetPath(menu).StartsWith(gen))
             {
                 string copy = AssetDatabase.GenerateUniqueAssetPath(gen + "/" + menu.name + "_BAS.asset");

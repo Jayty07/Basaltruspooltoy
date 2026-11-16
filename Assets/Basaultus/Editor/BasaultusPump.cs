@@ -79,12 +79,14 @@ namespace Basaultus.Pooltoy
             return m;
         }
 
+        // replaces the generated mesh asset outright (copying new data into the old mesh in place is a riskier path for Unity,
+        // especially when the vertex layout, bones or blend shapes change between versions)
         static Mesh SaveMesh(Mesh m, string name)
         {
             string path = Folder("Generated") + "/" + name + ".asset";
-            var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            Step("saving mesh " + name);
             m.name = name;
-            if (old != null) { EditorUtility.CopySerialized(m, old); old.name = name; EditorUtility.SetDirty(old); return old; }
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null) AssetDatabase.DeleteAsset(path);
             AssetDatabase.CreateAsset(m, path);
             return m;
         }
@@ -388,9 +390,11 @@ namespace Basaultus.Pooltoy
             mesh.boneWeights = BW.ToArray();
             mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
             mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            var hoseMesh = SaveMesh(mesh, "BAS_HoseMesh");
+            Step("hose renderer");
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(hose);
-            smr.sharedMesh = SaveMesh(mesh, "BAS_HoseMesh");
-            smr.bones = bones; smr.rootBone = bones[0];
+            smr.rootBone = bones[0]; smr.bones = bones;              // bones first, then the skinned mesh that uses them
+            smr.sharedMesh = hoseMesh;
             smr.sharedMaterial = mat;
             smr.updateWhenOffscreen = false;
             smr.localBounds = new Bounds(Vector3.zero, Vector3.one * (6f * s));
@@ -447,6 +451,7 @@ namespace Basaultus.Pooltoy
             float cm = 0.01f * s;
             foreach (var h in HandleSurfaces)
             {
+                Step("handle " + h.name);
                 var centre = Bone(h.bone);
                 if (centre == null) { Debug.LogWarning("[Basaultus] Handle bone not found: " + h.bone); continue; }
                 var n = ModelDir(right, up, fwd, xs, h.normal);
@@ -519,15 +524,18 @@ namespace Basaultus.Pooltoy
                 foreach (int t in mb.Triangles) T.Add(baseIndex + t);
             }
             if (V.Count == 0) { UnityEngine.Object.DestroyImmediate(go); return null; }
+            Step($"handles mesh ({V.Count} vertices, {bones.Count} bones)");
             var mesh = new Mesh { name = "BAS_HandlesMesh" };
             mesh.SetVertices(V); mesh.SetUVs(0, UV); mesh.SetTriangles(T, 0);
             mesh.boneWeights = BW.ToArray();
             mesh.bindposes = bones.Select(bt => bt.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
             mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.RecalculateTangents();
             mesh.AddBlendShapeFrame("Inflated", 100f, DV.ToArray(), null, null);
+            var handlesMesh = SaveMesh(mesh, "BAS_HandlesMesh");
+            Step("handles renderer");
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
-            smr.sharedMesh = SaveMesh(mesh, "BAS_HandlesMesh");
-            smr.bones = bones.ToArray(); smr.rootBone = root;
+            smr.rootBone = root; smr.bones = bones.ToArray();        // bones first, then the skinned mesh that uses them
+            smr.sharedMesh = handlesMesh;
             smr.sharedMaterial = dark;
             smr.updateWhenOffscreen = false;
             smr.localBounds = new Bounds(new Vector3(0f, 1.2f, -1.4f) * s, new Vector3(6f, 4f, 8f) * s);
@@ -655,6 +663,7 @@ namespace Basaultus.Pooltoy
         // ============================================================================================ pump / valve layers
         static void BuildPumpLayers(AnimatorController fx, Transform root, Options o, PumpRig rig, AnimationClip wait, Func<Transform, string> Path)
         {
+            Step("FX: pump and valve layers");
             Param(fx, P_PumpOut, AnimatorControllerParameterType.Bool);
             ParamDefaultBool(fx, P_PumpOut, true);
             Param(fx, P_PumpPress, AnimatorControllerParameterType.Float);
