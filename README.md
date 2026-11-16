@@ -53,7 +53,7 @@ It only applies while **Restrict Limbs** is on. Turning the toggle off releases 
 
 
 - **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The amount dial pulls them toward a rest pose with the arms held out and raised from the body, 30° below the T-pose (change it with *Arms rest angle* in the setup window; negative values raise the arms above horizontal). At 50% a joint only moves about half as far.
-- **Walking:** at 60% and above, thumbstick walking and turning are disabled. Roomscale movement still works.
+- **Walking:** gets slower as the amount rises: about 75% speed from 15%, 50% from 30% and 25% from 45%. At 60% and above, thumbstick walking and turning are disabled. VRChat doesn't let avatars set walk speed directly, so the slowdown works by switching walking on and off every few frames; movement feels slightly stepped. Turn it off with *Restriction slows walking* in the setup window. Roomscale movement is never affected.
 - **Full lock:** at 98% and above, VRChat tracking for the head, hands, hips and feet switches to animation. The lock re-applies every second, so emotes and jumps can't release it.
 - **Touch:** hand and finger touch contacts and PhysBone hand colliders sit on the **visible, restricted hands**. Boops, pats, squish and pushing PhysBones come from where your hands appear to be.
 - **Head and view:** when your real head turns past where the restricted head points, the view beyond that limit fades to dark. Only you see this; other players, mirrors and cameras don't.

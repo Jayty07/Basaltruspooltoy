@@ -73,6 +73,9 @@ namespace Basaultus.Pooltoy
             opt.legStrength = EditorGUILayout.Slider("Leg strength at 100%", opt.legStrength, 0f, 1f);
             opt.headStrength = EditorGUILayout.Slider("Head strength at 100%", opt.headStrength, 0f, 1f);
             opt.armRestDown = EditorGUILayout.Slider(new GUIContent("Arms rest angle (down)", "Degrees below the T-pose the restricted arms settle at. Negative raises them above horizontal."), opt.armRestDown, -30f, 85f);
+            opt.slowWalking = EditorGUILayout.Toggle(new GUIContent("Restriction slows walking",
+                "Below the walking lock, walking is pulsed on and off so you move slower the more restricted you are. " +
+                "VRChat doesn't let avatars change walk speed directly; movement feels slightly stepped."), opt.slowWalking);
             opt.locomotionLock = EditorGUILayout.Slider("Walking locks at", opt.locomotionLock, 0.05f, 1f);
             opt.trackingLock = EditorGUILayout.Slider("Full tracking lock at", opt.trackingLock, 0.5f, 1f);
             opt.touchFollowsVisibleHands = EditorGUILayout.Toggle(new GUIContent("Touch follows visible hands",
@@ -109,6 +112,7 @@ namespace Basaultus.Pooltoy
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
+            public bool slowWalking = true;          // walking slows with the restriction amount below the lock
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
@@ -953,6 +957,15 @@ namespace Basaultus.Pooltoy
             return clip;
         }
 
+        static AnimationClip WaitClip(string name, string path, float seconds)
+        {
+            var clip = Clip(name, (path, typeof(Transform), "m_LocalScale.x", 1f));
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalScale.x"),
+                                            AnimationCurve.Constant(0f, seconds, 1f));
+            EditorUtility.SetDirty(clip);
+            return clip;
+        }
+
         static BlendTree Tree1D(AnimatorController c, string name, string param, AnimationClip a, AnimationClip b)
         {
             var bt = new BlendTree { name = name, blendType = BlendTreeType.Simple1D, blendParameter = param, useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
@@ -1000,10 +1013,7 @@ namespace Basaultus.Pooltoy
             Param(fx, "IsLocal", AnimatorControllerParameterType.Bool);
             Param(fx, "Voice", AnimatorControllerParameterType.Float);
             string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
-            var wait = Clip("BAS_Wait1s", (Path(root.Find(Prefix + "Systems")), typeof(Transform), "m_LocalScale.x", 1f));
-            var waitCurve = AnimationUtility.GetEditorCurve(wait, AnimationUtility.GetCurveBindings(wait)[0]);
-            waitCurve.AddKey(1f, 1f);
-            AnimationUtility.SetEditorCurve(wait, AnimationUtility.GetCurveBindings(wait)[0], waitCurve);
+            var wait = WaitClip("BAS_Wait1s", Path(root.Find(Prefix + "Systems")), 1f);   // 1 s long: exit times are in seconds
 
             // ---------- restriction (visual): proxy constraint weights
             if (weighted.Count > 0)
@@ -1017,20 +1027,58 @@ namespace Basaultus.Pooltoy
                 Tr(free, restr).AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
                 Tr(restr, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
             }
-            // ---------- restriction (functional): walking lock
+            // ---------- restriction (functional): walking slows with the amount, then locks completely.
+            // VRChat has no avatar-side walk-speed setting, so below the lock walking is pulsed on and off
+            // (80 ms cycle) and the average speed drops: ~75 %, ~50 %, ~25 % in three steps.
             {
                 var sm = NewLayer(fx, "BAS Restriction Locomotion");
-                var idle = St(sm, "Idle", wait, 300, 0);
-                var lck = St(sm, "Walking Locked", wait, 300, 100);
-                var unl = St(sm, "Unlock", wait, 300, 200);
+                float lockAt = o.locomotionLock;
+                var free = St(sm, "Free", wait, 300, 0);
+                free.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
+                var lck = St(sm, "Walking Locked", wait, 300, 450);
                 lck.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
-                unl.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
-                sm.defaultState = idle;
-                var l1 = Tr(idle, lck); l1.AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict); l1.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
-                Tr(lck, unl).AddCondition(AnimatorConditionMode.Less, o.locomotionLock - 0.05f, P_Restrict);
-                Tr(lck, unl).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
-                var l2 = Tr(unl, lck); l2.AddCondition(AnimatorConditionMode.Greater, o.locomotionLock, P_Restrict); l2.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
-                Tr(unl, idle, 0.05f);
+                sm.defaultState = free;
+                var lv = new List<(AnimatorState walk, AnimatorState hold, float lo, float hi)>();
+                if (o.slowWalking && lockAt > 0.2f)
+                {
+                    float b0 = 0.15f, step = (lockAt - b0) / 3f;
+                    float[] walkT = { 0.06f, 0.04f, 0.02f }, holdT = { 0.02f, 0.04f, 0.06f };
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var walk = St(sm, $"Slow {k + 1} Walk", wait, 620, 100 + 110 * k);
+                        var hold = St(sm, $"Slow {k + 1} Hold", wait, 880, 100 + 110 * k);
+                        walk.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
+                        hold.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
+                        Tr(walk, hold, walkT[k]);
+                        Tr(hold, walk, holdT[k]);
+                        lv.Add((walk, hold, b0 + step * k, b0 + step * (k + 1)));
+                    }
+                }
+                void ToLock(AnimatorState state)
+                {
+                    var t = Tr(state, lck);
+                    t.AddCondition(AnimatorConditionMode.Greater, lockAt, P_Restrict);
+                    t.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                }
+                void ToLevel(AnimatorState state, int k)
+                {
+                    var t = Tr(state, lv[k].walk);
+                    t.AddCondition(AnimatorConditionMode.If, 0f, P_RestrictOn);
+                    t.AddCondition(AnimatorConditionMode.Greater, lv[k].lo, P_Restrict);
+                    t.AddCondition(AnimatorConditionMode.Less, lv[k].hi, P_Restrict);
+                }
+                ToLock(free);
+                for (int k = 0; k < lv.Count; k++) ToLevel(free, k);
+                Tr(lck, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, P_Restrict);
+                for (int k = 0; k < lv.Count; k++)
+                    foreach (var state in new[] { lv[k].walk, lv[k].hold })
+                    {
+                        Tr(state, free).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
+                        Tr(state, free).AddCondition(AnimatorConditionMode.Less, lv[0].lo - 0.02f, P_Restrict);
+                        ToLock(state);
+                        for (int j = 0; j < lv.Count; j++) if (j != k) ToLevel(state, j);
+                    }
             }
             // ---------- restriction (functional): full tracking lock, re-applied every second (emotes / jumps reset tracking)
             {
