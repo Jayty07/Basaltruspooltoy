@@ -9,7 +9,7 @@ A vinyl pooltoy version of Basaultus with:
 - **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
-- **Vinyl handles** welded flush on the upper arms, thighs, back and tail. Other players can grab and tug them. Each handle sits on clean vinyl (no creases, spikes or inflation folds). Its weld pads are draped onto the measured surface and skinned like the vinyl under them, so they stay flush when you move and when you inflate.
+- **Vinyl handles** on the upper arms, thighs, back and tail: molded loops on bevelled base plates (like pool-float handles). Each one sits on clean vinyl, its base plate is draped onto the measured surface, and it moves as one rigid piece. Where two bones share the vinyl under it, its mount follows a blend of both, so it never bends with the body's weight paint. It rides out with the inflation and stays flush. Other players can grab them; the grip gives slightly.
 - **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
 
 ## Requirements
