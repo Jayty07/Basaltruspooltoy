@@ -2,3 +2,8 @@ Library/
 Temp/
 *.pyc
 __pycache__/
+
+# third-party sounds that must not be redistributed (ZapSplat free license)
+Assets/Basaultus/Sounds/ZapSplat/
+Assets/Basaultus/Sounds/ZapSplat.meta
+Basaultus_ZapSplat_Sounds.unitypackage

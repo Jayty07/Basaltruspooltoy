@@ -94,6 +94,12 @@ Previews/     renders
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
 ```
 
+## Extra sounds
+
+The setup adds every clip under `Assets/Basaultus/Sounds/` (subfolders included) whose name starts with `nose_squeak`, `limb_creak` or `voice_creak` to that sound's random pool. To add your own, drop them in with one of those prefixes, then click *Configure imports* and *Build / Rebuild*.
+
+The optional ZapSplat squeak pack (`Basaultus_ZapSplat_Sounds.unitypackage`, imported into `Sounds/ZapSplat/`) isn't in this repository: ZapSplat's free license doesn't allow redistributing their sounds. If you use it, credit "Sound effects obtained from https://www.zapsplat.com" in your avatar's description.
+
 ## Troubleshooting
 
 **The model is plain white, with no textures.** The textures were imported with *Texture Shape: Cube*, which can't go in the material's 2D slots. The shipped `.meta` files now set them to 2D, *Configure imports* forces 2D, and *Build* re-imports any texture that comes in with the wrong shape. If you still see white, select the four PNGs in `Assets/Basaultus/Textures`, set *Texture Shape* to **2D**, and click *Build / Rebuild* again.
