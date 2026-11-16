@@ -4,7 +4,9 @@
 //   Pump   : other players push the T-handle down; every stroke adds air (parameter driver on the wearer).
 //   Valve  : the only way to let air out. Touch it to open (hiss + air puffs, steady deflation), touch again to close.
 //   Hose   : skinned tube from the pump to the valve, kept attached with VRC Position Constraints; unhooks while the
-//            valve is open.
+//            valve is open, and while you're more than a couple of metres from a placed pump.
+//   Place  : stowed, the pump rides on your back (70 % size) and still works; "Place Pump" sets it down in front of your
+//            right foot and anchors it to the world (VRC constraint Freeze To World); turning it off brings it back.
 //   Handles: welded vinyl straps on the arms, thighs, back and tail; others can grab them (PhysBones).
 using System;
 using System.Collections.Generic;
@@ -12,6 +14,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using UnityEngine.Animations;
 using VRC.Dynamics;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
@@ -28,6 +31,16 @@ namespace Basaultus.Pooltoy
         const string P_PumpPress = "BAS_PumpPress";       // synced: how far the pump handle is pushed (receiver)
         const string P_ValveOpen = "BAS_ValveOpen";       // synced: valve open
         const string P_ValveTouch = "BAS_ValveTouch";     // local receiver
+        const string P_PumpPlaced = "BAS_PumpPlaced";     // synced: pump set down in the world (off = on your back)
+        const string P_PumpNear = "BAS_PumpNear";         // local receiver: you're close enough to the pump for the hose
+
+        // stowed pump on the right side of the upper back (model cm, measured clear of the crest spikes and the back handle),
+        // and the hose route from it around your right side to the belly valve; deltas = movement at full inflation
+        static readonly Vector3 PumpBackBase = new Vector3(-42f, 150f, -46.1f), PumpBackDelta = new Vector3(-10.6f, -2.1f, -23.5f);
+        static readonly Vector3 HoseBackC1 = new Vector3(-120f, 145f, -10f), HoseBackC1Delta = new Vector3(-2.6f, 2.8f, -1.2f);
+        static readonly Vector3 HoseBackC2 = new Vector3(-100f, 138f, 100f), HoseBackC2Delta = new Vector3(-2.3f, -2.5f, 0.7f);
+        const string PumpBackBone = "spine.003", HoseBackBone = "spine.001";
+        const float PumpBackScale = 0.7f, PumpNearRadius = 2.6f, HoseDrop = 0.75f;
 
         // valve attachment measured on the model (cm; +y up, +z forward); delta = how far it moves at full inflation
         static readonly Vector3 ValvePos = new Vector3(7.0f, 143.0f, 37.603f), ValveNormal = new Vector3(0.2548f, -0.3296f, 0.9091f);
@@ -42,6 +55,8 @@ namespace Basaultus.Pooltoy
             public Vector3 handleUp, handleDown;
             public AudioSource pumpAudio, valveAudio;
             public Material dark;
+            public Transform anchor, c1, c2;                 // world anchor (freezes), hose control points
+            public Vector3 pumpScale;                        // pump's own local scale when placed
         }
 
         // ============================================================================================ model-space helpers
@@ -278,10 +293,13 @@ namespace Basaultus.Pooltoy
             AirParticles(rig.air, s);
             rig.air.SetActive(false);
 
-            // ---- floor pump in front of the right foot
-            var pump = NewNode(Prefix + "Pump", root, root.position + right * (1.32f * s) + fwd * (1.0f * s), frameRot);
+            // ---- floor pump in front of the right foot, under an anchor that can freeze to the world
+            var anchorGo = NewNode(Prefix + "PumpAnchor", root, root.position + right * (1.32f * s) + fwd * (1.0f * s), frameRot);
+            rig.anchor = anchorGo.transform;
+            var pump = NewNode(Prefix + "Pump", rig.anchor, rig.anchor.position, rig.anchor.rotation);
             rig.pump = pump;
             var pt = pump.transform;
+            rig.pumpScale = pt.localScale;
             var mb = new MeshBuilder();
             mb.UseSubmesh(0);                                                                              // orange barrel
             mb.Cylinder(new Vector3(0f, 0.024f, 0f) * s, Vector3.up, 0.065f * s, 0.70f * s, 28);
@@ -313,22 +331,85 @@ namespace Basaultus.Pooltoy
             rc.collisionTags = new List<string> { "Hand", "Finger" };
             rig.pumpAudio = MakeAudio(NewNode(Prefix + "PumpAudio", pt, pt.TransformPoint(new Vector3(0f, 0.6f * s, 0f)), pt.rotation), 4f, 10f, s);
 
-            // ---- hose: pump spout -> (sags to the floor in front of the thighs) -> valve
+            // "near" contact: a sender on the pump, a receiver round your hips (each client checks it for itself)
+            var near = Undo.AddComponent<VRCContactSender>(NewNode(Prefix + "PumpNearSender", pt, pt.position, pt.rotation));
+            near.shapeType = ContactBase.ShapeType.Sphere; near.radius = 0.08f * s;
+            near.collisionTags = new List<string> { "BasPumpNear" };
+            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            var nearR = Undo.AddComponent<VRCContactReceiver>(NewNode(Prefix + "PumpNearReceiver", hips, hips.position, root.rotation));
+            nearR.shapeType = ContactBase.ShapeType.Sphere; nearR.radius = PumpNearRadius * s;
+            nearR.receiverType = ContactReceiver.ReceiverType.Constant; nearR.parameter = P_PumpNear;
+            nearR.allowSelf = true; nearR.allowOthers = false; nearR.localOnly = false;
+            nearR.collisionTags = new List<string> { "BasPumpNear" };
+
+            // ---- hose: pump spout -> two control points -> valve (cubic). Placed: both controls sit below the midpoint, so the
+            // hose sags to the floor. Stowed: they follow a route round your right side (nodes on the spine, riding out with
+            // the inflation).
             var hs = NewNode(Prefix + "HoseStart", pt, pt.TransformPoint(new Vector3(-0.12f * s, 0.07f * s, 0f)), pt.rotation).transform;
             var he = NewNode(Prefix + "HoseEnd", valve, valve.position + vn * (0.012f * s), valve.rotation).transform;
-            var hc = NewNode(Prefix + "HoseSag", root, root.position + right * (0.55f * s) + up * (0.06f * s) + fwd * (1.35f * s), frameRot).transform;
-            rig.hose = BuildHose(root, hs, hc, he, 0.022f * s, dark, s);
+            var mid = NewNode(Prefix + "HoseMid", root, 0.5f * (hs.position + he.position), root.rotation).transform;
+            var midC = Undo.AddComponent<VRCPositionConstraint>(mid.gameObject);
+            midC.Sources.Add(new VRCConstraintSource { SourceTransform = hs, Weight = 0.5f });
+            midC.Sources.Add(new VRCConstraintSource { SourceTransform = he, Weight = 0.5f });
+            midC.AffectsPositionX = midC.AffectsPositionY = midC.AffectsPositionZ = true;
+            midC.PositionAtRest = mid.localPosition; midC.PositionOffset = Vector3.zero;
+            midC.Locked = true; midC.IsActive = true;
+            var drop = NewNode(Prefix + "HoseDrop", mid, mid.position - up * (HoseDrop * s), mid.rotation).transform;
+            rig.c1 = NewNode(Prefix + "HoseCtrl1", drop, drop.position, drop.rotation).transform;
+            rig.c2 = NewNode(Prefix + "HoseCtrl2", drop, drop.position, drop.rotation).transform;
+            rig.hose = BuildHose(root, hs, rig.c1, rig.c2, he, 0.022f * s, dark, s);
+
+            var hoseBone = FindDeep(root, HoseBackBone) ?? hips;
+            Transform BackNode(string name, Vector3 cm, Vector3 deltaCm, Transform bone)
+            {
+                var p = ModelPoint(root, right, up, fwd, s, xs, cm);
+                var n = NewNode(Prefix + name, bone, p, frameRot).transform;
+                movers.Add((n, n.localPosition, bone.InverseTransformPoint(p + ModelVec(right, up, fwd, s, xs, deltaCm))));
+                return n;
+            }
+            var c1Back = BackNode("HoseBack1", HoseBackC1, HoseBackC1Delta, hoseBone);
+            var c2Back = BackNode("HoseBack2", HoseBackC2, HoseBackC2Delta, hoseBone);
+            foreach (var (c, src) in new[] { (rig.c1, c1Back), (rig.c2, c2Back) })
+            {
+                // weight 1 (stowed): on the back route; weight 0 (placed): back at rest under the floor drop point
+                var cc = Undo.AddComponent<VRCPositionConstraint>(c.gameObject);
+                cc.Sources.Add(new VRCConstraintSource { SourceTransform = src, Weight = 1f });
+                cc.AffectsPositionX = cc.AffectsPositionY = cc.AffectsPositionZ = true;
+                cc.PositionAtRest = Vector3.zero; cc.PositionOffset = Vector3.zero;
+                cc.Locked = true; cc.IsActive = true; cc.GlobalWeight = 1f;
+            }
+
+            // ---- stowed mount on the back (rotated so the spout points outward), and the pump's constraint to it.
+            // Weight 1 = on the back; weight 0 = back at rest on the anchor, which the Place layer freezes to the world.
+            var backBone = FindDeep(root, PumpBackBone) ?? anim.GetBoneTransform(HumanBodyBones.Chest) ?? hips;
+            var backPos = ModelPoint(root, right, up, fwd, s, xs, PumpBackBase);
+            var mount = NewNode(Prefix + "PumpBackMount", backBone, backPos, Quaternion.LookRotation(-fwd, up)).transform;
+            movers.Add((mount, mount.localPosition, backBone.InverseTransformPoint(backPos + ModelVec(right, up, fwd, s, xs, PumpBackDelta))));
+            var pc = Undo.AddComponent<VRCParentConstraint>(pump);
+            pc.Sources.Add(new VRCConstraintSource { SourceTransform = mount, Weight = 1f });
+            pc.AffectsPositionX = pc.AffectsPositionY = pc.AffectsPositionZ = true;
+            pc.AffectsRotationX = pc.AffectsRotationY = pc.AffectsRotationZ = true;
+            pc.PositionAtRest = Vector3.zero; pc.RotationAtRest = Vector3.zero;
+            pc.Locked = true; pc.IsActive = true; pc.GlobalWeight = 1f;
+            var ac = Undo.AddComponent<VRCParentConstraint>(anchorGo);            // no sources: only here to freeze to the world
+            ac.AffectsPositionX = ac.AffectsPositionY = ac.AffectsPositionZ = true;
+            ac.AffectsRotationX = ac.AffectsRotationY = ac.AffectsRotationZ = true;
+            ac.PositionAtRest = rig.anchor.localPosition; ac.RotationAtRest = rig.anchor.localEulerAngles;
+            ac.Locked = true; ac.IsActive = true; ac.FreezeToWorld = false;
+            pt.localScale = rig.pumpScale * PumpBackScale;                       // starts stowed
             return rig;
         }
 
-        static GameObject BuildHose(Transform root, Transform start, Transform ctrl, Transform end, float radius, Material mat, float s)
+        static GameObject BuildHose(Transform root, Transform start, Transform ctrl, Transform ctrl2, Transform end, float radius, Material mat, float s)
         {
             const int NBONES = 12, SUB = 4, SEG = 12;
             var up = root.up;
-            Vector3 B(float t) => (1 - t) * (1 - t) * start.position + 2 * t * (1 - t) * ctrl.position + t * t * end.position;
+            Vector3 B(float t) => (1 - t) * (1 - t) * (1 - t) * start.position + 3 * t * (1 - t) * (1 - t) * ctrl.position
+                                  + 3 * t * t * (1 - t) * ctrl2.position + t * t * t * end.position;
             Vector3 D(float t)
             {
-                var d = 2 * (1 - t) * (ctrl.position - start.position) + 2 * t * (end.position - ctrl.position);
+                var d = 3 * (1 - t) * (1 - t) * (ctrl.position - start.position) + 6 * t * (1 - t) * (ctrl2.position - ctrl.position)
+                        + 3 * t * t * (end.position - ctrl2.position);
                 return d.sqrMagnitude > 1e-10f ? d.normalized : root.forward;
             }
             var rigT = NewNode(Prefix + "HoseRig", root, root.position, root.rotation).transform;
@@ -338,11 +419,12 @@ namespace Basaultus.Pooltoy
                 float t = i / (float)(NBONES - 1);
                 var d = D(t);
                 var bgo = NewNode(Prefix + "HoseBone_" + i, rigT, B(t), Quaternion.LookRotation(d, Mathf.Abs(Vector3.Dot(d, up)) > 0.98f ? root.forward : up));
-                // quadratic Bezier through the three anchors: weights (1-t)^2, 2t(1-t), t^2
+                // cubic Bezier through the four anchors: weights (1-t)^3, 3t(1-t)^2, 3t^2(1-t), t^3
                 var pc = Undo.AddComponent<VRCPositionConstraint>(bgo);
-                pc.Sources.Add(new VRCConstraintSource { SourceTransform = start, Weight = (1 - t) * (1 - t) });
-                pc.Sources.Add(new VRCConstraintSource { SourceTransform = ctrl, Weight = 2 * t * (1 - t) });
-                pc.Sources.Add(new VRCConstraintSource { SourceTransform = end, Weight = t * t });
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = start, Weight = (1 - t) * (1 - t) * (1 - t) });
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = ctrl, Weight = 3 * t * (1 - t) * (1 - t) });
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = ctrl2, Weight = 3 * t * t * (1 - t) });
+                pc.Sources.Add(new VRCConstraintSource { SourceTransform = end, Weight = t * t * t });
                 pc.AffectsPositionX = pc.AffectsPositionY = pc.AffectsPositionZ = true;
                 pc.PositionAtRest = bgo.transform.localPosition;
                 pc.PositionOffset = Vector3.zero;
@@ -350,6 +432,20 @@ namespace Basaultus.Pooltoy
                 pc.Locked = true;
                 pc.IsActive = true;
                 bones[i] = bgo.transform;
+            }
+            // each hose section turns to follow the hose (the pump moves between your back and the floor, so the route changes a lot)
+            for (int i = 0; i < NBONES; i++)
+            {
+                var aim = Undo.AddComponent<AimConstraint>(bones[i].gameObject);
+                bool last = i == NBONES - 1;
+                aim.AddSource(new ConstraintSource { sourceTransform = last ? bones[i - 1] : bones[i + 1], weight = 1f });
+                aim.aimVector = last ? Vector3.back : Vector3.forward;
+                aim.upVector = Vector3.up;
+                aim.worldUpType = AimConstraint.WorldUpType.SceneUp;
+                aim.rotationAtRest = bones[i].localEulerAngles;
+                aim.rotationOffset = Vector3.zero;
+                aim.locked = true;
+                aim.constraintActive = true;
             }
             var hose = NewNode(Prefix + "Hose", root, root.position, root.rotation);
             var ht = hose.transform;
@@ -669,7 +765,30 @@ namespace Basaultus.Pooltoy
             Param(fx, P_PumpPress, AnimatorControllerParameterType.Float);
             Param(fx, P_ValveOpen, AnimatorControllerParameterType.Bool);
             Param(fx, P_ValveTouch, AnimatorControllerParameterType.Bool);
+            Param(fx, P_PumpPlaced, AnimatorControllerParameterType.Bool);
+            Param(fx, P_PumpNear, AnimatorControllerParameterType.Bool);
+            ParamDefaultBool(fx, P_PumpNear, true);
             string pumpP = Path(rig.pump.transform), hoseP = Path(rig.hose.transform), airP = Path(rig.air.transform), handleP = Path(rig.handle);
+
+            // ---- placing: stowed on the back <-> anchored to the world in front of the right foot
+            {
+                string anchorP = Path(rig.anchor), c1P = Path(rig.c1), c2P = Path(rig.c2);
+                var sb = rig.pumpScale * PumpBackScale; var sp = rig.pumpScale;
+                var stowed = Clip("BAS_Pump_Stowed",
+                    (pumpP, typeof(VRCParentConstraint), "GlobalWeight", 1f), (anchorP, typeof(VRCParentConstraint), "FreezeToWorld", 0f),
+                    (c1P, typeof(VRCPositionConstraint), "GlobalWeight", 1f), (c2P, typeof(VRCPositionConstraint), "GlobalWeight", 1f),
+                    (pumpP, typeof(Transform), "m_LocalScale.x", sb.x), (pumpP, typeof(Transform), "m_LocalScale.y", sb.y), (pumpP, typeof(Transform), "m_LocalScale.z", sb.z));
+                var placed = Clip("BAS_Pump_Placed",
+                    (pumpP, typeof(VRCParentConstraint), "GlobalWeight", 0f), (anchorP, typeof(VRCParentConstraint), "FreezeToWorld", 1f),
+                    (c1P, typeof(VRCPositionConstraint), "GlobalWeight", 0f), (c2P, typeof(VRCPositionConstraint), "GlobalWeight", 0f),
+                    (pumpP, typeof(Transform), "m_LocalScale.x", sp.x), (pumpP, typeof(Transform), "m_LocalScale.y", sp.y), (pumpP, typeof(Transform), "m_LocalScale.z", sp.z));
+                var sm = NewLayer(fx, "BAS Pump Place");
+                var sS = St(sm, "Stowed", stowed, 300, 0);
+                var sP = St(sm, "Placed", placed, 300, 120);
+                sm.defaultState = sS;
+                Tr(sS, sP).AddCondition(AnimatorConditionMode.If, 0f, P_PumpPlaced);
+                Tr(sP, sS).AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpPlaced);
+            }
 
             // ---- pump + hose visibility (the hose unhooks while the valve is open)
             {
@@ -681,12 +800,16 @@ namespace Basaultus.Pooltoy
                 var sHidden = St(sm, "Hidden", hidden, 560, 0);
                 var sUnhooked = St(sm, "Unhooked", unhooked, 430, 120);
                 sm.defaultState = sShown;
+                // hose shown only with the valve shut and you near the pump (always near while it's on your back)
                 Tr(sShown, sHidden).AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpOut);
                 Tr(sShown, sUnhooked).AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
+                Tr(sShown, sUnhooked).AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpNear);
                 Tr(sUnhooked, sHidden).AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpOut);
-                Tr(sUnhooked, sShown).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                var t0 = Tr(sUnhooked, sShown); t0.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen); t0.AddCondition(AnimatorConditionMode.If, 0f, P_PumpNear);
                 var t1 = Tr(sHidden, sShown); t1.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t1.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                t1.AddCondition(AnimatorConditionMode.If, 0f, P_PumpNear);
                 var t2 = Tr(sHidden, sUnhooked); t2.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t2.AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
+                var t3 = Tr(sHidden, sUnhooked); t3.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut); t3.AddCondition(AnimatorConditionMode.IfNot, 0f, P_PumpNear);
             }
             // ---- pump handle follows the push (synced, so everyone sees it move)
             {
@@ -711,6 +834,7 @@ namespace Basaultus.Pooltoy
                 t.AddCondition(AnimatorConditionMode.Greater, 0.7f, P_PumpPress);
                 t.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut);
                 t.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                t.AddCondition(AnimatorConditionMode.If, 0f, P_PumpNear);       // no hose, no air
                 t.AddCondition(AnimatorConditionMode.Less, 0.995f, P_Inflate);
                 Tr(sDown, sFull).AddCondition(AnimatorConditionMode.Greater, 1f, P_Inflate);
                 Tr(sDown, sUp).AddCondition(AnimatorConditionMode.Less, 0.3f, P_PumpPress);

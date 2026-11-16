@@ -31,7 +31,7 @@ namespace Basaultus.Pooltoy
 
         // simulated parameters, same rules as the FX layers
         float inflate, press, menuAmount = 1f;
-        bool menuOn, valveOpen, pumpOut = true, armed = true, touching, hissing;
+        bool menuOn, valveOpen, pumpOut = true, placed, armed = true, touching, hissing;
         float holdTimer, popTimer = -1f, autoT = -1f, autoEnd;
         int strokes;
         double lastTick;
@@ -39,7 +39,7 @@ namespace Basaultus.Pooltoy
 
         // read from the built FX controller
         float pumpStep = 0.04f, deflateSeconds = 12f, inflateRestriction = 1f, handleLo = 0.15f, handleHi = 0.85f, walkLock = 0.6f;
-        AnimationClip rampInflate, rampHandle, rampRestrict, clipShown, clipHidden, clipUnhooked;
+        AnimationClip rampInflate, rampHandle, rampRestrict, clipShown, clipHidden, clipUnhooked, clipStowed, clipPlaced;
         readonly List<(float r, float on, float off)> walkPulse = new List<(float r, float on, float off)>();
         VRCContactReceiver pumpReceiver, valveReceiver;
         AudioClip[] strokeClips = new AudioClip[0];
@@ -90,7 +90,7 @@ namespace Basaultus.Pooltoy
         {
             loaded = true; loadError = null;
             foreach (var old in new[] { rampInflate, rampHandle, rampRestrict }) if (old != null) DestroyImmediate(old);
-            rampInflate = rampHandle = rampRestrict = clipShown = clipHidden = clipUnhooked = null;
+            rampInflate = rampHandle = rampRestrict = clipShown = clipHidden = clipUnhooked = clipStowed = clipPlaced = null;
             walkPulse.Clear(); pumpReceiver = valveReceiver = null;
             if (avatar == null) { loadError = "Pick the avatar."; return; }
             AnimatorController fx = null;
@@ -126,6 +126,13 @@ namespace Basaultus.Pooltoy
                             if (cs.state.name == "Shown") clipShown = cs.state.motion as AnimationClip;
                             else if (cs.state.name == "Hidden") clipHidden = cs.state.motion as AnimationClip;
                             else if (cs.state.name == "Unhooked") clipUnhooked = cs.state.motion as AnimationClip;
+                        }
+                        break;
+                    case "BAS Pump Place":
+                        foreach (var cs in sm.states)
+                        {
+                            if (cs.state.name == "Stowed") clipStowed = cs.state.motion as AnimationClip;
+                            else if (cs.state.name == "Placed") clipPlaced = cs.state.motion as AnimationClip;
                         }
                         break;
                     case "BAS Pump Strokes":
@@ -307,7 +314,7 @@ namespace Basaultus.Pooltoy
             if (popTimer >= 0f) { popTimer -= dt; if (popTimer < 0f && valveOpen && inflate > 0.012f) Play(hissClip, true); }
             if (hissing && (!valveOpen || inflate <= 0f)) StopSounds();
 
-            string key = $"{inflate:F4}|{press:F3}|{pumpOut}|{valveOpen}|{menuOn}|{menuAmount:F3}|{strokes}";
+            string key = $"{inflate:F4}|{press:F3}|{pumpOut}|{placed}|{valveOpen}|{menuOn}|{menuAmount:F3}|{strokes}";
             if (key != lastKey)
             {
                 lastKey = key;
@@ -324,6 +331,8 @@ namespace Basaultus.Pooltoy
             AnimationMode.BeginSampling();
             if (rampInflate != null) AnimationMode.SampleAnimationClip(go, rampInflate, Mathf.Clamp01(inflate));
             if (rampHandle != null) AnimationMode.SampleAnimationClip(go, rampHandle, Mathf.InverseLerp(handleLo, handleHi, press));
+            var place = placed ? clipPlaced : clipStowed;
+            if (place != null) AnimationMode.SampleAnimationClip(go, place, 0f);
             var show = !pumpOut ? clipHidden : valveOpen ? clipUnhooked : clipShown;
             if (show != null) AnimationMode.SampleAnimationClip(go, show, 0f);
             if (rampRestrict != null) AnimationMode.SampleAnimationClip(go, rampRestrict, Restriction);
@@ -429,6 +438,9 @@ namespace Basaultus.Pooltoy
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Pump", EditorStyles.boldLabel);
             pumpOut = EditorGUILayout.Toggle("Show Pump (menu)", pumpOut);
+            using (new EditorGUI.DisabledScope(clipPlaced == null))
+                placed = EditorGUILayout.Toggle(new GUIContent("Place Pump (menu)", "Off: on your back. On: set down in front of your right foot " +
+                    "(anchored to the world in game; here the avatar doesn't move, so it just stands there)."), placed);
             bool handDrives = FindHand() != null && pumpReceiver != null;
             using (new EditorGUI.DisabledScope(handDrives || autoT >= 0f))
                 press = EditorGUILayout.Slider(new GUIContent("Push on the handle", handDrives ? "The test hand is pushing the handle." : "Drag past 70 % and back under 30 % for one stroke."), press, 0f, 1f);

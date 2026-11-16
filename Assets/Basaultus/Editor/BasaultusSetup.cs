@@ -1458,6 +1458,7 @@ namespace Basaultus.Pooltoy
             if (o.pump)
             {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpOut, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_PumpPlaced, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpPress, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = false, networkSynced = true });
                 list.Add(new VRCExpressionParameters.Parameter { name = P_ValveOpen, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             }
@@ -1484,8 +1485,12 @@ namespace Basaultus.Pooltoy
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Restrict } } },
             };
             if (o.pump)
+            {
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Show Pump", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_PumpOut }, value = 1f });
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Place Pump", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_PumpPlaced }, value = 1f });
+            }
             else
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } });

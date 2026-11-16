@@ -45,12 +45,14 @@ The build works on copies of any FX controller, expression parameters and menu y
 |---|---|---|
 | Restrict Limbs | Toggle | Turns the limb restriction on or off. |
 | Restriction Amount | Radial | How strong the restriction is while it's on, from 0% to 100%. Defaults to 100% and is saved. |
-| Show Pump | Toggle | Shows or hides the floor pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
+| Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
+| Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 
 ### Pump and valve
 
-- **Pumping:** the floor pump stands in front of your right foot with a hose to the belly valve. Another player pushes the T-handle down; every full stroke adds 4% air (*Air per pump stroke* in the setup window) with a pump sound. You can't pump yourself unless *I can use the pump too* is ticked. Pumping does nothing while the valve is open.
+- **Carrying and placing:** the pump rides on the right side of your back at 70% size, with its hose running round your right side to the belly valve. It works there too: someone can push its T-handle down behind your shoulder. *Place Pump* sets it down at full size in front of your right foot and anchors it to the world (VRChat's Freeze To World constraint), so you can walk away from it. The hose only shows while you're within about 2.6 m of the placed pump (scaled with the avatar), and pumping only works while it shows. Turn *Place Pump* off to put the pump back on your back. Each player's game anchors the pump where your avatar was on their screen at that moment, so it can sit slightly differently for different people.
+- **Pumping:** another player pushes the T-handle down; every full stroke adds 4% air (*Air per pump stroke* in the setup window) with a pump sound. You can't pump yourself unless *I can use the pump too* is ticked. Pumping does nothing while the valve is open.
 - **Deflating:** touching the valve opens it with a pop. The hose unhooks, the valve hisses and puffs air, and you deflate steadily (empty in 12 seconds from full, *Full deflate time*). Touch it again to close it. There's no menu control for deflating.
 - **Restriction:** inflation restricts you too, combined with the menu amount (two 50% sources make 75%). At full inflation you reach the full lock. Lower *Inflation restricts* in the setup window to soften this.
 - **Handles:** the handles ride out with the vinyl they're welded to as you inflate (the strap stretches a little with it) and stay flush the whole way.
@@ -77,8 +79,8 @@ The amount comes from the menu (while **Restrict Limbs** is on) and from inflati
 
 | Component | Count |
 |---|---|
-| Contacts | 15 |
-| VRC Constraints | about 72 (proxy skeleton + hose) |
+| Contacts | 17 |
+| Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
 | PhysBones | 11 (3 + one per handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |
 | Skinned meshes | 3 (body, hose, handles) |
