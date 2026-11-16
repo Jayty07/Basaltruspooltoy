@@ -1,7 +1,7 @@
 // Basaultus Pooltoy - editor-only touch-squish tester.
 // In VRChat the client writes Material Contact data (nearby hands, fingers...) into the Pooltoy Vinyl shader. None of that
-// exists in the Unity editor, so this feeds the same arrays from test spheres: drag a sphere into the body in the Scene
-// view (Edit or Play mode) to see the dents. Nothing here ends up in the uploaded avatar.
+// exists in the Unity editor, so this feeds the same arrays from test spheres and the pump tester's test hand: drag one into
+// the body in the Scene view (Edit or Play mode) to see the dents. Nothing here ends up in the uploaded avatar.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,7 +34,7 @@ namespace Basaultus.Pooltoy
             dirty = false;
             spheres.Clear(); bodies.Clear();
             foreach (var t in UnityEngine.Object.FindObjectsOfType<Transform>())
-                if (t.name.StartsWith(SphereName)) spheres.Add(t);
+                if (t.name.StartsWith(SphereName) || t.name.StartsWith(BasaultusPumpTester.HandName)) spheres.Add(t);
             foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
                 if (r.sharedMaterials.Any(m => m != null && m.shader != null && m.shader.name == "Basaultus/Pooltoy Vinyl Squish"
                                                && m.HasProperty("_Squish") && m.GetFloat("_Squish") > 0.5f))

@@ -9,7 +9,7 @@ A vinyl pooltoy version of Basaultus with:
 - **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
-- **Vinyl handles** welded on the arms, thighs, back and tail. Other players can grab and tug them.
+- **Vinyl handles** welded flush on the upper arms, thighs, back and tail. Other players can grab and tug them. Each handle sits on clean vinyl (no creases, spikes or inflation folds). Its weld pads are draped onto the measured surface and skinned like the vinyl under them, so they stay flush when you move and when you inflate.
 - **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
 
 ## Requirements
@@ -53,6 +53,7 @@ The build works on copies of any FX controller, expression parameters and menu y
 - **Pumping:** the floor pump stands in front of your right foot with a hose to the belly valve. Another player pushes the T-handle down; every full stroke adds 4% air (*Air per pump stroke* in the setup window) with a pump sound. You can't pump yourself unless *I can use the pump too* is ticked. Pumping does nothing while the valve is open.
 - **Deflating:** touching the valve opens it with a pop. The hose unhooks, the valve hisses and puffs air, and you deflate steadily (empty in 12 seconds from full, *Full deflate time*). Touch it again to close it. There's no menu control for deflating.
 - **Restriction:** inflation restricts you too, combined with the menu amount (two 50% sources make 75%). At full inflation you reach the full lock. Lower *Inflation restricts* in the setup window to soften this.
+- **Handles:** the handles ride out with the vinyl they're welded to as you inflate (the strap stretches a little with it) and stay flush the whole way.
 - Inflation is saved, so you stay pumped up after reloading the avatar.
 
 ### What the restriction does
@@ -61,7 +62,7 @@ The amount comes from the menu (while **Restrict Limbs** is on) and from inflati
 
 
 - **Visual (everyone sees it):** your visible arms, legs and head follow a proxy skeleton. The amount dial pulls them toward a rest pose with the arms held out and raised from the body, 30° below the T-pose (change it with *Arms rest angle* in the setup window; negative values raise the arms above horizontal). At 50% a joint only moves about half as far.
-- **Walking:** gets slower as the amount rises: about 75% speed from 15%, 50% from 30% and 25% from 45%. At 60% and above, thumbstick walking and turning are disabled. VRChat doesn't let avatars set walk speed directly, so the slowdown works by switching walking on and off every few frames; movement feels slightly stepped. Turn it off with *Restriction slows walking* in the setup window. Roomscale movement is never affected.
+- **Walking:** slows smoothly as the amount rises, from about 90% speed just above 8% down to about 10% just before 60%. At 60% and above, thumbstick walking and turning are disabled. VRChat doesn't let avatars set walk speed directly, so walking is switched on and off in quick pulses (50 ms by default), and the share of each pulse spent walking follows the restriction continuously instead of jumping between levels. If it still feels jittery, try a different *Slow-walk pulse* in the setup window: shorter is smoother but needs a steady frame rate. Turn the slowdown off with *Restriction slows walking*. Roomscale movement is never affected.
 - **Full lock:** at 98% and above, VRChat tracking for the head, hands, hips and feet switches to animation. The lock re-applies every second, so emotes and jumps can't release it.
 - **Touch:** hand and finger touch contacts and PhysBone hand colliders sit on the **visible, restricted hands**. Boops, pats, squish and pushing PhysBones come from where your hands appear to be.
 - **Head and view:** when your real head turns past where the restricted head points, the view beyond that limit fades to dark. Only you see this; other players, mirrors and cameras don't.
@@ -85,11 +86,12 @@ The amount comes from the menu (while **Restrict Limbs** is on) and from inflati
 
 Textures are 4K. To save VRAM, set the texture Max Size to 2048 in the import settings.
 
-## Testing the touch squish
+## Testing in Unity (squish, pump, valve)
 
-Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRChat's client creates the hand and finger contacts and feeds them to the shader, and neither exists in the editor. Two ways to test:
+Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRChat's client creates the hand and finger contacts and runs the parameter drivers, and none of that exists in the editor. Instead:
 
-- **In Unity:** in the setup window click *Add squish test sphere*, then drag the sphere into the body in the Scene view. It feeds the shader the same data VRChat would (up to 8 spheres; scale a sphere to change the contact size). *Remove test spheres* cleans up. The spheres are tagged EditorOnly and never upload.
+- **Test hand:** in the setup window click *Add test hand*, then drag the sphere around in the Scene view. Press it into the body and the vinyl dents (the shader gets the same data VRChat would send). Push it down onto the pump's T-handle to pump, and touch it to the belly valve to open or close it. In Play mode with Gesture Manager or Av3Emulator, the hand is a real Hand/Finger contact sender, so it drives the avatar's own FX layers. *Remove test hands* cleans up. Test hands are tagged EditorOnly and never upload.
+- **Pump Tester** (*Open Pump Tester*, or *Tools > Basaultus Pooltoy > Pump Tester*): runs the pump, valve and deflation rules in Edit mode and previews them on the avatar. You'll see the handle push, the body and handles inflate, the hose unhook and the limbs restrict. Use the push slider, *Pump once / x5 / to full*, *Open valve*, or the test hand. It reads air per stroke and deflate time from your build, plays the pump and valve sounds, and shows the combined restriction and walking speed. The preview uses Unity's animation preview mode, so nothing is saved. It switches off when you close the window, save the scene, press Play or rebuild; untick it before uploading.
 - **In VRChat:** *Build & Test* from the VRChat SDK control panel, then touch yourself in a mirror or ask a friend.
 
 ## Tuning
@@ -106,7 +108,8 @@ Assets/Basaultus/
   Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
   Shaders/    Pooltoy Vinyl Squish, Vision Limit
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
-  Editor/     BasaultusSetup.cs (one-click setup)
+  Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured
+              handle surfaces), BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
 ```

@@ -29,24 +29,7 @@ namespace Basaultus.Pooltoy
         const string P_ValveOpen = "BAS_ValveOpen";       // synced: valve open
         const string P_ValveTouch = "BAS_ValveTouch";     // local receiver
 
-        // attachment points measured on the model (cm; +y up, +z forward). delta = how far that surface point moves at
-        // full inflation (the MuscleInflate shape), so the props ride outward with the vinyl.
-        struct Attach
-        {
-            public string name, bone; public Vector3 pos, normal, along, delta;
-            public Attach(string n, string b, Vector3 p, Vector3 nr, Vector3 a, Vector3 d) { name = n; bone = b; pos = p; normal = nr; along = a; delta = d; }
-        }
-        static readonly Attach[] HandlePoints =
-        {
-            new Attach("ArmL", "upper_arm.L", new Vector3(74.18f, 220.83f, -11.96f), new Vector3(0.5546f, 0.7489f, -0.3627f), new Vector3(0.8153f, -0.5762f, 0.0568f), new Vector3(12.79f, 11.16f, -7.11f)),
-            new Attach("ArmR", "upper_arm.L.001", new Vector3(-74.18f, 220.83f, -11.96f), new Vector3(-0.5546f, 0.7489f, -0.3627f), new Vector3(-0.8153f, -0.5762f, 0.0568f), new Vector3(-12.79f, 11.16f, -7.11f)),
-            new Attach("ThighL", "thigh.L", new Vector3(68.18f, 99.86f, 13.59f), new Vector3(0.9937f, -0.073f, 0.085f), new Vector3(-0.0884f, -0.977f, 0.1943f), new Vector3(26.42f, -3.62f, 1.34f)),
-            new Attach("ThighR", "thigh.R", new Vector3(-68.18f, 99.86f, 13.59f), new Vector3(-0.9937f, -0.073f, 0.085f), new Vector3(0.0884f, -0.977f, 0.1943f), new Vector3(-26.42f, -3.62f, 1.34f)),
-            new Attach("BackL", "spine.003", new Vector3(21.51f, 173.64f, -39.6f), new Vector3(-0.1962f, -0.3328f, -0.9224f), new Vector3(-0.0692f, 0.943f, -0.3255f), new Vector3(-3.87f, -7.57f, -22.9f)),
-            new Attach("BackR", "spine.003", new Vector3(-21.51f, 173.64f, -39.6f), new Vector3(0.1962f, -0.3328f, -0.9224f), new Vector3(0.0692f, 0.943f, -0.3255f), new Vector3(3.87f, -7.57f, -22.9f)),
-            new Attach("TailL", "spine.009", new Vector3(36.11f, 107.16f, -174.65f), new Vector3(0.9994f, -0.0217f, -0.0266f), new Vector3(-0.0266f, 0.0006f, -0.9996f), new Vector3(6.26f, -0.02f, -0.48f)),
-            new Attach("TailR", "spine.009", new Vector3(-36.11f, 107.16f, -174.65f), new Vector3(-0.9994f, -0.0217f, -0.0266f), new Vector3(0.0266f, 0.0006f, -0.9996f), new Vector3(-6.26f, -0.02f, -0.48f)),
-        };
+        // valve attachment measured on the model (cm; +y up, +z forward); delta = how far it moves at full inflation
         static readonly Vector3 ValvePos = new Vector3(7.0f, 143.0f, 37.603f), ValveNormal = new Vector3(0.2548f, -0.3296f, 0.9091f);
         static readonly Vector3 ValveDelta = new Vector3(1.94f, -3.17f, 5.86f);
         const float ValveTop = 2.845f;                   // cap height above the valve base (cm)
@@ -118,6 +101,7 @@ namespace Basaultus.Pooltoy
             public Matrix4x4 xf = Matrix4x4.identity;
 
             public void UseSubmesh(int i) { while (sub.Count <= i) sub.Add(new List<int>()); cur = i; }
+            public List<int> Triangles => sub[0];
 
             int Add(Vector3 p, Vector3 n, Vector2 uv)
             {
@@ -170,6 +154,42 @@ namespace Basaultus.Pooltoy
             }
 
             public void Cylinder(Vector3 c0, Vector3 axis, float r, float h, int seg) => Prism(c0, axis, r, r, h, seg);
+
+            // flat oval pad along local x (halfAlong) and z (halfAcross), h tall, with a finely ringed top so it can be draped
+            // onto curved vinyl without the surface poking through
+            public void Pad(Vector3 c0, float halfAlong, float halfAcross, float h, int seg, int rings)
+            {
+                var c1 = c0 + Vector3.up * h;
+                int s0 = V.Count;
+                for (int i = 0; i <= seg; i++)
+                {
+                    float ang = 2f * Mathf.PI * i / seg, ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
+                    var off = new Vector3(ca * halfAlong, 0f, sa * halfAcross);
+                    var n = new Vector3(ca / Mathf.Max(halfAlong, 1e-6f), 0f, sa / Mathf.Max(halfAcross, 1e-6f));
+                    Add(c0 + off, n, new Vector2((float)i / seg, 0f));
+                    Add(c1 + off, n, new Vector2((float)i / seg, 1f));
+                }
+                for (int i = 0; i < seg; i++) { int k = s0 + i * 2; Tri(k, k + 1, k + 3); Tri(k, k + 3, k + 2); }
+                int ctr = Add(c1, Vector3.up, new Vector2(0.5f, 0.5f)), prev = -1;
+                for (int r = 1; r <= rings; r++)
+                {
+                    float f = (float)r / rings;
+                    int start = V.Count;
+                    for (int i = 0; i < seg; i++)
+                    {
+                        float ang = 2f * Mathf.PI * i / seg, ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
+                        Add(c1 + new Vector3(ca * halfAlong * f, 0f, sa * halfAcross * f), Vector3.up, new Vector2(0.5f + 0.5f * f * ca, 0.5f + 0.5f * f * sa));
+                    }
+                    for (int i = 0; i < seg; i++)
+                    {
+                        int j = (i + 1) % seg;
+                        if (r == 1) Tri(ctr, start + i, start + j);
+                        else { Tri(prev + i, start + i, start + j); Tri(prev + i, start + j, prev + j); }
+                    }
+                    prev = start;
+                }
+                Cap(c0, Vector3.down, Vector3.right, Vector3.forward, halfAlong, halfAcross, seg);
+            }
 
             public void Box(Vector3 c, Vector3 size)
             {
@@ -405,65 +425,173 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ handles
-        static void BuildHandles(Transform root, Transform sys, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd,
-                                 float s, float xs, Options o, List<(Transform t, Vector3 l0, Vector3 l1)> movers)
+        // Welded vinyl straps that sit flush on the body. Each handle sits on a clean spot (tools/handle_place.py) and is built
+        // from the surface measured there (BasaultusHandleData.cs):
+        //   - the weld pads are draped onto the vinyl vertex by vertex (finely ringed tops, so they follow its curve), and the
+        //     arch spans its two welds in a smooth curve instead of copying bumps underneath;
+        //   - every vertex takes the skin weights of the vinyl right under it, so the pads bend with the limb like the vinyl does;
+        //   - an "Inflated" blend shape carries everything out with the MuscleInflate shape, following the vinyl it is welded to;
+        //   - the middle of the strap also follows a grab PhysBone; its pivot rides out with the vinyl (mover) and its share of
+        //     that motion is taken back out of the blend shape, so nothing moves twice.
+        static SkinnedMeshRenderer BuildHandles(Transform root, Transform sys, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up,
+                                                Vector3 fwd, float s, float xs, Options o, List<(Transform t, Vector3 l0, Vector3 l1)> movers)
         {
             var dark = SolidVinyl("BAS_PropDark", new Color(0.17f, 0.15f, 0.145f), 0.8f);
             var go = NewNode(Prefix + "Handles", root, root.position, root.rotation);
             var ht = go.transform;
-            var mb = new MeshBuilder();
-            var pivots = new List<Transform>();
-            foreach (var h in HandlePoints)
+            var bones = new List<Transform>();
+            int Idx(Transform t) { int k = bones.IndexOf(t); if (k < 0) { bones.Add(t); k = bones.Count - 1; } return k; }
+            Transform Bone(string nm) { var bt = FindDeep(root, nm); if (bt != null && proxies.TryGetValue(bt, out var pv)) bt = pv; return bt; }
+            var V = new List<Vector3>(); var UV = new List<Vector2>(); var T = new List<int>();
+            var BW = new List<BoneWeight>(); var DV = new List<Vector3>();
+            float cm = 0.01f * s;
+            foreach (var h in HandleSurfaces)
             {
-                var bone = FindDeep(root, h.bone);
-                if (bone == null) { Debug.LogWarning("[Basaultus] Handle bone not found: " + h.bone); continue; }
-                if (proxies.TryGetValue(bone, out var vis)) bone = vis;            // follow the visible (restricted) limb
+                var centre = Bone(h.bone);
+                if (centre == null) { Debug.LogWarning("[Basaultus] Handle bone not found: " + h.bone); continue; }
                 var n = ModelDir(right, up, fwd, xs, h.normal);
                 var al = ModelDir(right, up, fwd, xs, h.along);
                 var z = Vector3.Cross(al, n).normalized;
-                var rot = Quaternion.LookRotation(z, n);                           // local x = along the limb, y = out of the vinyl
-                var p = ModelPoint(root, right, up, fwd, s, xs, h.pos) - n * (0.004f * s);
-                var pivot = NewNode(Prefix + "Handle_" + h.name, bone, p, rot).transform;
-                NewNode(Prefix + "HandleTip_" + h.name, pivot, p + n * (0.09f * s), rot);
-                movers.Add((pivot, pivot.localPosition, bone.InverseTransformPoint(p + ModelVec(right, up, fwd, s, xs, h.delta))));
-                mb.bone = pivots.Count;
-                mb.xf = ht.worldToLocalMatrix * Matrix4x4.TRS(p, rot, Vector3.one);
-                HandleGeometry(mb, s);
-                pivots.Add(pivot);
+                al = Vector3.Cross(n, z).normalized;
+                var rot = Quaternion.LookRotation(z, n);                 // local x = along, y = out of the vinyl, z = across
+                var p = ModelPoint(root, right, up, fwd, s, xs, h.pos);
+                float L = h.length, halfL = 0.5f * L, padLen = h.padHalfLength, H = h.archHeight;      // model cm
+                var skinIdx = new int[h.skinBones.Length];
+                for (int k = 0; k < skinIdx.Length; k++) { var sb = Bone(h.skinBones[k]); skinIdx[k] = sb != null ? Idx(sb) : -1; }
+                int fallback = Idx(centre);
+
+                // strap: straight baseline between the pad centres; inflation: quadratic through both pads and the centre
+                float hA = HandleGrid(h.h0, -halfL, 0f, 1, 0), hB = HandleGrid(h.h0, halfL, 0f, 1, 0);
+                Vector3 DAt(float gx, float gz) => new Vector3(HandleGrid(h.d, gx, gz, 3, 0), HandleGrid(h.d, gx, gz, 3, 1), xs * HandleGrid(h.d, gx, gz, 3, 2));
+                var dA = DAt(-halfL, 0f); var dC = DAt(0f, 0f); var dB = DAt(halfL, 0f);
+                var pivotMove = rot * (dC * cm);                         // where the vinyl under the centre goes at full inflation
+
+                int grab = -1;
                 if (o.handleGrab)
                 {
+                    var pivot = NewNode(Prefix + "Handle_" + h.name, centre, p, rot).transform;
+                    movers?.Add((pivot, pivot.localPosition, pivot.parent.InverseTransformPoint(p + pivotMove)));
+                    float top = 0.5f * (hA + hB) + 0.3f + H;             // arch top above the surface centre
+                    NewNode(Prefix + "HandleTip_" + h.name, pivot, p + n * (top * cm), rot);
                     var pb = NewPhysBone(sys, pivot);
                     pb.pull = 0.55f; pb.spring = 0.3f; pb.stiffness = 0.45f; pb.gravity = 0f;
                     pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.9f;
                     pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = 28f;
-                    pb.radius = 0.05f * s / Mathf.Max(pivot.lossyScale.x, 1e-6f);
+                    pb.radius = 0.6f * H * cm / Mathf.Max(pivot.lossyScale.x, 1e-6f);
                     pb.allowCollision = VRCPhysBoneBase.AdvancedBool.False;
                     pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
                     pb.grabMovement = 0.9f;
                     pb.isAnimated = true;
+                    grab = Idx(pivot);
                 }
+
+                var mb = new MeshBuilder();
+                int strapVerts = HandleGeometry(mb, h, cm);
+                int baseIndex = V.Count;
+                for (int i = 0; i < mb.V.Count; i++)
+                {
+                    var lp = mb.V[i];
+                    float gx = lp.x / cm, gz = xs * lp.z / cm;            // grid coordinates (model cm; z mirrors with the model)
+                    float surf = HandleGrid(h.h0, gx, gz, 1, 0);
+                    var dl = DAt(gx, gz);
+                    bool strap = i < strapVerts;
+                    if (strap)
+                    {
+                        // the arch must not copy bumps in the vinyl under it: only the foot of each strap end follows its pad
+                        float t = Mathf.InverseLerp(-halfL, halfL, gx);
+                        float wpad = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(halfL - 0.6f * padLen, halfL - 0.15f * padLen, Mathf.Abs(gx)));
+                        float u = Mathf.Clamp(gx / halfL, -1f, 1f);
+                        var dS = dC + (dB - dA) * (0.5f * u) + ((dA + dB) * 0.5f - dC) * (u * u);
+                        surf = Mathf.Lerp(Mathf.Lerp(hA, hB, t), surf, wpad);
+                        dl = Vector3.Lerp(dS, dl, wpad);
+                    }
+                    else if (lp.y > 0.2f * cm) dl.y += 0.7f;                // pad tops thicken 7 mm as they inflate (bulging vinyl can't poke through)
+                    var world = p + rot * new Vector3(lp.x, lp.y + surf * cm, lp.z);
+                    V.Add(ht.InverseTransformPoint(world));
+                    UV.Add(mb.U[i]);
+                    float tg = Mathf.Clamp01((gx + 0.3f * L) / (0.6f * L));  // grab weight: middle of the strap only, never the pads
+                    float wg = grab >= 0 && strap ? 0.7f * Mathf.Pow(Mathf.Sin(Mathf.PI * tg), 2f) : 0f;
+                    var bw = SkinWeight(h, skinIdx, fallback, gx, gz, grab, wg);
+                    BW.Add(bw);
+                    // skinning adds (pivot weight x pivot motion) on top of the blend shape, so leave that part out of it
+                    DV.Add(ht.InverseTransformVector(rot * (dl * cm) - WeightOf(bw, grab) * pivotMove));
+                }
+                foreach (int t in mb.Triangles) T.Add(baseIndex + t);
             }
-            if (pivots.Count == 0) { UnityEngine.Object.DestroyImmediate(go); return; }
-            var mesh = mb.ToMesh("BAS_HandlesMesh", true);
-            mesh.bindposes = pivots.Select(pv => pv.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
+            if (V.Count == 0) { UnityEngine.Object.DestroyImmediate(go); return null; }
+            var mesh = new Mesh { name = "BAS_HandlesMesh" };
+            mesh.SetVertices(V); mesh.SetUVs(0, UV); mesh.SetTriangles(T, 0);
+            mesh.boneWeights = BW.ToArray();
+            mesh.bindposes = bones.Select(bt => bt.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
+            mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.RecalculateTangents();
+            mesh.AddBlendShapeFrame("Inflated", 100f, DV.ToArray(), null, null);
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
             smr.sharedMesh = SaveMesh(mesh, "BAS_HandlesMesh");
-            smr.bones = pivots.ToArray(); smr.rootBone = root;
+            smr.bones = bones.ToArray(); smr.rootBone = root;
             smr.sharedMaterial = dark;
             smr.updateWhenOffscreen = false;
-            smr.localBounds = new Bounds(new Vector3(0f, 1.2f, -1.4f) * s, new Vector3(5f, 3.5f, 8f) * s);
+            smr.localBounds = new Bounds(new Vector3(0f, 1.2f, -1.4f) * s, new Vector3(6f, 4f, 8f) * s);
+            return smr;
         }
 
-        // welded vinyl strap: an arch with two oval weld pads (local x = along, y = out of the surface, z = across)
-        static void HandleGeometry(MeshBuilder mb, float s)
+        // the vinyl's own skin weights under (gx, gz), plus the grab pivot's share; top 4 influences
+        static BoneWeight SkinWeight(HandleSurface h, int[] skinIdx, int fallback, float gx, float gz, int grab, float wg)
         {
-            float L = 0.26f * s, H = 0.085f * s, Wd = 0.055f * s, Th = 0.012f * s;
+            var acc = new Dictionary<int, float>();
+            float sum = 0f;
+            for (int k = 0; k < skinIdx.Length; k++)
+            {
+                if (skinIdx[k] < 0) continue;
+                float w = Mathf.Max(0f, HandleGrid(h.skinWeights, gx, gz, h.skinBones.Length, k));
+                if (w <= 0f) continue;
+                acc.TryGetValue(skinIdx[k], out var cur); acc[skinIdx[k]] = cur + w; sum += w;
+            }
+            if (sum <= 1e-6f) { acc.Clear(); acc[fallback] = 1f; sum = 1f; }
+            var keys = acc.Keys.ToList();
+            foreach (var key in keys) acc[key] = acc[key] / sum * (1f - wg);
+            if (grab >= 0 && wg > 0f) { acc.TryGetValue(grab, out var cg); acc[grab] = cg + wg; }
+            var top = acc.OrderByDescending(kv => kv.Value).Take(4).ToList();
+            float tot = top.Sum(kv => kv.Value);
+            var res = new BoneWeight();
+            if (top.Count == 0 || tot <= 0f) { res.boneIndex0 = fallback; res.weight0 = 1f; return res; }
+            res.boneIndex0 = top[0].Key; res.weight0 = top[0].Value / tot;
+            if (top.Count > 1) { res.boneIndex1 = top[1].Key; res.weight1 = top[1].Value / tot; }
+            if (top.Count > 2) { res.boneIndex2 = top[2].Key; res.weight2 = top[2].Value / tot; }
+            if (top.Count > 3) { res.boneIndex3 = top[3].Key; res.weight3 = top[3].Value / tot; }
+            return res;
+        }
+
+        static float WeightOf(BoneWeight b, int idx)
+        {
+            float w = 0f;
+            if (b.boneIndex0 == idx) w += b.weight0;
+            if (b.boneIndex1 == idx) w += b.weight1;
+            if (b.boneIndex2 == idx) w += b.weight2;
+            if (b.boneIndex3 == idx) w += b.weight3;
+            return w;
+        }
+
+        // bilinear lookup in a handle grid laid out [x][z][stride] (heights: stride 1, inflation: 3, skin: one per bone)
+        static float HandleGrid(float[] g, float gx, float gz, int stride, int comp)
+        {
+            float fx = Mathf.Clamp((gx - HandleGridX0) / HandleGridStep, 0f, HandleGridX - 1.001f);
+            float fz = Mathf.Clamp((gz - HandleGridZ0) / HandleGridStep, 0f, HandleGridZ - 1.001f);
+            int i = (int)fx, j = (int)fz; float u = fx - i, w = fz - j;
+            float At(int ix, int jz) => g[(ix * HandleGridZ + jz) * stride + comp];
+            return Mathf.Lerp(Mathf.Lerp(At(i, j), At(i + 1, j), u), Mathf.Lerp(At(i, j + 1), At(i + 1, j + 1), u), w);
+        }
+
+        // welded vinyl strap: an arch with two oval weld pads (local x = along, y = out of the surface, z = across), sized per
+        // handle. Heights are above the tangent plane; BuildHandles drapes it onto the real surface. Returns the strap's vertex count.
+        static int HandleGeometry(MeshBuilder mb, HandleSurface h, float cm)
+        {
+            float L = h.length * cm, H = h.archHeight * cm, Wd = h.strapWidth * cm, Th = 1.2f * cm;
             const int n = 26;
             var P = new Vector3[n]; var side = new Vector3[n]; var nrm = new Vector3[n];
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)(n - 1);
-                P[i] = new Vector3((t - 0.5f) * L, 0.004f * s + H * Mathf.Pow(Mathf.Sin(Mathf.PI * t), 0.75f), 0f);
+                P[i] = new Vector3((t - 0.5f) * L, 0.3f * cm + H * Mathf.Pow(Mathf.Sin(Mathf.PI * t), 0.75f), 0f);
             }
             for (int i = 0; i < n; i++)
             {
@@ -477,8 +605,10 @@ namespace Basaultus.Pooltoy
             var profN = new[] { new Vector2(0.92f, 0.38f), new Vector2(0.38f, 0.92f), new Vector2(-0.38f, 0.92f), new Vector2(-0.92f, 0.38f),
                                 new Vector2(-0.92f, -0.38f), new Vector2(-0.38f, -0.92f), new Vector2(0.38f, -0.92f), new Vector2(0.92f, -0.38f) };
             mb.Sweep(P, side, nrm, prof, profN);
-            foreach (float sx in new[] { -1f, 1f })
-                mb.Prism(new Vector3(sx * L * 0.5f, 0f, 0f), Vector3.up, 0.036f * s, 0.05f * s, 0.008f * s, 20);
+            int strapVerts = mb.V.Count;
+            foreach (float sx in new[] { -1f, 1f })              // weld pads: 7 mm thick, sunk 2 mm into the vinyl so no edge floats
+                mb.Pad(new Vector3(sx * L * 0.5f, -0.2f * cm, 0f), h.padHalfLength * cm, h.padHalfWidth * cm, 0.7f * cm, 24, 4);
+            return strapVerts;
         }
 
         // ============================================================================================ animator helpers

@@ -3,7 +3,7 @@
 //
 // Builds, non-destructively and re-runnably:
 //   * Restriction slider (arms / legs / head): visible limbs follow a proxy skeleton driven by VRC Rotation Constraints
-//     whose weight drops with the slider; walking locks at a threshold; full lock switches tracking to animation;
+//     whose weight drops with the slider; walking slows smoothly with it, then locks; full lock switches tracking to animation;
 //     touch contacts + PhysBone collisions move to the visible (restricted) hands; first-person vision limiter.
 //   * Muscle inflate slider (blend shape "MuscleInflate").
 //   * Touch squish (two Material-Contact receivers feeding the Pooltoy Vinyl shader).
@@ -74,8 +74,12 @@ namespace Basaultus.Pooltoy
             opt.headStrength = EditorGUILayout.Slider("Head strength at 100%", opt.headStrength, 0f, 1f);
             opt.armRestDown = EditorGUILayout.Slider(new GUIContent("Arms rest angle (down)", "Degrees below the T-pose the restricted arms settle at. Negative raises them above horizontal."), opt.armRestDown, -30f, 85f);
             opt.slowWalking = EditorGUILayout.Toggle(new GUIContent("Restriction slows walking",
-                "Below the walking lock, walking is pulsed on and off so you move slower the more restricted you are. " +
-                "VRChat doesn't let avatars change walk speed directly; movement feels slightly stepped."), opt.slowWalking);
+                "Below the walking lock you walk slower the more restricted you are: walking is pulsed on and off very quickly and the share " +
+                "of each pulse spent walking follows the restriction smoothly (VRChat doesn't let avatars set walk speed directly)."), opt.slowWalking);
+            using (new EditorGUI.DisabledScope(!opt.slowWalking))
+                opt.slowPulseMs = EditorGUILayout.Slider(new GUIContent("Slow-walk pulse (ms)",
+                    "Length of one walk/hold pulse. Shorter feels smoother; very short pulses depend on a steady frame rate. 50 ms is a good start."),
+                    opt.slowPulseMs, 30f, 120f);
             opt.locomotionLock = EditorGUILayout.Slider("Walking locks at", opt.locomotionLock, 0.05f, 1f);
             opt.trackingLock = EditorGUILayout.Slider("Full tracking lock at", opt.trackingLock, 0.5f, 1f);
             opt.touchFollowsVisibleHands = EditorGUILayout.Toggle(new GUIContent("Touch follows visible hands",
@@ -111,12 +115,14 @@ namespace Basaultus.Pooltoy
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Testing", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Touch squish only reacts to VRChat's own hand contacts, which don't exist in Unity Play mode. " +
-                "Add a test sphere and drag it into the body in the Scene view to see the dents, or use Build & Test in VRChat.", MessageType.None);
+            EditorGUILayout.HelpBox("Unity doesn't run VRChat's hand contacts. Add a test hand and drag it in the Scene view: it dents the vinyl, " +
+                "pushes the pump's T-handle and opens or closes the belly valve. The Pump Tester previews pumping, deflating and the " +
+                "restriction and slow walking it adds, without Play mode.", MessageType.None);
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Add squish test sphere")) BasaultusSquishTester.AddSphere(avatar);
-                if (GUILayout.Button("Remove test spheres")) BasaultusSquishTester.RemoveSpheres();
+                if (GUILayout.Button("Add test hand")) BasaultusPumpTester.AddHand(avatar);
+                if (GUILayout.Button("Remove test hands")) { BasaultusPumpTester.RemoveHands(); BasaultusSquishTester.RemoveSpheres(); }
+                if (GUILayout.Button("Open Pump Tester")) BasaultusPumpTester.Open(avatar);
             }
 
             EditorGUILayout.Space();
@@ -140,6 +146,7 @@ namespace Basaultus.Pooltoy
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
+            public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
             public bool pump = true, pumpSelf = false, valveSelf = true;   // floor pump for others; only the valve deflates
             public float pumpStep = 0.04f, deflateSeconds = 12f;
             public float inflateRestriction = 1f;    // how much full inflation restricts (combined with the menu amount)
@@ -154,6 +161,7 @@ namespace Basaultus.Pooltoy
         const string Prefix = "BAS_";
         const string ProxyPrefix = "BAS_P_";
         const string P_RestrictOn = "BAS_RestrictOn";
+        const string P_WalkOn = "BAS_WalkPulseOn", P_WalkOff = "BAS_WalkPulseOff";   // local: slow-walk phase speeds (animated parameters)
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
 
@@ -318,6 +326,7 @@ namespace Basaultus.Pooltoy
                 EditorUtility.DisplayDialog("Basaultus", "The avatar's Animator must be humanoid. Run 'Configure imports' first.", "OK");
                 return;
             }
+            BasaultusPumpTester.StopPreview();       // never build on top of previewed (animated) values
             Undo.SetCurrentGroupName("Basaultus Build");
             int group = Undo.GetCurrentGroup();
             Clean(desc, false);
@@ -446,7 +455,7 @@ namespace Basaultus.Pooltoy
             var movers = new List<(Transform t, Vector3 l0, Vector3 l1)>();
             PumpRig rig = null;
             if (o.pump) rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers);
-            if (o.handles) BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers);
+            var handles = o.handles ? BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers) : null;
 
             // ---- vision limiter (first person only)
             GameObject vision = null;
@@ -473,7 +482,7 @@ namespace Basaultus.Pooltoy
 
             // ---- animator, parameters, menu
             var fx = GetOrCreateFX(desc);
-            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers);
+            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles);
             BuildParameters(desc, o);
             BuildMenu(desc, o);
 
@@ -481,11 +490,13 @@ namespace Basaultus.Pooltoy
             AssetDatabase.SaveAssets();
             Undo.CollapseUndoOperations(group);
             Debug.Log($"[Basaultus] Build complete: {proxies.Count} proxy bones, {weighted.Count} restricted joints.");
+            BasaultusPumpTester.NotifyRebuilt();
         }
 
         // ============================================================================================ cleanup
         public static void Clean(VRCAvatarDescriptor desc, bool alsoAnimator)
         {
+            BasaultusPumpTester.StopPreview();
             if (desc == null) return;
             var root = desc.transform;
             var all = root.GetComponentsInChildren<Transform>(true);
@@ -1039,7 +1050,7 @@ namespace Basaultus.Pooltoy
 
         static void BuildLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, List<(Transform proxy, float strength)> weighted,
                                 Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio,
-                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers)
+                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers, SkinnedMeshRenderer handles)
         {
             RemoveBasLayers(fx);
             Param(fx, P_RestrictOn, AnimatorControllerParameterType.Bool);
@@ -1082,8 +1093,10 @@ namespace Basaultus.Pooltoy
                 sm.defaultState = St(sm, "Restriction", Tree1D(fx, "BAS Restrict Blend", RE, c0, c1), 300, 100);
             }
             // ---------- restriction (functional): walking slows with the amount, then locks completely.
-            // VRChat has no avatar-side walk-speed setting, so below the lock walking is pulsed on and off
-            // (80 ms cycle) and the average speed drops: ~75 %, ~50 %, ~25 % in three steps.
+            // VRChat has no avatar-side walk-speed setting, so below the lock walking is pulsed on and off at a fixed rate
+            // (o.slowPulseMs) and the share of each pulse spent walking follows the restriction continuously: two animated
+            // parameters set the playback speed (so the length) of the "walk" and "hold" states, and the average speed slides
+            // smoothly from ~90 % (barely restricted) to ~10 % (just before the lock) instead of jumping in steps.
             {
                 var sm = NewLayer(fx, "BAS Restriction Locomotion");
                 float lockAt = o.locomotionLock;
@@ -1092,42 +1105,53 @@ namespace Basaultus.Pooltoy
                 var lck = St(sm, "Walking Locked", wait, 300, 450);
                 lck.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
                 sm.defaultState = free;
-                var lv = new List<(AnimatorState walk, AnimatorState hold, float lo, float hi)>();
-                if (o.slowWalking && lockAt > 0.2f)
+                Tr(free, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, RE);
+                float r0 = Mathf.Min(0.08f, lockAt * 0.5f);
+                bool slow = o.slowWalking && lockAt > 0.12f;
+                if (slow)
                 {
-                    float b0 = 0.15f, step = (lockAt - b0) / 3f;
-                    float[] walkT = { 0.06f, 0.04f, 0.02f }, holdT = { 0.02f, 0.04f, 0.06f };
-                    for (int k = 0; k < 3; k++)
+                    Param(fx, P_WalkOn, AnimatorControllerParameterType.Float);
+                    Param(fx, P_WalkOff, AnimatorControllerParameterType.Float);
+                    var ps = fx.parameters;          // sane speeds before the rate layer has run once
+                    for (int i = 0; i < ps.Length; i++) if (ps[i].name == P_WalkOn || ps[i].name == P_WalkOff) ps[i].defaultFloat = 20f;
+                    fx.parameters = ps;
+
+                    // rate layer: phase speed = 1 / (pulse length x share of the pulse), sampled along the restriction
+                    float T = Mathf.Clamp(o.slowPulseMs, 20f, 250f) / 1000f;
+                    var rate = new BlendTree { name = "BAS Walk Pulse Rate", blendType = BlendTreeType.Simple1D, blendParameter = RE,
+                                               useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
+                    AssetDatabase.AddObjectToAsset(rate, AssetDatabase.GetAssetPath(fx));
+                    const int N = 9;
+                    for (int k = 0; k < N; k++)
                     {
-                        var walk = St(sm, $"Slow {k + 1} Walk", wait, 620, 100 + 110 * k);
-                        var hold = St(sm, $"Slow {k + 1} Hold", wait, 880, 100 + 110 * k);
-                        walk.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
-                        hold.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
-                        Tr(walk, hold, walkT[k]);
-                        Tr(hold, walk, holdT[k]);
-                        lv.Add((walk, hold, b0 + step * k, b0 + step * (k + 1)));
+                        float f = k / (N - 1f), share = Mathf.Lerp(0.9f, 0.1f, f);
+                        rate.AddChild(Clip($"BAS_WalkPulse_{k}", ("", typeof(Animator), P_WalkOn, 1f / (T * share)),
+                                                                 ("", typeof(Animator), P_WalkOff, 1f / (T * (1f - share)))), Mathf.Lerp(r0, lockAt, f));
                     }
-                }
-                void ToLock(AnimatorState state)
-                {
-                    Tr(state, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, RE);
-                }
-                void ToLevel(AnimatorState state, int k)
-                {
-                    var t = Tr(state, lv[k].walk);
-                    t.AddCondition(AnimatorConditionMode.Greater, lv[k].lo, RE);
-                    t.AddCondition(AnimatorConditionMode.Less, lv[k].hi, RE);
-                }
-                ToLock(free);
-                for (int k = 0; k < lv.Count; k++) ToLevel(free, k);
-                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, RE);
-                for (int k = 0; k < lv.Count; k++)
-                    foreach (var state in new[] { lv[k].walk, lv[k].hold })
+                    var rl = NewLayer(fx, "BAS Walk Pulse Rate");
+                    rl.defaultState = St(rl, "Rate", rate, 300, 0);
+
+                    var walk = St(sm, "Slow Walk", wait, 620, 150);
+                    var hold = St(sm, "Slow Hold", wait, 880, 150);
+                    walk.speedParameterActive = true; walk.speedParameter = P_WalkOn;
+                    hold.speedParameterActive = true; hold.speedParameter = P_WalkOff;
+                    walk.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
+                    hold.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
+                    Tr(walk, hold, 1f);              // each phase plays the 1 s wait clip once, sped up by its parameter
+                    Tr(hold, walk, 1f);
+                    var tf = Tr(free, hold);
+                    tf.AddCondition(AnimatorConditionMode.Greater, r0, RE);
+                    tf.AddCondition(AnimatorConditionMode.Less, lockAt, RE);
+                    foreach (var st in new[] { walk, hold })
                     {
-                        Tr(state, free).AddCondition(AnimatorConditionMode.Less, (lv.Count > 0 ? lv[0].lo : lockAt) - 0.02f, RE);
-                        ToLock(state);
-                        for (int j = 0; j < lv.Count; j++) if (j != k) ToLevel(state, j);
+                        Tr(st, free).AddCondition(AnimatorConditionMode.Less, r0 - 0.02f, RE);
+                        Tr(st, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, RE);
                     }
+                    var tl = Tr(lck, hold);
+                    tl.AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, RE);
+                    tl.AddCondition(AnimatorConditionMode.Greater, r0, RE);
+                }
+                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, slow ? r0 - 0.02f : lockAt - 0.05f, RE);
             }
             // ---------- restriction (functional): full tracking lock, re-applied every second (emotes / jumps reset tracking)
             {
@@ -1181,6 +1205,11 @@ namespace Basaultus.Pooltoy
                         k0.Add((mp, typeof(Transform), "m_LocalPosition.x", l0.x)); k0.Add((mp, typeof(Transform), "m_LocalPosition.y", l0.y)); k0.Add((mp, typeof(Transform), "m_LocalPosition.z", l0.z));
                         k1.Add((mp, typeof(Transform), "m_LocalPosition.x", l1.x)); k1.Add((mp, typeof(Transform), "m_LocalPosition.y", l1.y)); k1.Add((mp, typeof(Transform), "m_LocalPosition.z", l1.z));
                     }
+                if (handles != null)
+                {
+                    k0.Add((Path(handles.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 0f));
+                    k1.Add((Path(handles.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 100f));
+                }
                 var i0 = Clip("BAS_Inflate_0", k0.ToArray());
                 var i1 = Clip("BAS_Inflate_100", k1.ToArray());
                 var sm = NewLayer(fx, "BAS Inflate");
