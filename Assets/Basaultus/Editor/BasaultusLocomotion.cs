@@ -4,7 +4,7 @@
 // speed). VRChat's walk/run blend trees read VelocityX / VelocityZ, which drop to 0 on every "off" pulse, so the legs
 // snapped between walking and standing: the jitter. This makes a copy of the Base (locomotion) controller whose blend
 // trees read smoothed copies instead (BAS_VelX / BAS_VelZ / BAS_VelMag), computed in the same controller with the usual
-// animated-parameter damping trick (each frame: value = keep x value + take x target). The pulses average out, so the legs
+// animated-parameter damping trick (each frame: value = keep x value + take x target, keep + take = 1). The pulses average out, so the legs
 // walk steadily at the slower average speed. Remote players run the same layer on the synced values, so they see it too.
 using System;
 using System.Collections.Generic;
@@ -22,7 +22,7 @@ namespace Basaultus.Pooltoy
         const string DefaultLocoName = "vrc_AvatarV3LocomotionLayer";
         static readonly (string raw, string smooth, float lo, float hi)[] LocoParams =
         {
-            ("VelocityX", "BAS_VelX", -12f, 12f), ("VelocityZ", "BAS_VelZ", -12f, 12f), ("VelocityMagnitude", "BAS_VelMag", 0f, 15f),
+            ("VelocityX", "BAS_VelX", -10f, 10f), ("VelocityZ", "BAS_VelZ", -10f, 10f), ("VelocityMagnitude", "BAS_VelMag", 0f, 14f),
         };
 
         static void BuildSmoothLocomotion(VRCAvatarDescriptor desc, Options o)
@@ -74,18 +74,20 @@ namespace Basaultus.Pooltoy
                 return;
             }
 
-            // 2) the damping layer. Per frame: value += k x (target - value), with k = frame time / smoothing time, so it feels
-            //    the same at 60, 90 or 144 fps. Frame time comes from a clock parameter that a slow looping clip winds up
-            //    (BAS_Clock), minus its value last frame. Animated parameters are read from the previous frame, which is
-            //    what makes the "value from itself" trees work.
+            // 2) the damping layer. Per frame: value = keep x value + take x target, with keep + take = 1 exactly (the standard
+            //    animated-parameter smoothing, which Unity blends the same way whatever the write-defaults setting).
+            //    Animated parameters are read from the previous frame, which is what makes "value from itself" work.
             float tau = Mathf.Clamp(o.walkSmoothing, 0.03f, 1f);
+            float take = Mathf.Clamp(1f - Mathf.Exp(-(1f / 72f) / tau), 0.01f, 1f);   // per frame at a typical VR frame rate
             void AddFloat(string n, float def)
             {
-                if (ctrl.parameters.Any(p => p.name == n)) return;
+                var ps = ctrl.parameters;
+                int i = Array.FindIndex(ps, q => q.name == n);
+                if (i >= 0) { ps[i].type = AnimatorControllerParameterType.Float; ps[i].defaultFloat = def; ctrl.parameters = ps; return; }
                 ctrl.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Float, defaultFloat = def });
             }
-            AddFloat("BAS_One", 1f); AddFloat("BAS_Clock", 0f); AddFloat("BAS_ClockPrev", 0f); AddFloat("BAS_FrameDt", 0f); AddFloat("BAS_LocoK", 0.15f);
-            foreach (var p in LocoParams) { AddFloat(p.raw, 0f); AddFloat(p.smooth, 0f); }
+            AddFloat("BAS_LocoKeep", 1f - take); AddFloat("BAS_LocoTake", take);
+            foreach (var p in LocoParams) { if (!ctrl.parameters.Any(q => q.name == p.raw)) AddFloat(p.raw, 0f); AddFloat(p.smooth, 0f); }
 
             BlendTree Map(string name, string input, float x0, float x1, string output, float y0, float y1)
             {
@@ -95,33 +97,16 @@ namespace Basaultus.Pooltoy
                 t.AddChild(Clip($"BAS_Loco_{output}_{y1:0.###}", ("", typeof(Animator), output, y1)), x1);
                 return t;
             }
-            const float ClockLen = 1000f;
             var kids = new List<ChildMotion>();
-            void Kid(Motion m, string w) => kids.Add(new ChildMotion { motion = m, directBlendParameter = w, timeScale = 1f });
-            Kid(Map("BAS ClockPrev", "BAS_Clock", 0f, ClockLen, "BAS_ClockPrev", 0f, ClockLen), "BAS_One");
-            Kid(Map("BAS FrameDt +", "BAS_Clock", 0f, ClockLen, "BAS_FrameDt", 0f, ClockLen), "BAS_One");
-            Kid(Map("BAS FrameDt -", "BAS_ClockPrev", 0f, ClockLen, "BAS_FrameDt", 0f, -ClockLen), "BAS_One");
-            Kid(Map("BAS LocoK", "BAS_FrameDt", 0f, tau, "BAS_LocoK", 0f, 1f), "BAS_One");     // clamps to 0..1 (clock wrap -> 0)
             foreach (var p in LocoParams)
             {
-                Kid(Map($"BAS {p.smooth} keep", p.smooth, p.lo, p.hi, p.smooth, p.lo, p.hi), "BAS_One");
-                Kid(Map($"BAS {p.smooth} +target", p.raw, p.lo, p.hi, p.smooth, p.lo, p.hi), "BAS_LocoK");
-                Kid(Map($"BAS {p.smooth} -self", p.smooth, p.lo, p.hi, p.smooth, -p.lo, -p.hi), "BAS_LocoK");
+                kids.Add(new ChildMotion { motion = Map($"BAS {p.smooth} keep", p.smooth, p.lo, p.hi, p.smooth, p.lo, p.hi), directBlendParameter = "BAS_LocoKeep", timeScale = 1f });
+                kids.Add(new ChildMotion { motion = Map($"BAS {p.smooth} take", p.raw, p.lo, p.hi, p.smooth, p.lo, p.hi), directBlendParameter = "BAS_LocoTake", timeScale = 1f });
             }
             var root = new BlendTree { name = "BAS Velocity Smoothing", blendType = BlendTreeType.Direct, hideFlags = HideFlags.HideInHierarchy };
             AssetDatabase.AddObjectToAsset(root, ctrl);
             root.children = kids.ToArray();
             AddParamLayer(ctrl, "BAS Velocity Smoothing", root);
-
-            // the clock: one linear 0 -> 1000 ramp over 1000 s, looping, in its own layer (so its length stays its own)
-            string clockPath = Folder("Generated") + "/BAS_Loco_Clock.anim";
-            var clock = AssetDatabase.LoadAssetAtPath<AnimationClip>(clockPath);
-            if (clock == null) { clock = new AnimationClip(); AssetDatabase.CreateAsset(clock, clockPath); }
-            clock.ClearCurves();
-            AnimationUtility.SetEditorCurve(clock, EditorCurveBinding.FloatCurve("", typeof(Animator), "BAS_Clock"), AnimationCurve.Linear(0f, 0f, ClockLen, ClockLen));
-            var cs = AnimationUtility.GetAnimationClipSettings(clock); cs.loopTime = true; AnimationUtility.SetAnimationClipSettings(clock, cs);
-            EditorUtility.SetDirty(clock);
-            AddParamLayer(ctrl, "BAS Velocity Clock", clock);
             EditorUtility.SetDirty(ctrl);
 
             Undo.RecordObject(desc, "Base layer");
@@ -139,7 +124,7 @@ namespace Basaultus.Pooltoy
             var st = sm.AddState("Run", new Vector3(300, 100, 0));
             st.motion = m; st.writeDefaultValues = false;
             sm.defaultState = st;
-            ctrl.AddLayer(new AnimatorControllerLayer { name = name, defaultWeight = 1f, stateMachine = sm, avatarMask = EmptyMask() });
+            ctrl.AddLayer(new AnimatorControllerLayer { name = name, defaultWeight = 1f, stateMachine = sm });   // WD off + only parameter curves: the pose is untouched
         }
 
         // turning the option off puts the avatar's own Base controller (or VRChat's default) back

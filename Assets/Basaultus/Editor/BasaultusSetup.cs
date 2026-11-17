@@ -99,8 +99,7 @@ namespace Basaultus.Pooltoy
                 "read a smoothed speed, so the on/off pulses average out into a steady slower walk. Turning it off puts your own Base controller back."), opt.smoothWalkAnim);
             using (new EditorGUI.DisabledScope(!opt.smoothWalkAnim))
                 opt.walkSmoothing = EditorGUILayout.Slider(new GUIContent("Walk smoothing (s)",
-                    "How quickly the walk animation follows your real speed. Higher is smoother when slowed but starts and stops a little later. " +
-                    "Frame-rate independent."), opt.walkSmoothing, 0.05f, 0.5f);
+                    "How quickly the walk animation follows your real speed. Higher is smoother when slowed but starts and stops a little later."), opt.walkSmoothing, 0.05f, 0.5f);
             opt.locomotionLock = EditorGUILayout.Slider("Walking locks at", opt.locomotionLock, 0.05f, 1f);
             opt.trackingLock = EditorGUILayout.Slider("Full tracking lock at", opt.trackingLock, 0.5f, 1f);
             opt.touchFollowsVisibleHands = EditorGUILayout.Toggle(new GUIContent("Touch follows visible hands",
