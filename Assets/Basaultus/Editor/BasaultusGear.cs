@@ -245,6 +245,12 @@ namespace Basaultus.Pooltoy
                     Lathe(2, start, dir, new[] { (0f, 0f), (3.6f, 0f), (3.6f, 1.0f), (BracketR, 1.6f), (BracketR, len + 1.0f), (0f, len + 1.0f) }, 16, rigid, bd);
                 }
 
+                // ---- port on the side of the snout: a rubber collar the hose plugs into, rigid on the head
+                var headBone = Bone("spine.017") ?? chest;
+                var onHead = new BoneWeight { boneIndex0 = Idx(headBone), weight0 = 1f };
+                Lathe(2, L ? PortL : PortR, (L ? PortLNormal : PortRNormal).normalized,
+                      new[] { (0f, -1.6f), (4.4f, -1.6f), (4.4f, 0.4f), (3.8f, 0.9f), (3.8f, 2.4f), (3.1f, 2.7f), (0f, 2.7f) }, 24, onHead, hh => Vector3.zero);
+
                 // ---- hose: ribbed tube along the measured path, skinned like the vinyl under it, cuffs at both ends
                 var path = (L ? HoseLPath : HoseRPath).ToList(); var pd = (L ? HoseLDelta : HoseRDelta).ToList();
                 var bn = L ? HoseLBones : HoseRBones; var bi = L ? HoseLBoneIdx : HoseRBoneIdx; var bwt = L ? HoseLWeight : HoseRWeight;

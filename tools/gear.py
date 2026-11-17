@@ -160,6 +160,10 @@ def scene(infl):
         else:
             pts, top = route(side, infl); C = bez(pts)
         Vt, Tt = sweep(C, TUBE_R); parts.append((Vt, Tt, (0.15, 0.15, 0.16)))
+        if os.path.exists('/home/claude/work/gear_route.npz') and (k_ + 'P') in R_:
+            pp, pn = R_[k_ + 'P'], R_[k_ + 'N']
+            Vp, Tp = cylinder(pp - pn * 1.6, pn / np.linalg.norm(pn), 4.4, 0, 2.0, 24); parts.append((Vp, Tp, (0.3, 0.3, 0.32)))
+            Vp, Tp = cylinder(pp, pn / np.linalg.norm(pn), 3.8, 0, 2.7, 24); parts.append((Vp, Tp, (0.3, 0.3, 0.32)))
     # bridge across the spine over the canister tops
     a, b = (cans[1]['ci'] if infl else cans[1]['c']), (cans[-1]['ci'] if infl else cans[-1]['c'])
     for hh in (cans[1]['h1'] - 12, cans[1]['h0'] + 10):
@@ -183,11 +187,11 @@ def rot(yaw, pitch=0):
     Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]); Rx = np.array([[1, 0, 0], [0, cp, -sp], [0, sp, cp]])
     return Rx @ Ry
 if __name__ == '__main__' and 'render' in sys.argv:
-    tiles = [(view(rot(-30, 10), np.array([5, 222, 30]), 9), 'mouth ring + tube start'),
+    tiles = [(view(rot(-35, 12), np.array([5, 222, 32]), 11), 'mouth ring + ports'),
              (view(rot(-90, 5), np.array([0, 205, -5]), 4.2), 'left side'),
              (view(rot(-155, 20), np.array([0, 200, -30]), 4.2), 'back, rest'),
              (view(rot(-155, 20), np.array([0, 200, -38]), 4.2, True), 'back, fully inflated'),
-             (view(rot(-60, 5), np.array([20, 215, 5]), 6), 'snout side'),
+             (view(rot(-70, 8), np.array([10, 221, 34]), 16), 'snout port close-up'),
              (view(rot(-45, 35), np.array([20, 212, -10]), 4.2), 'over the shoulder')]
     for im, lab in tiles: cv2.putText(im, lab, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (40, 40, 40), 1, cv2.LINE_AA)
     rows = [np.concatenate([t[0] for t in tiles[i:i + 3]], 1) for i in (0, 3)]

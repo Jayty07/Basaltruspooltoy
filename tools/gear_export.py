@@ -19,6 +19,7 @@ for side, nm in ((1, 'L'), (-1, 'R')):
     L.append(f"        const float Tank{nm}H0 = {c['h0']:.2f}f, Tank{nm}H1 = {c['h1']:.2f}f;")
     L.append(f"        static readonly Vector3[] Tank{nm}Brackets = {v3a(c['bases'])};")
     L.append(f"        static readonly Vector3[] Tank{nm}BracketDelta = {v3a([delta_at(q) for q in c['bases']])};")
+    L.append(f"        static readonly Vector3 Port{nm} = {v3(R[nm + 'P'])}, Port{nm}Normal = {v3(R[nm + 'N'])};   // snout port: surface point, normal")
     C = R[nm]; Dd = R[nm + 'd']; Ww = R[nm + 'w']
     top = np.argsort(-Ww, 1)[:, :4]; tw = np.take_along_axis(Ww, top, 1); tw[tw < 0.02] = 0; tw /= tw.sum(1, keepdims=True)
     used = sorted({int(b) for b, w in zip(top.ravel(), tw.ravel()) if w > 0})
