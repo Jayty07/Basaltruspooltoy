@@ -60,8 +60,8 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 
 ### Null drone gear
 - **Latex skin:** swaps every body material slot to `Basaultus_Latex` (same shader and squish, latex textures, a bit glossier). The head copy used by Printed Eye View swaps too.
-- **Mouth ring:** the hole has real depth without cutting the mesh. A stencil marker on the snout lets a dark rubber throat (about 4 cm deep) show through the vinyl. The ring rides on the head, so in first person it's hidden like the rest of your head.
-- **Drool:** a clear, glossy smear runs from inside the hole over the bottom of the ring, then hangs from its lip as a thin strand with a drop at the end. The strand is a PhysBone (one extra): it hangs with gravity, swings and stretches a little when you move your head, and others can grab it.
+- **Mouth ring:** the hole has real depth without cutting the mesh. A stencil marker on the snout lets a dark rubber throat (about 5 cm deep, its rim tucked under the ring) show through the vinyl. The ring rides on the head, so in first person it's hidden like the rest of your head.
+- **Drool:** one clear, glossy strand starts as a little puddle deep in the throat, runs up its lower wall, wraps over the bottom of the ring, then hangs from its lip as a thin strand with a drop at the end. The strand is a PhysBone (one extra): it hangs with gravity, swings and stretches a little when you move your head, and others can grab it.
 - **Breathing gear:** each hose plugs into a rubber port on the side of the snout, and its first 9 cm move only with your head. The rest is skinned to the body bones under them, so they follow head turns and shrugs. The tanks stand off the upper back on brackets, behind the spine spikes and between the back handles, clear of the stowed pump. Hoses, tanks and brackets all ride out with the inflation. Very large head turns can still push a hose into the shoulder.
 
 ### Pump and valve

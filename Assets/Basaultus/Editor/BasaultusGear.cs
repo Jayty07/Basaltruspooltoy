@@ -33,6 +33,21 @@ namespace Basaultus.Pooltoy
             return Mathf.Lerp(Mathf.Lerp(At(i, j), At(i + 1, j), u), Mathf.Lerp(At(i, j + 1), At(i + 1, j + 1), u), w);
         }
 
+        // the throat: (radius, depth below the snout surface) from the rim down; the rim reaches under the ring's centre line,
+        // so no vinyl shows between the hole and the ring
+        static (float r, float h)[] ThroatProfile() => new[]
+        {
+            (MouthRingR + 0.15f, 0.2f), (MouthRingR - 0.3f, -1.0f), (MouthHoleR + 0.7f, -2.8f), (MouthHoleR - 0.2f, -MouthHoleDepth + 0.5f),
+        };
+        static float ThroatRadius(float h)
+        {
+            var p = ThroatProfile();
+            if (h >= p[0].h) return p[0].r;
+            for (int i = 0; i < p.Length - 1; i++)
+                if (h >= p[i + 1].h) return Mathf.Lerp(p[i].r, p[i + 1].r, (p[i].h - h) / (p[i].h - p[i + 1].h));
+            return p[p.Length - 1].r;
+        }
+
         static Material HoleMaterial(string name, string shader)
         {
             var sh = Shader.Find(shader);
@@ -103,7 +118,7 @@ namespace Basaultus.Pooltoy
 
             // portal: the opening, laid on the snout just under the ring's inner edge (writes the stencil only)
             const int HS = 32;
-            float pr = MouthHoleR + 0.3f;
+            float pr = ThroatProfile()[0].r;
             int pc = Add(0f, 0f, MouthGrid(0f, 0f) + 0.12f, n, new Vector2(0.5f, 0.5f));
             int prev = -1;
             for (int k = 1; k <= 4; k++)
@@ -124,7 +139,7 @@ namespace Basaultus.Pooltoy
             }
 
             // throat: a rubber cup going into the head; normals face out of the cup (the shader draws its far side)
-            var prof = new[] { (pr, 0.2f), (MouthHoleR, -0.8f), (MouthHoleR * 0.92f, -2.4f), (MouthHoleR * 0.7f, -MouthHoleDepth + 0.4f) };
+            var prof = ThroatProfile();
             int cup0 = V.Count;
             for (int k = 0; k < prof.Length; k++)
                 for (int i = 0; i < HS; i++)
@@ -157,21 +172,40 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ drool
-        // A little drool seeping out of the hole, over the bottom of the ring, and hanging from its lip in a thin strand with
-        // a drop at the end. The strand is a PhysBone chain: it hangs with gravity, swings and stretches a little when you
-        // move your head, and others can grab it. Child of the mouth ring, so it only shows with the ring.
+        // One continuous strand of drool: it starts as a small puddle deep in the throat, runs up the throat's lower wall,
+        // wraps over the bottom of the ring and drips from the ring's lowest point (worked out from how the head is held),
+        // then hangs in a thin strand with a drop at the end. The part in the throat and on the ring is rigid; the hanging
+        // part is a PhysBone chain (hangs with gravity, swings, stretches a little, can be grabbed). Child of the mouth ring.
         static GameObject BuildDrool(Transform ring, Transform sys, Vector3 c, Vector3 n, Vector3 ax, Vector3 ay, Vector3 up, float s)
         {
             Step("drool");
             var mat = HoleMaterial("BAS_Drool", "Basaultus/Drool");
             float cm = 0.01f * s;
-            Vector3 P(float x, float y, float h) => c + (ax * x + ay * y + n * h) * cm;
-            float RingTop(float y) => MouthGrid(0f, y) + MouthRingT * 1.55f;
-            var lipPt = P(0f, -(MouthRingR + MouthRingT + 0.12f), MouthGrid(0f, -MouthRingR) + 0.55f * MouthRingT);
+            Vector3 P(float y, float h) => c + (ay * y + n * h) * cm;                 // on the mouth's centre line (x = 0)
+            Vector3 Dir(float y, float h) => (ay * y + n * h).normalized;
+
+            // film path in mouth-frame (y, h) with the outward normal of what it lies on, its width and thickness (cm)
+            var path = new List<(float y, float h, float ny, float nh, float w, float t)>();
+            const float FilmT = 0.44f;
+            for (float h = -(MouthHoleDepth - 0.9f); h <= -0.75f; h += 0.25f)
+            {
+                float g = Mathf.InverseLerp(-(MouthHoleDepth - 0.9f), -0.75f, h);
+                path.Add((-(ThroatRadius(h) - 0.03f), h, 1f, 0f, Mathf.Lerp(1.5f, 0.9f, Mathf.SmoothStep(0f, 1f, g)), FilmT));
+            }
+            float hc = MouthGrid(0f, -MouthRingR) + 0.55f * MouthRingT, rr = MouthRingT + 0.03f;   // on the surface; each ring adds half its thickness outward
+            float lipDeg = Mathf.Atan2(Vector3.Dot(-up, n), Vector3.Dot(up, ay)) * Mathf.Rad2Deg;   // lowest point of the ring's bottom
+            lipDeg = Mathf.Clamp(lipDeg, -40f, 80f);
+            for (float ph = 240f; ph >= lipDeg - 0.01f; ph -= 6f)
+            {
+                float pr = ph * Mathf.Deg2Rad, cr = Mathf.Cos(pr), sr = Mathf.Sin(pr);
+                path.Add((-(MouthRingR + rr * cr), hc + rr * sr, -cr, sr, 0.9f, FilmT));
+            }
+            { float pr = lipDeg * Mathf.Deg2Rad; path.Add((-(MouthRingR + rr * Mathf.Cos(pr)), hc + rr * Mathf.Sin(pr), -Mathf.Cos(pr), Mathf.Sin(pr), 0.9f, 0.5f)); }
+            var lip = path[path.Count - 1];
+            var lipPt = P(lip.y, lip.h);
+
             var go = NewNode(Prefix + "Drool", ring, lipPt, ring.rotation);
             var dt = go.transform;
-
-            // chain straight down from the lip
             const int NB = 6; const float SEG = 1.5f, TIP = 8.1f;
             var bones = new Transform[NB + 1];
             bones[0] = dt;
@@ -192,83 +226,64 @@ namespace Basaultus.Pooltoy
             pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
             pb.grabMovement = 0.6f;
 
-            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>(); var T = new List<int>();
-            void Ring(Vector3 ctr, Vector3 a, Vector3 b, float ra, float rb, BoneWeight w, int seg)
-            {
-                for (int j = 0; j < seg; j++)
-                {
-                    float th = 2f * Mathf.PI * j / seg;
-                    V.Add(dt.InverseTransformPoint(ctr + (a * (Mathf.Cos(th) * ra) + b * (Mathf.Sin(th) * rb)) * cm));
-                    N.Add(dt.InverseTransformDirection((a * (Mathf.Cos(th) / Mathf.Max(ra, 1e-4f)) + b * (Mathf.Sin(th) / Mathf.Max(rb, 1e-4f))).normalized));
-                    BW.Add(w);
-                }
-            }
-            void Join(int start, int rings, int seg)
-            {
-                for (int r = 0; r < rings - 1; r++)
-                    for (int j = 0; j < seg; j++)
-                    {
-                        int a = start + r * seg + j, b = start + r * seg + (j + 1) % seg;
-                        AddTriOriented(T, V, N, a, a + seg, b + seg); AddTriOriented(T, V, N, a, b + seg, b);
-                    }
-            }
-            void Cap(int ringStart, int seg, Vector3 at, Vector3 nrm, BoneWeight w)
-            {
-                V.Add(dt.InverseTransformPoint(at)); N.Add(dt.InverseTransformDirection(nrm)); BW.Add(w);
-                int ci = V.Count - 1;
-                for (int j = 0; j < seg; j++) AddTriOriented(T, V, N, ci, ringStart + j, ringStart + (j + 1) % seg);
-            }
+            // rings: (centre, across, outward, half width, half thickness, weight), joined in order into one tube
+            var rings = new List<(Vector3 ctr, Vector3 a, Vector3 b, float ra, float rb, BoneWeight w)>();
             var rigid = new BoneWeight { boneIndex0 = 0, weight0 = 1f };
-            const int SEGS = 10;
-
-            // film: a flat smear from inside the hole, over the ring and down its outer face to the lip (rigid)
-            var arcPts = new[]
+            foreach (var q in path)
             {
-                new Vector3(0f, -(MouthHoleR - 0.5f), MouthGrid(0f, -MouthHoleR) - 0.25f),
-                new Vector3(0f, -(MouthRingR - MouthRingT * 0.55f), RingTop(-MouthRingR) - 0.25f),
-                new Vector3(0f, -MouthRingR, RingTop(-MouthRingR) + 0.08f),
-                new Vector3(0f, -(MouthRingR + MouthRingT * 0.75f), MouthGrid(0f, -MouthRingR) + MouthRingT * 1.2f),
-                new Vector3(0f, -(MouthRingR + MouthRingT + 0.12f), MouthGrid(0f, -MouthRingR) + 0.55f * MouthRingT),
-            };
-            int f0 = V.Count, fr = 0;
-            const int FS = 6;
-            for (int k = 0; k < arcPts.Length - 1; k++)
-                for (int q = 0; q < FS || (k == arcPts.Length - 2 && q == FS); q++)
-                {
-                    float u = q / (float)FS;
-                    var pm = Vector3.Lerp(arcPts[k], arcPts[k + 1], u);
-                    var dm = arcPts[k + 1] - arcPts[k];
-                    var tan = (ay * dm.y + n * dm.z).normalized;
-                    var outN = Vector3.Cross(ax, tan).normalized;
-                    if (Vector3.Dot(outN, n * 0.6f - ay * 0.4f) < 0f) outN = -outN;
-                    float g = (k + u) / (arcPts.Length - 1f);
-                    Ring(P(pm.x, pm.y, pm.z) + outN * (0.12f * cm), ax, outN, Mathf.Lerp(0.55f, 0.5f, g), Mathf.Lerp(0.16f, 0.42f, g), rigid, SEGS);
-                    fr++;
-                }
-            Join(f0, fr, SEGS);
-            Cap(f0, SEGS, P(arcPts[0].x, arcPts[0].y, arcPts[0].z), -ay, rigid);
-
-            // strand: thick at the lip, thin in the middle, a drop at the end; skinned along the chain
-            int s0 = V.Count, sr = 0;
-            for (float sl = 0f; sl <= TIP - 0.2f; sl += 0.25f)
+                var outN = Dir(q.ny, q.nh);
+                rings.Add((P(q.y, q.h) + outN * (q.t * 0.5f * cm), ax, outN, q.w * 0.5f, q.t * 0.5f, rigid));
+            }
+            var hangB = Vector3.Cross(up, ax).normalized;
+            var lipOut = Dir(lip.ny, lip.nh);
+            for (float sl = 0.25f; sl <= TIP - 0.2f; sl += 0.25f)
             {
-                float baseR = Mathf.Lerp(0.48f, 0.21f, Mathf.SmoothStep(0f, 1f, sl / 5.5f));
+                float baseR = Mathf.Lerp(0.42f, 0.21f, Mathf.SmoothStep(0f, 1f, sl / 5.5f));
                 float bead = Mathf.Sqrt(Mathf.Max(0f, 0.62f * 0.62f - (sl - 7.45f) * (sl - 7.45f)));
                 float r = sl > 7.45f ? Mathf.Max(bead, 0.05f) : Mathf.Max(baseR, bead);
+                float blend = Mathf.SmoothStep(0f, 1f, sl / 1.2f);                   // flat film -> round strand
+                float ra = Mathf.Lerp(0.45f, r, blend), rb = Mathf.Lerp(0.25f, r, blend);
                 float f = Mathf.Clamp(sl / SEG, 0f, NB - 1.001f);
                 int bi = Mathf.FloorToInt(f); float w1 = f - bi;
-                var bw = new BoneWeight { boneIndex0 = bi + 1, weight0 = 1f - w1, boneIndex1 = Mathf.Min(bi + 2, NB), weight1 = w1 };
-                Ring(lipPt - up * (sl * cm) + n * (0.05f * cm), ax, Vector3.Cross(up, ax).normalized, r, r, bw, SEGS);
-                sr++;
+                var chain = new BoneWeight { boneIndex0 = bi + 1, weight0 = 1f - w1, boneIndex1 = Mathf.Min(bi + 2, NB), weight1 = w1 };
+                float stick = 1f - Mathf.SmoothStep(0f, 1f, sl / 0.9f);              // the top stays on the ring
+                var bw = stick > 0.001f
+                    ? new BoneWeight { boneIndex0 = 0, weight0 = stick, boneIndex1 = chain.boneIndex0, weight1 = (1f - stick) * chain.weight0, boneIndex2 = chain.boneIndex1, weight2 = (1f - stick) * chain.weight1 }
+                    : chain;
+                var off = lipOut * (Mathf.Lerp(0.25f, 0f, blend) * cm);
+                rings.Add((lipPt + off - up * (sl * cm), ax, Vector3.Lerp(lipOut, hangB, blend).normalized, ra, rb, bw));
             }
-            Join(s0, sr, SEGS);
-            Cap(s0 + (sr - 1) * SEGS, SEGS, lipPt - up * (TIP * cm), -up, new BoneWeight { boneIndex0 = NB, weight0 = 1f });
-            Cap(s0, SEGS, lipPt + up * (0.2f * cm), up, new BoneWeight { boneIndex0 = 1, weight0 = 1f });
+
+            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>(); var T = new List<int>();
+            const int SEGS = 14;
+            foreach (var rg in rings)
+                for (int j = 0; j < SEGS; j++)
+                {
+                    float th = 2f * Mathf.PI * j / SEGS;
+                    V.Add(dt.InverseTransformPoint(rg.ctr + (rg.a * (Mathf.Cos(th) * rg.ra) + rg.b * (Mathf.Sin(th) * rg.rb)) * cm));
+                    N.Add(dt.InverseTransformDirection((rg.a * (Mathf.Cos(th) / rg.ra) + rg.b * (Mathf.Sin(th) / rg.rb)).normalized));
+                    BW.Add(rg.w);
+                }
+            for (int r = 0; r < rings.Count - 1; r++)
+                for (int j = 0; j < SEGS; j++)
+                {
+                    int a0 = r * SEGS + j, b0 = r * SEGS + (j + 1) % SEGS;
+                    AddTriOriented(T, V, N, a0, a0 + SEGS, b0 + SEGS); AddTriOriented(T, V, N, a0, b0 + SEGS, b0);
+                }
+            void Cap(int ringIdx, Vector3 at, Vector3 nrm, BoneWeight w)
+            {
+                V.Add(dt.InverseTransformPoint(at)); N.Add(dt.InverseTransformDirection(nrm)); BW.Add(w);
+                int ci = V.Count - 1, rs = ringIdx * SEGS;
+                for (int j = 0; j < SEGS; j++) AddTriOriented(T, V, N, ci, rs + j, rs + (j + 1) % SEGS);
+            }
+            var first = rings[0]; var second = rings[1];
+            Cap(0, first.ctr + (first.ctr - second.ctr).normalized * (0.35f * cm), (first.ctr - second.ctr).normalized, rigid);
+            Cap(rings.Count - 1, lipPt - up * (TIP * cm), -up, new BoneWeight { boneIndex0 = NB, weight0 = 1f });
 
             var mesh = new Mesh { name = "BAS_DroolMesh" };
             mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetTriangles(T, 0);
             mesh.boneWeights = BW.ToArray();
-            mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * dt.localToWorldMatrix).ToArray();
+            mesh.bindposes = bones.Select(bn => bn.worldToLocalMatrix * dt.localToWorldMatrix).ToArray();
             mesh.RecalculateBounds();
             var saved = SaveMesh(mesh, "BAS_DroolMesh");
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
