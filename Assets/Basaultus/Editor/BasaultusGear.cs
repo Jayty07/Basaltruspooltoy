@@ -14,6 +14,8 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
+using VRC.Dynamics;
+using VRC.SDK3.Dynamics.PhysBone.Components;
 
 namespace Basaultus.Pooltoy
 {
@@ -21,6 +23,7 @@ namespace Basaultus.Pooltoy
     {
         const string P_MouthRing = "BAS_MouthRing";        // synced + saved
         const string P_Gear = "BAS_BreathingGear";         // synced + saved
+        const string P_Drool = "BAS_Drool";                // synced + saved, on by default (shows while the mouth ring is on)
 
         static float MouthGrid(float x, float y)
         {
@@ -43,8 +46,10 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ mouth ring
-        static GameObject BuildMouthRing(Transform root, Transform visHead, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
+        static GameObject BuildMouthRing(Transform root, Transform sys, Transform visHead, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs,
+                                         bool drool, out GameObject droolGo)
         {
+            droolGo = null;
             var rubber = SolidVinyl("BAS_DroneRubber", new Color(0.035f, 0.033f, 0.037f), 0.92f);
             var portal = HoleMaterial("BAS_MouthHolePortal", "Basaultus/Rubber Hole Portal");
             var inside = HoleMaterial("BAS_MouthHoleInside", "Basaultus/Rubber Hole Inside");
@@ -146,7 +151,133 @@ namespace Basaultus.Pooltoy
             var mr = Undo.AddComponent<MeshRenderer>(go);
             mr.sharedMaterials = new[] { rubber, portal, inside };
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (drool) droolGo = BuildDrool(go.transform, sys, c, n, ax, ay, up, s);
             go.SetActive(false);                                     // the Mouth Ring toggle turns it on
+            return go;
+        }
+
+        // ============================================================================================ drool
+        // A little drool seeping out of the hole, over the bottom of the ring, and hanging from its lip in a thin strand with
+        // a drop at the end. The strand is a PhysBone chain: it hangs with gravity, swings and stretches a little when you
+        // move your head, and others can grab it. Child of the mouth ring, so it only shows with the ring.
+        static GameObject BuildDrool(Transform ring, Transform sys, Vector3 c, Vector3 n, Vector3 ax, Vector3 ay, Vector3 up, float s)
+        {
+            Step("drool");
+            var mat = HoleMaterial("BAS_Drool", "Basaultus/Drool");
+            float cm = 0.01f * s;
+            Vector3 P(float x, float y, float h) => c + (ax * x + ay * y + n * h) * cm;
+            float RingTop(float y) => MouthGrid(0f, y) + MouthRingT * 1.55f;
+            var lipPt = P(0f, -(MouthRingR + MouthRingT + 0.12f), MouthGrid(0f, -MouthRingR) + 0.55f * MouthRingT);
+            var go = NewNode(Prefix + "Drool", ring, lipPt, ring.rotation);
+            var dt = go.transform;
+
+            // chain straight down from the lip
+            const int NB = 6; const float SEG = 1.5f, TIP = 8.1f;
+            var bones = new Transform[NB + 1];
+            bones[0] = dt;
+            Transform parent = dt;
+            for (int i = 1; i <= NB; i++)
+            {
+                var bt = NewNode(Prefix + "DroolBone_" + i, parent, lipPt - up * (SEG * (i - 1) * cm), Quaternion.LookRotation(n, up)).transform;
+                bones[i] = bt; parent = bt;
+            }
+            NewNode(Prefix + "DroolTip", parent, lipPt - up * (TIP * cm), Quaternion.LookRotation(n, up));
+            var pb = NewPhysBone(sys, bones[1]);
+            pb.pull = 0.12f; pb.spring = 0.35f; pb.stiffness = 0.05f; pb.gravity = 0.85f; pb.gravityFalloff = 0f;
+            pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.25f;
+            pb.maxStretch = 0.6f; pb.stretchMotion = 0.4f;
+            pb.radius = 0.45f * cm / Mathf.Max(bones[1].lossyScale.x, 1e-6f);
+            pb.allowCollision = VRCPhysBoneBase.AdvancedBool.False;
+            pb.allowGrabbing = VRCPhysBoneBase.AdvancedBool.True;
+            pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
+            pb.grabMovement = 0.6f;
+
+            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>(); var T = new List<int>();
+            void Ring(Vector3 ctr, Vector3 a, Vector3 b, float ra, float rb, BoneWeight w, int seg)
+            {
+                for (int j = 0; j < seg; j++)
+                {
+                    float th = 2f * Mathf.PI * j / seg;
+                    V.Add(dt.InverseTransformPoint(ctr + (a * (Mathf.Cos(th) * ra) + b * (Mathf.Sin(th) * rb)) * cm));
+                    N.Add(dt.InverseTransformDirection((a * (Mathf.Cos(th) / Mathf.Max(ra, 1e-4f)) + b * (Mathf.Sin(th) / Mathf.Max(rb, 1e-4f))).normalized));
+                    BW.Add(w);
+                }
+            }
+            void Join(int start, int rings, int seg)
+            {
+                for (int r = 0; r < rings - 1; r++)
+                    for (int j = 0; j < seg; j++)
+                    {
+                        int a = start + r * seg + j, b = start + r * seg + (j + 1) % seg;
+                        AddTriOriented(T, V, N, a, a + seg, b + seg); AddTriOriented(T, V, N, a, b + seg, b);
+                    }
+            }
+            void Cap(int ringStart, int seg, Vector3 at, Vector3 nrm, BoneWeight w)
+            {
+                V.Add(dt.InverseTransformPoint(at)); N.Add(dt.InverseTransformDirection(nrm)); BW.Add(w);
+                int ci = V.Count - 1;
+                for (int j = 0; j < seg; j++) AddTriOriented(T, V, N, ci, ringStart + j, ringStart + (j + 1) % seg);
+            }
+            var rigid = new BoneWeight { boneIndex0 = 0, weight0 = 1f };
+            const int SEGS = 10;
+
+            // film: a flat smear from inside the hole, over the ring and down its outer face to the lip (rigid)
+            var arcPts = new[]
+            {
+                new Vector3(0f, -(MouthHoleR - 0.5f), MouthGrid(0f, -MouthHoleR) - 0.25f),
+                new Vector3(0f, -(MouthRingR - MouthRingT * 0.55f), RingTop(-MouthRingR) - 0.25f),
+                new Vector3(0f, -MouthRingR, RingTop(-MouthRingR) + 0.08f),
+                new Vector3(0f, -(MouthRingR + MouthRingT * 0.75f), MouthGrid(0f, -MouthRingR) + MouthRingT * 1.2f),
+                new Vector3(0f, -(MouthRingR + MouthRingT + 0.12f), MouthGrid(0f, -MouthRingR) + 0.55f * MouthRingT),
+            };
+            int f0 = V.Count, fr = 0;
+            const int FS = 6;
+            for (int k = 0; k < arcPts.Length - 1; k++)
+                for (int q = 0; q < FS || (k == arcPts.Length - 2 && q == FS); q++)
+                {
+                    float u = q / (float)FS;
+                    var pm = Vector3.Lerp(arcPts[k], arcPts[k + 1], u);
+                    var dm = arcPts[k + 1] - arcPts[k];
+                    var tan = (ay * dm.y + n * dm.z).normalized;
+                    var outN = Vector3.Cross(ax, tan).normalized;
+                    if (Vector3.Dot(outN, n * 0.6f - ay * 0.4f) < 0f) outN = -outN;
+                    float g = (k + u) / (arcPts.Length - 1f);
+                    Ring(P(pm.x, pm.y, pm.z) + outN * (0.12f * cm), ax, outN, Mathf.Lerp(0.55f, 0.5f, g), Mathf.Lerp(0.16f, 0.42f, g), rigid, SEGS);
+                    fr++;
+                }
+            Join(f0, fr, SEGS);
+            Cap(f0, SEGS, P(arcPts[0].x, arcPts[0].y, arcPts[0].z), -ay, rigid);
+
+            // strand: thick at the lip, thin in the middle, a drop at the end; skinned along the chain
+            int s0 = V.Count, sr = 0;
+            for (float sl = 0f; sl <= TIP - 0.2f; sl += 0.25f)
+            {
+                float baseR = Mathf.Lerp(0.48f, 0.21f, Mathf.SmoothStep(0f, 1f, sl / 5.5f));
+                float bead = Mathf.Sqrt(Mathf.Max(0f, 0.62f * 0.62f - (sl - 7.45f) * (sl - 7.45f)));
+                float r = sl > 7.45f ? Mathf.Max(bead, 0.05f) : Mathf.Max(baseR, bead);
+                float f = Mathf.Clamp(sl / SEG, 0f, NB - 1.001f);
+                int bi = Mathf.FloorToInt(f); float w1 = f - bi;
+                var bw = new BoneWeight { boneIndex0 = bi + 1, weight0 = 1f - w1, boneIndex1 = Mathf.Min(bi + 2, NB), weight1 = w1 };
+                Ring(lipPt - up * (sl * cm) + n * (0.05f * cm), ax, Vector3.Cross(up, ax).normalized, r, r, bw, SEGS);
+                sr++;
+            }
+            Join(s0, sr, SEGS);
+            Cap(s0 + (sr - 1) * SEGS, SEGS, lipPt - up * (TIP * cm), -up, new BoneWeight { boneIndex0 = NB, weight0 = 1f });
+            Cap(s0, SEGS, lipPt + up * (0.2f * cm), up, new BoneWeight { boneIndex0 = 1, weight0 = 1f });
+
+            var mesh = new Mesh { name = "BAS_DroolMesh" };
+            mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetTriangles(T, 0);
+            mesh.boneWeights = BW.ToArray();
+            mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * dt.localToWorldMatrix).ToArray();
+            mesh.RecalculateBounds();
+            var saved = SaveMesh(mesh, "BAS_DroolMesh");
+            var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
+            smr.rootBone = dt; smr.bones = bones;                    // bones first, then the skinned mesh that uses them
+            smr.sharedMesh = saved;
+            smr.sharedMaterial = mat;
+            smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            smr.updateWhenOffscreen = false;
+            smr.localBounds = new Bounds(Vector3.zero, Vector3.one * (0.3f * s));
             return go;
         }
 
@@ -333,10 +464,10 @@ namespace Basaultus.Pooltoy
         }
 
         // Mouth Ring / Breathing Gear toggles (object on/off)
-        static void BuildGearLayers(AnimatorController fx, Transform root, GameObject mouth, GameObject gear)
+        static void BuildGearLayers(AnimatorController fx, Transform root, GameObject mouth, GameObject gear, GameObject drool)
         {
             Step("FX: drone gear layers");
-            foreach (var (obj, param, layer) in new[] { (mouth, P_MouthRing, "BAS Mouth Ring"), (gear, P_Gear, "BAS Breathing Gear") })
+            foreach (var (obj, param, layer) in new[] { (mouth, P_MouthRing, "BAS Mouth Ring"), (gear, P_Gear, "BAS Breathing Gear"), (drool, P_Drool, "BAS Drool") })
             {
                 if (obj == null) continue;
                 Param(fx, param, AnimatorControllerParameterType.Bool);

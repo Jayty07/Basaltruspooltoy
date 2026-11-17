@@ -121,6 +121,10 @@ namespace Basaultus.Pooltoy
                 "kept, no printed face. Seams and wrinkles stay. Synced and saved."), opt.latexSkin);
             opt.mouthRing = EditorGUILayout.Toggle(new GUIContent("Mouth ring toggle",
                 "Adds Drone > Mouth Ring: a rubber hole where the mouth is, with a thick rubber ring round the rim. Synced and saved."), opt.mouthRing);
+            using (new EditorGUI.DisabledScope(!opt.mouthRing))
+                opt.drool = EditorGUILayout.Toggle(new GUIContent("Drool toggle",
+                    "Adds Drone > Drool: a little drool seeping over the bottom of the mouth ring and hanging in a strand (PhysBone: it swings, " +
+                    "stretches and can be grabbed). Shows while the mouth ring is on; on by default, synced and saved."), opt.drool);
             opt.breathingGear = EditorGUILayout.Toggle(new GUIContent("Breathing gear toggle",
                 "Adds Drone > Breathing Gear: thick ribbed hoses from the sides of the snout over the shoulders to big twin tanks on the back. " +
                 "They follow your head and ride out with the inflation. Synced and saved."), opt.breathingGear);
@@ -213,6 +217,7 @@ namespace Basaultus.Pooltoy
             public float creakRange = 20f;           // how far away limb creaks can be heard (m)
             public bool latexSkin = true;            // "Null Drone Latex" skin toggle (synced, saved)
             public bool mouthRing = true;            // Drone > Mouth Ring toggle (rubber hole + ring, synced, saved)
+            public bool drool = true;                // Drone > Drool toggle (drool from the ring, PhysBone strand; on by default)
             public bool breathingGear = true;        // Drone > Breathing Gear toggle (hoses + twin tanks, synced, saved)
             public bool eyeView = true;              // "Printed Eye View" menu toggle (off by default in game)
             public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
@@ -658,8 +663,8 @@ namespace Basaultus.Pooltoy
             if (o.pump) { Step("pump, valve and hose"); rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers); }
             if (o.handles) Step("vinyl handles");
             var handles = o.handles ? BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers) : null;
-            GameObject mouthRing = null; SkinnedMeshRenderer gear = null;
-            if (o.mouthRing) { Step("mouth ring"); mouthRing = BuildMouthRing(root, visHead, right, up, fwd, s, xs); }
+            GameObject mouthRing = null, drool = null; SkinnedMeshRenderer gear = null;
+            if (o.mouthRing) { Step("mouth ring"); mouthRing = BuildMouthRing(root, sys, visHead, right, up, fwd, s, xs, o.drool, out drool); }
             if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
 
             // ---- vision limiter (first person only)
@@ -709,7 +714,7 @@ namespace Basaultus.Pooltoy
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
-            if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null);
+            if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
             if (o.smoothWalkAnim) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");
             BuildParameters(desc, o);
@@ -1622,6 +1627,8 @@ namespace Basaultus.Pooltoy
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Latex, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.mouthRing)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_MouthRing, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
+            if (o.mouthRing && o.drool)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Drool, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
             if (o.breathingGear)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Gear, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.blindness)
@@ -1678,6 +1685,7 @@ namespace Basaultus.Pooltoy
             var drone = new List<VRCExpressionsMenu.Control>();
             if (o.latexSkin) drone.Add(Toggle("Null Drone Latex", P_Latex));
             if (o.mouthRing) drone.Add(Toggle("Mouth Ring", P_MouthRing));
+            if (o.mouthRing && o.drool) drone.Add(Toggle("Drool", P_Drool));
             if (o.breathingGear) drone.Add(Toggle("Breathing Gear", P_Gear));
             if (drone.Count > 0) sub.controls.Add(Sub("Drone", "BAS_Menu_Drone", drone));
             var vision = new List<VRCExpressionsMenu.Control>();

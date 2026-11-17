@@ -52,6 +52,7 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 | Drone ▸ Null Drone Latex | Toggle | Glossy black latex instead of the grey vinyl. The printed face is gone; the orange markings, orange horn and light underbelly stay, and so do the seams and wrinkles. Synced and saved. |
 | Drone ▸ Mouth Ring | Toggle | A rubber hole where the mouth is, with a thick rubber ring round the rim. You can see into it. Synced and saved. |
+| Drone ▸ Drool | Toggle | A little drool seeping over the bottom of the mouth ring and hanging in a strand. Shows while Mouth Ring is on. On by default, synced and saved. |
 | Drone ▸ Breathing Gear | Toggle | Thick ribbed hoses from the sides of the snout, over the shoulders, to big twin tanks on the back. Synced and saved. See below. |
 | Vision ▸ Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
 | Vision ▸ Eye View (Desktop Test) | Toggle | Shows the Printed Eye View on desktop, for checking it. |
@@ -60,7 +61,8 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 ### Null drone gear
 - **Latex skin:** swaps every body material slot to `Basaultus_Latex` (same shader and squish, latex textures, a bit glossier). The head copy used by Printed Eye View swaps too.
 - **Mouth ring:** the hole has real depth without cutting the mesh. A stencil marker on the snout lets a dark rubber throat (about 4 cm deep) show through the vinyl. The ring rides on the head, so in first person it's hidden like the rest of your head.
-- **Breathing gear:** the hoses are skinned to the body bones under them, so they follow head turns and shrugs. The tanks stand off the upper back on brackets, behind the spine spikes and between the back handles, clear of the stowed pump. Hoses, tanks and brackets all ride out with the inflation. Very large head turns can still push a hose into the shoulder.
+- **Drool:** a clear, glossy smear runs from inside the hole over the bottom of the ring, then hangs from its lip as a thin strand with a drop at the end. The strand is a PhysBone (one extra): it hangs with gravity, swings and stretches a little when you move your head, and others can grab it.
+- **Breathing gear:** each hose plugs into a rubber port on the side of the snout, and its first 9 cm move only with your head. The rest is skinned to the body bones under them, so they follow head turns and shrugs. The tanks stand off the upper back on brackets, behind the spine spikes and between the back handles, clear of the stowed pump. Hoses, tanks and brackets all ride out with the inflation. Very large head turns can still push a hose into the shoulder.
 
 ### Pump and valve
 
@@ -117,7 +119,7 @@ Limits:
 |---|---|
 | Contacts | 16, plus 6 local-only ones that are active only while Blindness is on |
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
-| PhysBones | 12 (pecs, tail, pump handle + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
+| PhysBones | 13 (pecs, tail, pump handle, drool + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |
 | Skinned meshes | 4 (body, hose, handles, breathing gear) |
 | Mesh renderers | 1 for the mouth ring (3 materials), plus the Printed Eye View / Blindness spheres |
@@ -147,7 +149,7 @@ Assets/Basaultus/
   Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape)
   Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096;
               Latex_BaseColor / Latex_Mask / Latex_MetallicSmoothness for the null drone skin
-  Shaders/    Pooltoy Vinyl Squish, Vision Limit, Printed Eye View, Blindness, Rubber Hole (portal + inside)
+  Shaders/    Pooltoy Vinyl Squish, Vision Limit, Printed Eye View, Blindness, Rubber Hole (portal + inside), Drool
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
   Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured
               handle surfaces), BasaultusGear.cs + BasaultusGearData.cs (mouth ring, hoses, tanks), BasaultusLocomotion.cs (smooth walk animation), BasaultusEyeView.cs,
