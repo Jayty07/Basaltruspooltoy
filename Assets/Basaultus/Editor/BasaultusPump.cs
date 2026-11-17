@@ -448,11 +448,16 @@ namespace Basaultus.Pooltoy
             pc.AffectsRotationX = pc.AffectsRotationY = pc.AffectsRotationZ = true;
             pc.PositionAtRest = Vector3.zero; pc.RotationAtRest = Vector3.zero;
             pc.Locked = true; pc.IsActive = true; pc.GlobalWeight = 1f;
-            var ac = Undo.AddComponent<VRCParentConstraint>(anchorGo);            // no sources: only here to freeze to the world
+            // the anchor follows a home point in front of your right foot; Place Pump freezes it to the world there. With a source
+            // to follow, unfreezing brings it home again, so the next Place sets the pump down in front of you wherever you are
+            // (a constraint with no sources just stays wherever it was last frozen)
+            var home = NewNode(Prefix + "PumpHome", root, rig.anchor.position, rig.anchor.rotation).transform;
+            var ac = Undo.AddComponent<VRCParentConstraint>(anchorGo);
+            ac.Sources.Add(new VRCConstraintSource { SourceTransform = home, Weight = 1f });   // zero offsets: the anchor sits on its home
             ac.AffectsPositionX = ac.AffectsPositionY = ac.AffectsPositionZ = true;
             ac.AffectsRotationX = ac.AffectsRotationY = ac.AffectsRotationZ = true;
             ac.PositionAtRest = rig.anchor.localPosition; ac.RotationAtRest = rig.anchor.localEulerAngles;
-            ac.Locked = true; ac.IsActive = true; ac.FreezeToWorld = false;
+            ac.Locked = true; ac.IsActive = true; ac.FreezeToWorld = false; ac.GlobalWeight = 1f;
             pt.localScale = rig.pumpScale * PumpBackScale;                       // starts stowed
             return rig;
         }
