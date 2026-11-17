@@ -3,7 +3,8 @@
 //   - sound waves: rings expand from other players' heads, bodies, hands and feet (within VRChat's 3 m contact range) and
 //     outline whatever they pass over; a body part only sends rings while it moves faster than a threshold (the animator
 //     feeds _GateHead/_GateTorso/_GateHand/_GateFoot from contact Sender Velocity); your own voice sends rings from your head.
-// Positions come from VRChat Material Contacts (BasBlindO = other players, BasBlindS = your own hands); the world position of
+// Other players' positions come from VRChat Material Contacts (BasBlindO); touch vision is drawn by spheres on your hands
+// (Basaultus/Blindness Touch). The world position of
 // each pixel comes from the camera depth texture (the setup adds a tiny depth light so every world has one).
 // Only for the wearer's own view: camera inside the sphere, no mirrors / VRChat cameras, enabled locally only by the setup.
 Shader "Basaultus/Blindness"
@@ -50,8 +51,6 @@ Shader "Basaultus/Blindness"
             // VRChat Material Contacts (8 nearest senders + the receiver's own transform at index 8; [8].y = count)
             uniform float4x4 _VRChatContact_Transforms_BasBlindO[9];
             uniform float4   _VRChatContact_Data_BasBlindO[9];
-            uniform float4x4 _VRChatContact_Transforms_BasBlindS[9];
-            uniform float4   _VRChatContact_Data_BasBlindS[9];
 
             struct appdata { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float3 worldPos : TEXCOORD0; float4 grab : TEXCOORD1; float4 scr : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
@@ -97,16 +96,8 @@ Shader "Basaultus/Blindness"
                 float edge = saturate(fwidth(z) / max(z, 1e-3) * 12);
                 float3 grab = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_BasBlindGrab, i.grab.xy / i.grab.w).rgb;
 
-                // touch vision around your own hands
+                // touch vision around your hands is drawn on top by the hand spheres (Basaultus/Blindness Touch)
                 float touch = 0;
-                int cs = min(asint(_VRChatContact_Data_BasBlindS[8].y), 8);
-                [loop] for (int k = 0; k < 8; k++)
-                {
-                    if (k >= cs) break;
-                    float3 hc = _VRChatContact_Transforms_BasBlindS[k]._m03_m13_m23;
-                    float dd = distance(P, hc);
-                    touch = max(touch, (1 - smoothstep(_TouchRadius * 0.35, _TouchRadius, dd)) * (dd < _TouchRadius * 0.15 ? 1.6 : 1.0));
-                }
 
                 // sound waves from other players' moving body parts
                 float wave = 0;

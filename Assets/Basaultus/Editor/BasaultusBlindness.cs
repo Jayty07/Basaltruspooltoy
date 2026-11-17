@@ -2,7 +2,7 @@
 // Part of BasaultusBuilder (see BasaultusSetup.cs).
 //
 // You see nothing except:
-//   - touch vision: the world within reach of your hands (own-hand contact positions -> Material Contacts "BasBlindS");
+//   - touch vision: the world within reach of your hands (a sphere on each visible hand shows the scene near it);
 //   - sound waves: rings from other players' heads, bodies, hands and feet within VRChat's 3 m contact range ("BasBlindO"),
 //     sent only while that kind of body part moves faster than a threshold (contact Sender Velocity, one receiver per part),
 //     and rings from your own head while you talk (the built-in Voice parameter).
@@ -24,10 +24,24 @@ namespace Basaultus.Pooltoy
         static readonly string[] BlindPartTags = { "Head", "Torso", "Hand", "Foot" };    // order = tag bits in the shader
         static readonly string[] BlindGateProps = { "_GateHead", "_GateTorso", "_GateHand", "_GateFoot" };
 
-        class BlindRig { public GameObject go; public MeshRenderer overlay; }
+        class BlindRig { public GameObject go; public MeshRenderer overlay; public List<GameObject> touch = new List<GameObject>(); }
+        static readonly List<GameObject> touchSpheres = new List<GameObject>();
 
-        static BlindRig BuildBlindness(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, Options o)
+        static Material BlindTouchMaterial()
         {
+            string path = Folder("Generated") + "/BAS_BlindTouch.mat";
+            var sh = Shader.Find("Basaultus/Blindness Touch");
+            if (sh == null) { Debug.LogError("[Basaultus] Shader not found: Basaultus/Blindness Touch"); sh = Shader.Find("Hidden/InternalErrorShader"); }
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
+            mat.shader = sh;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        static BlindRig BuildBlindness(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, Options o, IEnumerable<Transform> hands)
+        {
+            touchSpheres.Clear();
             var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
             var go = NewNode(Prefix + "Blindness", sys, neck.position, Quaternion.LookRotation(fwd, up));
             var gt = go.transform;
@@ -46,7 +60,22 @@ namespace Basaultus.Pooltoy
 
             // positions for the shader: other players' body parts, and your own hands (Material Contacts, overlay only)
             BlindReceiver(gt, "BlindOthers", "BAS_BlindO", "BasBlindO", false, true, new List<string>(BlindPartTags), mr);
-            BlindReceiver(gt, "BlindHands", "BAS_BlindS", "BasBlindS", true, false, new List<string> { "Hand" }, mr);
+            // touch vision: a sphere on each visible hand (radius = reach) shows the scene near that hand, over the overlay.
+            // Tied to the hands directly, so it doesn't depend on contacts. Children of the hands, so the Blindness toggle
+            // switches them through the animator (they're listed on the rig).
+            var touchMat = BlindTouchMaterial();
+            foreach (var h in hands)
+            {
+                if (h == null) continue;
+                var ts = NewNode(Prefix + "BlindTouch_" + h.name, h, h.position, h.rotation);
+                ts.transform.localScale *= Mathf.Max(o.blindTouchReach * s, 0.02f);       // unit sphere -> radius = reach
+                ts.AddComponent<MeshFilter>().sharedMesh = SphereMesh();
+                var tr = ts.AddComponent<MeshRenderer>();
+                tr.sharedMaterial = touchMat;
+                QuietRenderer(tr);
+                ts.SetActive(false);
+                touchSpheres.Add(ts);
+            }
             // how fast the nearest of each body part moves (animator gates the rings)
             foreach (var tag in BlindPartTags)
             {
@@ -61,7 +90,7 @@ namespace Basaultus.Pooltoy
             }
             if (o.eyeViewDepthLight) DepthLight(gt, "BlindDepthLight", fwd, up);
             go.SetActive(false);
-            return new BlindRig { go = go, overlay = mr };
+            return new BlindRig { go = go, overlay = mr, touch = new List<GameObject>(touchSpheres) };
         }
 
         static void BlindReceiver(Transform parent, string name, string parameter, string shaderName, bool self, bool others, List<string> tags, Renderer target)
@@ -103,8 +132,16 @@ namespace Basaultus.Pooltoy
             string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
             string goP = Path(rig.go.transform), ovP = Path(rig.overlay.transform);
             {
-                var off = Clip("BAS_Blind_Off", (goP, typeof(GameObject), "m_IsActive", 0f));
-                var on = Clip("BAS_Blind_On", (goP, typeof(GameObject), "m_IsActive", 1f));
+                var offC = new List<(string, System.Type, string, float)> { (goP, typeof(GameObject), "m_IsActive", 0f) };
+                var onC = new List<(string, System.Type, string, float)> { (goP, typeof(GameObject), "m_IsActive", 1f) };
+                foreach (var ts in rig.touch)
+                {
+                    if (ts == null) continue;
+                    offC.Add((Path(ts.transform), typeof(GameObject), "m_IsActive", 0f));
+                    onC.Add((Path(ts.transform), typeof(GameObject), "m_IsActive", 1f));
+                }
+                var off = Clip("BAS_Blind_Off", offC.ToArray());
+                var on = Clip("BAS_Blind_On", onC.ToArray());
                 var sm = NewLayer(fx, "BAS Blindness");
                 var sOff = St(sm, "Off", off, 300, 0);
                 var sOn = St(sm, "On (local)", on, 300, 120);

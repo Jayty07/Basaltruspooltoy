@@ -102,7 +102,7 @@ The amount comes from the menu (while **Restrict Limbs** is on) and from inflati
 
 ### Printed Eye View (VR)
 
-Each of your eyes sees from the printed eye on its side of the snout, about 20 cm apart instead of the usual ~6.3 cm, looking straight ahead the way your (visible) head faces. Your own snout, horn and jaw show from there too. **It's off by default.** Turn it on from the menu if you want it: wide-set eyes make the world look small and close, and it can be uncomfortable.
+Each of your eyes sees from the printed eye on its side of the snout, about 22 cm apart instead of the usual ~6.3 cm. The eye positions are the printed eyes' measured centres on your visible head, so they stay on the eyes whatever your view point or the head restriction does. Each eye is also turned slightly outward, the way the printed eyes sit on the round sides of the snout (*Eye view: outward angle*, 18° by default; their surface faces about 71° out, and 0 looks straight ahead). Your own snout, horn and jaw show from there too. **It's off by default.** Turn it on from the menu if you want it: wide-set eyes make the world look small and close, and it can be uncomfortable.
 
 - **How it works:** VRChat never lets an avatar move the real camera, so a local-only full-screen shader rebuilds each eye's view. It takes the picture your real eye rendered, uses the scene's depth buffer to work out what the printed eye would see, and draws a copy of your head from the printed eye on top. VRChat normally shrinks your head in first person, so a Head Chop keeps it full size while the effect is on.
 - **Depth light:** many worlds don't give shaders a depth buffer, so while the effect is on a tiny local-only directional light switches on. It's far too faint to light anything, but it makes Unity render depth. It counts as 1 light for performance rank; turn off *Depth light for eye view* in the setup window if you'd rather not have it (the effect then only works in worlds that already provide depth).
@@ -114,20 +114,20 @@ Each of your eyes sees from the printed eye on its side of the snout, about 20 c
 
 Everything goes black for you; nobody else sees a change. You can still perceive the world in two ways:
 
-- **Touch:** the world within reach of your hands shows dimly, brighter right up against your hand (reach set by *Blind: hand reach* in the setup window).
+- **Touch:** the world within reach of your hands shows, clear close to the hand and fading out at the edge of its reach (*Blind: hand reach* in the setup window). A sphere rides on each visible hand and reveals the scene inside it, so it always knows exactly where your hands are.
 - **Sound waves:** rings expand from other players' heads, bodies, hands and feet within 3 m (VRChat's contact range) and outline whatever they pass over. A body part only sends rings while it moves faster than *Blind: ring speed threshold* (0.5 by default). Talking sends echolocation rings out from your own head.
 
 Limits:
 - **Other players' voices:** VRChat doesn't let avatars detect other players' voices, so their talking can't make rings. Only their movement can, plus your own voice.
 - **Speed measurement:** each speed gate is measured on the nearest head, body, hand or foot of any player, and relative to you. If two players are near, the closer one decides for that body part, and walking yourself also counts as movement.
 - **Depth:** like Printed Eye View, it needs the scene's depth texture, so the same tiny local depth light turns on with it (*Depth light* in the setup window).
-- **Touch squish:** unaffected. Blindness has its own contact receivers that only feed its overlay; the squish keeps its own on the body.
+- **Touch squish:** unaffected. Blindness has its own contact receivers (for other players' rings) that only feed its overlay; the squish keeps its own on the body.
 
 ## Performance notes
 
 | Component | Count |
 |---|---|
-| Contacts | 37 (23 touch-squish regions + 14 others), plus 6 local-only ones that are active only while Blindness is on. Above 32 counts as Very Poor for contacts; the lights already put the avatar there |
+| Contacts | 37 (23 touch-squish regions + 14 others), plus 5 local-only ones that are active only while Blindness is on. Above 32 counts as Very Poor for contacts; the lights already put the avatar there |
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
 | PhysBones | 13 (pecs, tail, pump handle, drool + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |

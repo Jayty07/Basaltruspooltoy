@@ -26,16 +26,18 @@ namespace Basaultus.Pooltoy
         // printed eyes: model cm from the middle of the snout (measured on the face print), plus 0.5 cm so the eye sits just
         // outside the vinyl instead of exactly on it
         const float PrintedEyeHalfSpreadCm = 10.7f;
+        // the printed eyes' centres on the model (model cm, 0.5 cm out from the vinyl along its normal); left = model +x
+        static readonly Vector3 PrintedEyeL = new Vector3(11.12f, 234.46f, 34.36f), PrintedEyeR = new Vector3(-11.12f, 234.46f, 34.36f);
 
         static GameObject BuildEyeView(Animator anim, Transform root, Transform sys, Transform visHead, SkinnedMeshRenderer body,
                                        Vector3 fwd, Vector3 up, float s, Options o)
         {
             var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
-            var go = NewNode(Prefix + "EyeView", sys, neck.position, Quaternion.LookRotation(fwd, up));
+            // sits on the visible head bone and turns with it (offsets kept), so the printed eyes are fixed points in its frame
+            var go = NewNode(Prefix + "EyeView", sys, visHead.position, Quaternion.LookRotation(fwd, up));
             var gt = go.transform;
-            // follows the neck, turns with the visible head (offsets kept), like the vision limiter
             var pc = go.AddComponent<VRCPositionConstraint>();
-            pc.Sources.Add(new VRCConstraintSource { SourceTransform = neck, Weight = 1f });
+            pc.Sources.Add(new VRCConstraintSource { SourceTransform = visHead, Weight = 1f });
             pc.AffectsPositionX = pc.AffectsPositionY = pc.AffectsPositionZ = true;
             pc.ActivateConstraint();
             var rc = go.AddComponent<VRCRotationConstraint>();
@@ -44,6 +46,17 @@ namespace Basaultus.Pooltoy
             rc.ActivateConstraint();
 
             float half = PrintedEyeHalfSpreadCm * 0.01f * s;
+            var right = Vector3.Cross(up, fwd).normalized;
+            float xs = ModelXSign(root, right);
+            Vector4 EyeOffset(Vector3 cm)
+            {
+                var d = ModelPoint(root, right, up, fwd, s, xs, cm) - gt.position;
+                return new Vector4(Vector3.Dot(d, right), Vector3.Dot(d, up), Vector3.Dot(d, fwd), 0f);
+            }
+            // the avatar's left eye is on its left: model +x when upper_arm.L is on the left (the usual), else model -x
+            var eyeLeft = EyeOffset(xs < 0f ? PrintedEyeL : PrintedEyeR);
+            var eyeRight = EyeOffset(xs < 0f ? PrintedEyeR : PrintedEyeL);
+            if (eyeLeft.x > eyeRight.x) { var tmp = eyeLeft; eyeLeft = eyeRight; eyeRight = tmp; }     // left eye = smaller "right" offset
 
             // the warped view: a sphere enclosing your view point
             var sphere = NewNode(Prefix + "EyeViewSphere", gt, gt.position, gt.rotation);
@@ -51,6 +64,8 @@ namespace Basaultus.Pooltoy
             sphere.AddComponent<MeshFilter>().sharedMesh = SphereMesh();
             var mr = sphere.AddComponent<MeshRenderer>();
             mr.sharedMaterial = EyeViewMaterial("BAS_PrintedEyeView", "Basaultus/Printed Eye View", half, null);
+            mr.sharedMaterial.SetVector("_EyeLeft", eyeLeft); mr.sharedMaterial.SetVector("_EyeRight", eyeRight);
+            mr.sharedMaterial.SetFloat("_EyeOutward", o.eyeOutward);
             QuietRenderer(mr);
 
             // your head, drawn from the printed eyes
@@ -63,6 +78,8 @@ namespace Basaultus.Pooltoy
                 smr.sharedMesh = headMesh;
                 var tex = body.sharedMaterial != null && body.sharedMaterial.HasProperty("_MainTex") ? body.sharedMaterial.GetTexture("_MainTex") : null;
                 smr.sharedMaterial = EyeViewMaterial("BAS_PrintedEyeHead", "Basaultus/Printed Eye Head", half, tex);
+                smr.sharedMaterial.SetVector("_EyeLeft", eyeLeft); smr.sharedMaterial.SetVector("_EyeRight", eyeRight);
+                smr.sharedMaterial.SetFloat("_EyeOutward", o.eyeOutward);
                 smr.updateWhenOffscreen = true;
                 QuietRenderer(smr);
             }

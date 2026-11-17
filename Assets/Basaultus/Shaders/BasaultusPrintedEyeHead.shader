@@ -10,6 +10,9 @@ Shader "Basaultus/Printed Eye Head"
         _MainTex ("Base Color", 2D) = "white" {}
         _Color ("Tint", Color) = (1, 1, 1, 1)
         _HalfSpread ("Half Eye Spread (metres, set by the setup)", Float) = 0.12
+        _EyeLeft ("Left Printed Eye (offset from the head, metres, set by the setup)", Vector) = (0, 0, 0, 0)
+        _EyeRight ("Right Printed Eye (offset from the head, metres, set by the setup)", Vector) = (0, 0, 0, 0)
+        _EyeOutward ("Eyes Turned Outward (degrees)", Range(0, 45)) = 18
         _FollowHead ("Look Where The Head Faces (0 = where you look)", Range(0, 1)) = 1
         _Strength ("Strength", Range(0, 1)) = 1
         [Enum(Off,0,Left Eye,1,Right Eye,2)] _DesktopPreview ("Desktop Preview (testing only)", Float) = 0

@@ -143,7 +143,13 @@ namespace Basaultus.Pooltoy
 
             opt.eyeView = EditorGUILayout.Toggle(new GUIContent("Printed Eye View toggle (VR)",
                 "Adds a menu toggle (off by default) that makes each eye see from the printed eye on that side of the snout, looking " +
-                "straight ahead, with your own head visible. Only you see it. Can be uncomfortable: wide-set eyes make the world look small."), opt.eyeView);
+                "straight ahead (or turned slightly outward), with your own head visible. Only you see it. Can be uncomfortable: wide-set eyes " +
+                "make the world look small."), opt.eyeView);
+            using (new EditorGUI.DisabledScope(!opt.eyeView))
+                opt.eyeOutward = EditorGUILayout.Slider(new GUIContent("Eye view: outward angle (deg)",
+                    "Turns each eye's view outward, the way the printed eyes sit on the round sides of the snout (their surface faces about 71 " +
+                    "degrees out). 0 = both look straight ahead (most comfortable); the default 18 is a quarter of the printed eyes' angle. " +
+                    "More than ~25 makes it hard to see depth straight ahead."), opt.eyeOutward, 0f, 45f);
             opt.blindness = EditorGUILayout.Toggle(new GUIContent("Blindness toggle",
                 "Adds a menu toggle (off by default): you see nothing except the world near your hands, and sound-wave rings from moving " +
                 "players nearby and from your own voice. Only you see it."), opt.blindness);
@@ -231,6 +237,7 @@ namespace Basaultus.Pooltoy
             public bool drool = true;                // Drone > Drool toggle (drool from the ring, PhysBone strand; on by default)
             public bool breathingGear = true;        // Drone > Breathing Gear toggle (hoses + twin tanks, synced, saved)
             public bool eyeView = true;              // "Printed Eye View" menu toggle (off by default in game)
+            public float eyeOutward = 18f;           // each eye turned outward by this much (printed eyes face ~71 deg out)
             public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
             public bool blindness = true;            // "Blindness" menu toggle (off by default in game)
             public float blindRingSpeed = 0.5f;      // other players' body parts send sound-wave rings above this speed
@@ -693,7 +700,7 @@ namespace Basaultus.Pooltoy
             if (o.blindness)
             {
                 Step("blindness");
-                blind = BuildBlindness(anim, sys, visHead, fwd, up, s, o);
+                blind = BuildBlindness(anim, sys, visHead, fwd, up, s, o, new[] { palm["HandL"], palm["HandR"] });
             }
 
             // ---- vinyl voice: move the real (voice) head bone far away; the visible head is the proxy

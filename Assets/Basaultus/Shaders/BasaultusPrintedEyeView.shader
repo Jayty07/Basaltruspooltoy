@@ -12,6 +12,9 @@ Shader "Basaultus/Printed Eye View"
     Properties
     {
         _HalfSpread ("Half Eye Spread (metres, set by the setup)", Float) = 0.12
+        _EyeLeft ("Left Printed Eye (offset from the head, metres, set by the setup)", Vector) = (0, 0, 0, 0)
+        _EyeRight ("Right Printed Eye (offset from the head, metres, set by the setup)", Vector) = (0, 0, 0, 0)
+        _EyeOutward ("Eyes Turned Outward (degrees)", Range(0, 45)) = 18
         _FollowHead ("Look Where The Head Faces (0 = where you look)", Range(0, 1)) = 1
         _Steps ("Ray Steps", Range(8, 96)) = 48
         _Thickness ("Surface Thickness (m)", Range(0.02, 2)) = 0.25

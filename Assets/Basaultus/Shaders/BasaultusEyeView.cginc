@@ -1,11 +1,13 @@
 // Shared by "Printed Eye View" (the warped view) and "Printed Eye Head" (your head drawn from the printed eyes), so both use
-// exactly the same eye: position = halfway between your real eyes, moved out sideways to the printed eye on that side;
-// orientation = your view, or (Follow Head) the way the visible head faces. The object this runs on must turn with the
-// visible head (the setup constrains it to the head), so its axes are the head's axes.
+// exactly the same eye: position = the printed eye on that side of the visible head (measured on the model, given as an
+// offset from this object's origin along its axes: the object sits on the visible head bone and turns with it);
+// orientation = your view, or (Follow Head) the way the visible head faces.
 #ifndef BASAULTUS_EYE_VIEW_INCLUDED
 #define BASAULTUS_EYE_VIEW_INCLUDED
 
-float _HalfSpread;       // metres from the middle to each printed eye (set by the setup for the avatar's size)
+float _HalfSpread;       // (legacy) metres from the middle to each printed eye
+float4 _EyeLeft, _EyeRight;   // printed eyes: offsets (metres) from the object's origin along its right / up / forward axes
+float _EyeOutward;            // degrees each eye is turned outward (the printed eyes sit on the round sides of the snout)
 float _FollowHead, _Strength, _DesktopPreview;
 uniform float _VRChatMirrorMode;
 uniform float _VRChatCameraMode;
@@ -38,7 +40,15 @@ void BasEyeFrame(out float3 eye, out float3 R, out float3 U, out float3 F, out f
     float3 objF = normalize(mul((float3x3)unity_ObjectToWorld, float3(0, 0, 1)));
     float f = saturate(_FollowHead * _Strength);
     R = normalize(lerp(camR, objR, f)); U = normalize(lerp(camU, objU, f)); F = normalize(lerp(camF, objF, f));
-    eye = lerp(_WorldSpaceCameraPos, eyeCenter + R * (side * _HalfSpread), _Strength);
+    // turn outward round the up axis: the left eye to the left, the right eye to the right
+    float a = radians(_EyeOutward) * _Strength, ca = cos(a), sa = sin(a) * side;
+    float3 F2 = normalize(F * ca + R * sa), R2 = normalize(R * ca - F * sa);
+    F = F2; R = R2;
+    float3 org = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz;
+    float3 off = side < 0 ? _EyeLeft.xyz : _EyeRight.xyz;
+    float3 printed = org + objR * off.x + objU * off.y + objF * off.z;
+    if (dot(off, off) < 1e-8) printed = eyeCenter + R * (side * _HalfSpread);      // not set up yet: the old estimate
+    eye = lerp(_WorldSpaceCameraPos, printed, _Strength);
 }
 
 #endif
