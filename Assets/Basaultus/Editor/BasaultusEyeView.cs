@@ -75,21 +75,25 @@ namespace Basaultus.Pooltoy
             chop.globalScaleFactor = 1f;
             chop.targetBones = new[] { new VRCHeadChop.HeadChopBone { transform = visHead, scaleFactor = 1f, applyCondition = VRCHeadChop.HeadChopBone.ApplyCondition.AlwaysApply } };
 
-            if (o.eyeViewDepthLight)
-            {
-                var lgo = NewNode(Prefix + "EyeViewDepthLight", gt, gt.position, Quaternion.LookRotation(-up, fwd));
-                var light = lgo.AddComponent<Light>();
-                light.type = LightType.Directional;
-                light.intensity = 0.01f;                  // too faint to see; it's only here so the camera renders depth
-                light.color = Color.white;
-                light.shadows = LightShadows.Hard;
-                light.shadowStrength = 0f;
-                int localLayer = LayerMask.NameToLayer("PlayerLocal");
-                light.cullingMask = 1 << (localLayer >= 0 ? localLayer : 10);
-                light.renderMode = LightRenderMode.Auto;
-            }
+            if (o.eyeViewDepthLight) DepthLight(gt, "EyeViewDepthLight", fwd, up);
             go.SetActive(false);
             return go;
+        }
+
+        // a directional light with shadows makes Unity render the camera depth texture, which these effects need; it's far too
+        // faint to light anything and only affects your own (local) layer
+        static void DepthLight(Transform parent, string name, Vector3 fwd, Vector3 up)
+        {
+            var lgo = NewNode(Prefix + name, parent, parent.position, Quaternion.LookRotation(-up, fwd));
+            var light = lgo.AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.intensity = 0.01f;
+            light.color = Color.white;
+            light.shadows = LightShadows.Hard;
+            light.shadowStrength = 0f;
+            int localLayer = LayerMask.NameToLayer("PlayerLocal");
+            light.cullingMask = 1 << (localLayer >= 0 ? localLayer : 10);
+            light.renderMode = LightRenderMode.Auto;
         }
 
         static void QuietRenderer(Renderer r)

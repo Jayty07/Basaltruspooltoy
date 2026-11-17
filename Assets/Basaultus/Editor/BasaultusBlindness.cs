@@ -1,0 +1,141 @@
+// Basaultus Pooltoy - "Blindness" (local only, menu toggle, off by default).
+// Part of BasaultusBuilder (see BasaultusSetup.cs).
+//
+// You see nothing except:
+//   - touch vision: the world within reach of your hands (own-hand contact positions -> Material Contacts "BasBlindS");
+//   - sound waves: rings from other players' heads, bodies, hands and feet within VRChat's 3 m contact range ("BasBlindO"),
+//     sent only while that kind of body part moves faster than a threshold (contact Sender Velocity, one receiver per part),
+//     and rings from your own head while you talk (the built-in Voice parameter).
+// Everything here has its own receivers and parameters and only feeds the blindness overlay: the touch squish keeps its own
+// receivers (BasSquishO / BasSquishS) on the body, and neither affects the other. The whole rig sits on one object that's
+// enabled only for the wearer while the toggle is on, so its contacts and depth light cost nothing otherwise.
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+using VRC.Dynamics;
+using VRC.SDK3.Dynamics.Constraint.Components;
+using VRC.SDK3.Dynamics.Contact.Components;
+
+namespace Basaultus.Pooltoy
+{
+    public static partial class BasaultusBuilder
+    {
+        static readonly string[] BlindPartTags = { "Head", "Torso", "Hand", "Foot" };    // order = tag bits in the shader
+        static readonly string[] BlindGateProps = { "_GateHead", "_GateTorso", "_GateHand", "_GateFoot" };
+
+        class BlindRig { public GameObject go; public MeshRenderer overlay; }
+
+        static BlindRig BuildBlindness(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, Options o)
+        {
+            var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
+            var go = NewNode(Prefix + "Blindness", sys, neck.position, Quaternion.LookRotation(fwd, up));
+            var gt = go.transform;
+            var pc = go.AddComponent<VRCPositionConstraint>();
+            pc.Sources.Add(new VRCConstraintSource { SourceTransform = neck, Weight = 1f });
+            pc.AffectsPositionX = pc.AffectsPositionY = pc.AffectsPositionZ = true;
+            pc.ActivateConstraint();
+
+            // full-screen overlay: a sphere enclosing your view point
+            var sphere = NewNode(Prefix + "BlindOverlay", gt, gt.position, gt.rotation);
+            sphere.transform.localScale = Vector3.one * (1.15f * s);
+            sphere.AddComponent<MeshFilter>().sharedMesh = SphereMesh();
+            var mr = sphere.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = BlindMaterial(s, o);
+            QuietRenderer(mr);
+
+            // positions for the shader: other players' body parts, and your own hands (Material Contacts, overlay only)
+            BlindReceiver(gt, "BlindOthers", "BAS_BlindO", "BasBlindO", false, true, new List<string>(BlindPartTags), mr);
+            BlindReceiver(gt, "BlindHands", "BAS_BlindS", "BasBlindS", true, false, new List<string> { "Hand" }, mr);
+            // how fast the nearest of each body part moves (animator gates the rings)
+            foreach (var tag in BlindPartTags)
+            {
+                var node = NewNode(Prefix + "BlindSpeed_" + tag, gt, gt.position, gt.rotation);
+                var r = node.AddComponent<VRCContactReceiver>();
+                r.shapeType = ContactBase.ShapeType.Sphere; r.radius = 3f;                     // VRChat's maximum
+                r.receiverType = ContactReceiver.ReceiverType.Constant;
+                r.parameter = "BAS_BlindVel_" + tag;
+                r.advancedParameters = ContactReceiver.AdvancedParameter.SenderVelocity;
+                r.allowSelf = false; r.allowOthers = true; r.localOnly = true;
+                r.collisionTags = new List<string> { tag };
+            }
+            if (o.eyeViewDepthLight) DepthLight(gt, "BlindDepthLight", fwd, up);
+            go.SetActive(false);
+            return new BlindRig { go = go, overlay = mr };
+        }
+
+        static void BlindReceiver(Transform parent, string name, string parameter, string shaderName, bool self, bool others, List<string> tags, Renderer target)
+        {
+            var node = NewNode(Prefix + name, parent, parent.position, parent.rotation);
+            var r = node.AddComponent<VRCContactReceiver>();
+            r.shapeType = ContactBase.ShapeType.Sphere; r.radius = 3f;                         // VRChat's maximum
+            r.receiverType = ContactReceiver.ReceiverType.Proximity;
+            r.parameter = parameter;
+            r.separateShaderParameter = shaderName;
+            r.writeToMaterials = true;
+            r.shaderTargetRenderers = new[] { target };                                          // only the blindness overlay
+            r.allowSelf = self; r.allowOthers = others; r.localOnly = true;
+            r.collisionTags = tags;
+        }
+
+        static Material BlindMaterial(float s, Options o)
+        {
+            string path = Folder("Generated") + "/BAS_Blindness.mat";
+            var sh = Shader.Find("Basaultus/Blindness");
+            if (sh == null) { Debug.LogError("[Basaultus] Shader not found: Basaultus/Blindness"); sh = Shader.Find("Hidden/InternalErrorShader"); }
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
+            mat.shader = sh;
+            mat.SetFloat("_TouchRadius", o.blindTouchReach * s);
+            mat.SetFloat("_WaveRange", 2f * s);
+            mat.SetFloat("_WaveWidth", 0.08f * s);
+            mat.SetFloat("_VoiceRange", 4f * s);
+            foreach (var g in BlindGateProps) mat.SetFloat(g, 0f);
+            mat.SetFloat("_Voice", 0f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        static void BuildBlindLayers(AnimatorController fx, Transform root, BlindRig rig, Options o)
+        {
+            Step("FX: blindness layers");
+            Param(fx, P_Blind, AnimatorControllerParameterType.Bool);
+            string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
+            string goP = Path(rig.go.transform), ovP = Path(rig.overlay.transform);
+            {
+                var off = Clip("BAS_Blind_Off", (goP, typeof(GameObject), "m_IsActive", 0f));
+                var on = Clip("BAS_Blind_On", (goP, typeof(GameObject), "m_IsActive", 1f));
+                var sm = NewLayer(fx, "BAS Blindness");
+                var sOff = St(sm, "Off", off, 300, 0);
+                var sOn = St(sm, "On (local)", on, 300, 120);
+                sm.defaultState = sOff;
+                var t1 = Tr(sOff, sOn); t1.AddCondition(AnimatorConditionMode.If, 0f, P_Blind); t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
+                Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Blind);
+                Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
+            }
+            // a body part sends rings only while the nearest one of that kind moves faster than the threshold
+            float thr = Mathf.Max(0.01f, o.blindRingSpeed);
+            for (int k = 0; k < BlindPartTags.Length; k++)
+            {
+                string tag = BlindPartTags[k], vp = "BAS_BlindVel_" + tag + "_SenderVelocityMagnitude";
+                Param(fx, vp, AnimatorControllerParameterType.Float);
+                Param(fx, "BAS_BlindVel_" + tag, AnimatorControllerParameterType.Bool);
+                var still = Clip("BAS_BlindGate_" + tag + "_0", (ovP, typeof(MeshRenderer), "material." + BlindGateProps[k], 0f));
+                var moving = Clip("BAS_BlindGate_" + tag + "_1", (ovP, typeof(MeshRenderer), "material." + BlindGateProps[k], 1f));
+                var sm = NewLayer(fx, "BAS Blind Gate " + tag);
+                var sS = St(sm, "Still", still, 300, 0);
+                var sM = St(sm, "Moving", moving, 300, 120);
+                sm.defaultState = sS;
+                Tr(sS, sM).AddCondition(AnimatorConditionMode.Greater, thr, vp);
+                Tr(sM, sS).AddCondition(AnimatorConditionMode.Less, thr * 0.7f, vp);
+            }
+            // your own voice
+            {
+                var v0 = Clip("BAS_BlindVoice_0", (ovP, typeof(MeshRenderer), "material._Voice", 0f));
+                var v1 = Clip("BAS_BlindVoice_1", (ovP, typeof(MeshRenderer), "material._Voice", 1f));
+                var sm = NewLayer(fx, "BAS Blind Voice");
+                sm.defaultState = St(sm, "Voice", Tree1D(fx, "BAS Blind Voice Blend", "Voice", v0, v1), 300, 0);
+            }
+        }
+    }
+}

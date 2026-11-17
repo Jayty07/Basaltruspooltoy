@@ -112,10 +112,20 @@ namespace Basaultus.Pooltoy
             opt.eyeView = EditorGUILayout.Toggle(new GUIContent("Printed Eye View toggle (VR)",
                 "Adds a menu toggle (off by default) that makes each eye see from the printed eye on that side of the snout, looking " +
                 "straight ahead, with your own head visible. Only you see it. Can be uncomfortable: wide-set eyes make the world look small."), opt.eyeView);
-            using (new EditorGUI.DisabledScope(!opt.eyeView))
-                opt.eyeViewDepthLight = EditorGUILayout.Toggle(new GUIContent("Depth light for eye view",
-                    "The effect needs the scene's depth texture; many worlds don't make one. This adds a tiny local-only directional light " +
-                    "(only while the effect is on) that makes Unity render it. Counts as 1 light for performance rank."), opt.eyeViewDepthLight);
+            opt.blindness = EditorGUILayout.Toggle(new GUIContent("Blindness toggle",
+                "Adds a menu toggle (off by default): you see nothing except the world near your hands, and sound-wave rings from moving " +
+                "players nearby and from your own voice. Only you see it."), opt.blindness);
+            using (new EditorGUI.DisabledScope(!opt.blindness))
+            {
+                opt.blindRingSpeed = EditorGUILayout.Slider(new GUIContent("Blind: ring speed threshold",
+                    "Other players' heads, bodies, hands and feet only send sound-wave rings while moving faster than this (contact sender speed)."),
+                    opt.blindRingSpeed, 0.05f, 3f);
+                opt.blindTouchReach = EditorGUILayout.Slider("Blind: hand reach (m)", opt.blindTouchReach, 0.1f, 1f);
+            }
+            using (new EditorGUI.DisabledScope(!opt.eyeView && !opt.blindness))
+                opt.eyeViewDepthLight = EditorGUILayout.Toggle(new GUIContent("Depth light (eye view / blindness)",
+                    "These effects need the scene's depth texture; many worlds don't make one. This adds a tiny local-only directional light " +
+                    "(only while an effect is on) that makes Unity render it. Counts as 1 light for performance rank."), opt.eyeViewDepthLight);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Pump, valve & handles", EditorStyles.boldLabel);
@@ -173,6 +183,9 @@ namespace Basaultus.Pooltoy
             public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
             public bool eyeView = true;              // "Printed Eye View" menu toggle (off by default in game)
             public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
+            public bool blindness = true;            // "Blindness" menu toggle (off by default in game)
+            public float blindRingSpeed = 0.5f;      // other players' body parts send sound-wave rings above this speed
+            public float blindTouchReach = 0.3f;     // touch vision reach around each hand (m, at the avatar's size)
             public bool pump = true, pumpSelf = false, valveSelf = true;   // floor pump for others; only the valve deflates
             public float pumpStep = 0.04f, deflateSeconds = 12f;
             public float inflateRestriction = 1f;    // how much full inflation restricts (combined with the menu amount)
@@ -189,6 +202,7 @@ namespace Basaultus.Pooltoy
         const string P_RestrictOn = "BAS_RestrictOn";
         const string P_WalkOn = "BAS_WalkPulseOn", P_WalkOff = "BAS_WalkPulseOff";   // local: slow-walk phase speeds (animated parameters)
         const string P_EyeView = "BAS_EyeView";      // local: Printed Eye View on
+        const string P_Blind = "BAS_Blind";          // local: Blindness on
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
 
@@ -620,6 +634,14 @@ namespace Basaultus.Pooltoy
                 eyeView = BuildEyeView(anim, root, sys, visHead, body, fwd, up, s, o);
             }
 
+            // ---- blindness (local only, menu toggle)
+            BlindRig blind = null;
+            if (o.blindness)
+            {
+                Step("blindness");
+                blind = BuildBlindness(anim, sys, visHead, fwd, up, s, o);
+            }
+
             // ---- vinyl voice: move the real (voice) head bone far away; the visible head is the proxy
             VRCPositionConstraint voiceMute = null;
             if (o.vinylVoice)
@@ -643,6 +665,7 @@ namespace Basaultus.Pooltoy
             var fx = GetOrCreateFX(desc);
             BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles);
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
+            if (blind != null) BuildBlindLayers(fx, root, blind, o);
             Step("expression parameters and menu");
             BuildParameters(desc, o);
             BuildMenu(desc, o);
@@ -1477,6 +1500,8 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.blindness)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Blind, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
             if (o.eyeView)   // local only: nobody else needs it, and it always starts off
                 list.Add(new VRCExpressionParameters.Parameter { name = P_EyeView, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
             if (o.pump)
@@ -1523,6 +1548,9 @@ namespace Basaultus.Pooltoy
             if (o.eyeView)
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Printed Eye View", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_EyeView }, value = 1f });
+            if (o.blindness)
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Blindness", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Blind }, value = 1f });
             EditorUtility.SetDirty(sub);
 
             var menu = desc.expressionsMenu;

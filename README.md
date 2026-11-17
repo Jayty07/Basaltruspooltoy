@@ -49,6 +49,7 @@ The build works on copies of any FX controller, expression parameters and menu y
 | Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 | Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
+| Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
 
 ### Pump and valve
 
@@ -86,17 +87,30 @@ Each of your eyes sees from the printed eye on its side of the snout, about 20 c
 - **Desktop:** there's no separate left and right eye, so the toggle does nothing. To test on desktop in Unity, set *Desktop Preview* to *Left Eye* or *Right Eye* on both `Generated/BAS_PrintedEyeView` and `Generated/BAS_PrintedEyeHead`, then enter Play mode with Gesture Manager and turn the toggle on. *Build* resets *Desktop Preview* to off.
 - **Quest:** not supported (needs GrabPass, which Quest avatars can't use).
 
+### Blindness
+
+Everything goes black for you; nobody else sees a change. You can still perceive the world in two ways:
+
+- **Touch:** the world within reach of your hands shows dimly, brighter right up against your hand (reach set by *Blind: hand reach* in the setup window).
+- **Sound waves:** rings expand from other players' heads, bodies, hands and feet within 3 m (VRChat's contact range) and outline whatever they pass over. A body part only sends rings while it moves faster than *Blind: ring speed threshold* (0.5 by default). Talking sends echolocation rings out from your own head.
+
+Limits:
+- **Other players' voices:** VRChat doesn't let avatars detect other players' voices, so their talking can't make rings. Only their movement can, plus your own voice.
+- **Speed measurement:** each speed gate is measured on the nearest head, body, hand or foot of any player, and relative to you. If two players are near, the closer one decides for that body part, and walking yourself also counts as movement.
+- **Depth:** like Printed Eye View, it needs the scene's depth texture, so the same tiny local depth light turns on with it (*Depth light* in the setup window).
+- **Touch squish:** unaffected. Blindness has its own contact receivers that only feed its overlay; the squish keeps its own on the body.
+
 ## Performance notes
 
 | Component | Count |
 |---|---|
-| Contacts | 16 |
+| Contacts | 16, plus 6 local-only ones that are active only while Blindness is on |
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
 | PhysBones | 12 (pecs, tail, pump handle + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |
 | Skinned meshes | 3 (body, hose, handles) |
 | Particle systems | 1 (valve air) |
-| Lights | 1 while Printed Eye View is on (depth light), otherwise 0 |
+| Lights | 1 while Printed Eye View or Blindness is on (depth light; 2 with both on), otherwise 0 |
 
 Textures are 4K. To save VRAM, set the texture Max Size to 2048 in the import settings.
 
