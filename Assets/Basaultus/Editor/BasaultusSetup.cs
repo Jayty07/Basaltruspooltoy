@@ -210,7 +210,18 @@ namespace Basaultus.Pooltoy
                 if (GUILayout.Button("Step 3 - Build / Rebuild all systems", GUILayout.Height(32)))
                 {
                     lastStuck = null; eyePreview = 0;           // Build resets the eye view preview
-                    BasaultusBuilder.Build(avatar, body, opt);
+                    try { BasaultusBuilder.Build(avatar, body, opt); }
+                    catch (Exception e)
+                    {
+                        // report it cleanly (the full error and stack are in the build log) instead of breaking this window's layout
+                        Debug.LogException(e);
+                        var where = (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("Basaultus")).Take(3).Select(l => l.Trim());
+                        EditorUtility.DisplayDialog("Basaultus build failed",
+                            e.GetType().Name + ": " + e.Message + "\n\nWhere:\n" + string.Join("\n", where) +
+                            "\n\nLast step: " + BasaultusBuilder.LastUnfinishedStep() + "\n\nThe full error is in " + BasaultusBuilder.BuildLogPath +
+                            " (Show build log).", "OK");
+                    }
+                    GUIUtility.ExitGUI();                          // the build changed the scene: start this window's layout afresh
                 }
                 if (GUILayout.Button("Remove systems"))
                     BasaultusBuilder.Clean(avatar, true);
