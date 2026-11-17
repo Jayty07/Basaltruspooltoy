@@ -1,0 +1,7 @@
+Sound effects obtained from https://www.zapsplat.com
+
+Source files (ZapSplat Standard License, free tier: attribution required, no redistribution):
+  leisure_infalted_rubber_toy_stress_squeak_001 / 002 / 003
+  leisure_inflated_rubber_ring_or_lilo_movement_handling_004
+
+Keep this folder out of public repositories and shared files. Credit ZapSplat in the avatar description.

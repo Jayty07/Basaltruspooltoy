@@ -3,7 +3,5 @@ Temp/
 *.pyc
 __pycache__/
 
-# third-party sounds that must not be redistributed (ZapSplat free license)
-Assets/Basaultus/Sounds/ZapSplat/
-Assets/Basaultus/Sounds/ZapSplat.meta
-Basaultus_ZapSplat_Sounds.unitypackage
+# ZapSplat sounds are committed now that this repository is private. Their free license doesn't allow redistribution:
+# if this repository is ever made public again, remove Assets/Basaultus/Sounds/ZapSplat first (and purge it from history).

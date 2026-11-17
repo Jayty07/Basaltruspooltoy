@@ -169,7 +169,7 @@ tools/        the Python generators used to bake the textures, blend shape and s
 
 The setup adds every clip under `Assets/Basaultus/Sounds/` (subfolders included) whose name starts with `nose_squeak`, `limb_creak` or `voice_creak` to that sound's random pool. To add your own, drop them in with one of those prefixes, then click *Configure imports* and *Build / Rebuild*.
 
-The optional ZapSplat squeak pack (`Basaultus_ZapSplat_Sounds.unitypackage`, imported into `Sounds/ZapSplat/`) isn't in this repository: ZapSplat's free license doesn't allow redistributing their sounds. If you use it, credit "Sound effects obtained from https://www.zapsplat.com" in your avatar's description.
+The ZapSplat squeaks (`Sounds/ZapSplat/`: 5 limb creaks, 4 voice creaks, 1 nose squeak) are included now that this repository is private, and the builder adds them to the random pools automatically. Credit "Sound effects obtained from https://www.zapsplat.com" in your avatar's description. ZapSplat's free license doesn't allow redistributing their sounds, so **don't make this repository public again with them in it**: remove `Sounds/ZapSplat/` and purge it from the history first. The main `Basaultus_Pooltoy.unitypackage` still leaves them out, so that file can be shared.
 
 ## Troubleshooting
 
