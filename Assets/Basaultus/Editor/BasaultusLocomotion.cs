@@ -187,13 +187,30 @@ namespace Basaultus.Pooltoy
             return n;
         }
 
+        static BlendTree CloneTree(BlendTree src, string assetPath)
+        {
+            var bt = new BlendTree
+            {
+                name = src.name, hideFlags = HideFlags.HideInHierarchy,
+                blendType = src.blendType, blendParameter = src.blendParameter, blendParameterY = src.blendParameterY,
+                useAutomaticThresholds = false, minThreshold = src.minThreshold, maxThreshold = src.maxThreshold,
+            };
+            AssetDatabase.AddObjectToAsset(bt, assetPath);
+            var ch = src.children;
+            for (int i = 0; i < ch.Length; i++)
+                if (ch[i].motion is BlendTree sub) ch[i].motion = CloneTree(sub, assetPath);   // clips stay shared
+            bt.children = ch;                                    // thresholds, positions, speeds, mirror, direct weights
+            bt.useAutomaticThresholds = src.useAutomaticThresholds;
+            return bt;
+        }
+
         static BlendTree RetargetTree(BlendTree bt, Dictionary<string, string> map, string assetPath, ref int n)
         {
             if (AssetDatabase.GetAssetPath(bt) != assetPath)
             {
-                // a blend tree saved outside the controller (e.g. in the SDK package): work on our own copy
-                bt = UnityEngine.Object.Instantiate(bt); bt.hideFlags = HideFlags.HideInHierarchy;
-                AssetDatabase.AddObjectToAsset(bt, assetPath);
+                // a blend tree saved outside the controller (VRChat's walk/run trees are separate files in the SDK): work on our
+                // own copy. Built field by field: Object.Instantiate on a saved BlendTree trips a Unity assertion.
+                bt = CloneTree(bt, assetPath);
             }
             if (map.TryGetValue(bt.blendParameter ?? "", out var a)) { bt.blendParameter = a; n++; }
             if (map.TryGetValue(bt.blendParameterY ?? "", out var b)) { bt.blendParameterY = b; n++; }
