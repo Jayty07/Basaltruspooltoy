@@ -127,7 +127,9 @@ namespace Basaultus.Pooltoy
                 t.hasExitTime = false; t.duration = 0f; t.hasFixedDuration = true;
                 t.AddCondition(cond, 0f, P_SlowWalk);
             }
-            ctrl.AddLayer(new AnimatorControllerLayer { name = "BAS Velocity Smoothing", defaultWeight = 1f, stateMachine = sm });
+            // the mask is essential: on a humanoid, a layer without one takes over the whole body, and with no muscle curves of
+            // its own it would hold the model's rest pose (legs pushed back). With every body part masked out it only sets parameters.
+            ctrl.AddLayer(new AnimatorControllerLayer { name = "BAS Velocity Smoothing", defaultWeight = 1f, stateMachine = sm, avatarMask = EmptyMask() });
             EditorUtility.SetDirty(ctrl);
 
             Undo.RecordObject(desc, "Base layer");
@@ -145,7 +147,7 @@ namespace Basaultus.Pooltoy
             var st = sm.AddState("Run", new Vector3(300, 100, 0));
             st.motion = m; st.writeDefaultValues = false;
             sm.defaultState = st;
-            ctrl.AddLayer(new AnimatorControllerLayer { name = name, defaultWeight = 1f, stateMachine = sm });   // WD off + only parameter curves: the pose is untouched
+            ctrl.AddLayer(new AnimatorControllerLayer { name = name, defaultWeight = 1f, stateMachine = sm, avatarMask = EmptyMask() });   // body masked out: parameters only
         }
 
         // turning the option off puts the avatar's own Base controller (or VRChat's default) back
