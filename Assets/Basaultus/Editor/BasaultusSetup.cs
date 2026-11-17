@@ -109,6 +109,15 @@ namespace Basaultus.Pooltoy
             opt.vinylVoice = EditorGUILayout.Toggle("Vinyl voice toggle", opt.vinylVoice);
             opt.physBones = EditorGUILayout.Toggle("Pec + tail PhysBones", opt.physBones);
             opt.creakVolume = EditorGUILayout.Slider("Creak volume", opt.creakVolume, 0f, 1.5f);
+            opt.latexSkin = EditorGUILayout.Toggle(new GUIContent("Null drone latex skin toggle",
+                "Adds a Drone > Null Drone Latex toggle: glossy black latex instead of the grey vinyl, orange accents and the light underbelly " +
+                "kept, no printed face. Seams and wrinkles stay. Synced and saved."), opt.latexSkin);
+            opt.mouthRing = EditorGUILayout.Toggle(new GUIContent("Mouth ring toggle",
+                "Adds Drone > Mouth Ring: a rubber hole where the mouth is, with a thick rubber ring round the rim. Synced and saved."), opt.mouthRing);
+            opt.breathingGear = EditorGUILayout.Toggle(new GUIContent("Breathing gear toggle",
+                "Adds Drone > Breathing Gear: thick ribbed hoses from the sides of the snout over the shoulders to big twin tanks on the back. " +
+                "They follow your head and ride out with the inflation. Synced and saved."), opt.breathingGear);
+            opt.creakRange = EditorGUILayout.Slider(new GUIContent("Creak range (m)", "How far away other players can hear your limb creaks."), opt.creakRange, 5f, 40f);
 
             opt.eyeView = EditorGUILayout.Toggle(new GUIContent("Printed Eye View toggle (VR)",
                 "Adds a menu toggle (off by default) that makes each eye see from the printed eye on that side of the snout, looking " +
@@ -192,6 +201,10 @@ namespace Basaultus.Pooltoy
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
             public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
+            public float creakRange = 20f;           // how far away limb creaks can be heard (m)
+            public bool latexSkin = true;            // "Null Drone Latex" skin toggle (synced, saved)
+            public bool mouthRing = true;            // Drone > Mouth Ring toggle (rubber hole + ring, synced, saved)
+            public bool breathingGear = true;        // Drone > Breathing Gear toggle (hoses + twin tanks, synced, saved)
             public bool eyeView = true;              // "Printed Eye View" menu toggle (off by default in game)
             public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
             public bool blindness = true;            // "Blindness" menu toggle (off by default in game)
@@ -215,6 +228,7 @@ namespace Basaultus.Pooltoy
         const string P_EyeView = "BAS_EyeView";      // local: Printed Eye View on
         const string P_EyeViewTest = "BAS_EyeViewTest";  // local: Printed Eye View desktop test (left printed eye)
         const string P_Blind = "BAS_Blind";          // local: Blindness on
+        const string P_Latex = "BAS_LatexSkin";      // synced + saved: null drone latex skin
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
 
@@ -266,6 +280,9 @@ namespace Basaultus.Pooltoy
             Tex(Root + "/Textures/Basaultus_Normal.png", false, true);
             Tex(Root + "/Textures/Basaultus_Mask.png", false, false);
             Tex(Root + "/Textures/Basaultus_MetallicSmoothness.png", false, false);
+            Tex(Root + "/Textures/Basaultus_Latex_BaseColor.png", true, false);
+            Tex(Root + "/Textures/Basaultus_Latex_Mask.png", false, false);
+            Tex(Root + "/Textures/Basaultus_Latex_MetallicSmoothness.png", false, false);
             foreach (var guid in AssetDatabase.FindAssets("t:AudioClip", new[] { Root + "/Sounds" }))
             {
                 var ai = AssetImporter.GetAtPath(AssetDatabase.GUIDToAssetPath(guid)) as AudioImporter;
@@ -509,6 +526,7 @@ namespace Basaultus.Pooltoy
             Step("material and textures");
             var mat = BuildMaterial();
             if (mat != null) AssignMaterial(body, mat);
+            var latexMat = o.latexSkin && mat != null ? BuildLatexMaterial(mat) : null;
 
             Step("pec + tail PhysBones");
             if (o.physBones) AddPhysBones(anim, sys, s);
@@ -619,7 +637,7 @@ namespace Basaultus.Pooltoy
                     r.allowSelf = true; r.allowOthers = false; r.localOnly = false;
                     r.collisionTags = new List<string> { "BasLimb" + k };
                     r.advancedParameters = ContactReceiver.AdvancedParameter.SenderVelocity;
-                    limbAudio[k] = MakeAudio(NewNode(Prefix + "Audio_" + k, palm[k], palm[k].position, root.rotation), 4f, 10f, s);
+                    limbAudio[k] = MakeAudio(NewNode(Prefix + "Audio_" + k, palm[k], palm[k].position, root.rotation), 4f, o.creakRange, s, 2f * s);
                 }
             }
 
@@ -631,6 +649,9 @@ namespace Basaultus.Pooltoy
             if (o.pump) { Step("pump, valve and hose"); rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers); }
             if (o.handles) Step("vinyl handles");
             var handles = o.handles ? BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers) : null;
+            GameObject mouthRing = null; SkinnedMeshRenderer gear = null;
+            if (o.mouthRing) { Step("mouth ring"); mouthRing = BuildMouthRing(root, visHead, right, up, fwd, s, xs); }
+            if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
 
             // ---- vision limiter (first person only)
             Step("vision limiter and vinyl voice");
@@ -675,9 +696,11 @@ namespace Basaultus.Pooltoy
             // ---- animator, parameters, menu
             Step("FX controller");
             var fx = GetOrCreateFX(desc);
-            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles);
+            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles, gear);
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
+            if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
+            if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null);
             Step("expression parameters and menu");
             BuildParameters(desc, o);
             BuildMenu(desc, o);
@@ -919,14 +942,16 @@ namespace Basaultus.Pooltoy
             r.collisionTags = tags;
         }
 
-        static AudioSource MakeAudio(GameObject go, float gain, float far, float s)
+        static AudioSource MakeAudio(GameObject go, float gain, float far, float s, float near = -1f)
         {
+            float vrcNear = near > 0f ? Mathf.Min(near, far * 0.5f) : 0.3f * s;   // unchanged for every other sound
+            if (near <= 0f) near = 0.5f * s;
             var a = Undo.AddComponent<AudioSource>(go);
             a.playOnAwake = false; a.loop = false; a.spatialBlend = 1f; a.dopplerLevel = 0f;
-            a.rolloffMode = AudioRolloffMode.Logarithmic; a.minDistance = 0.5f * s; a.maxDistance = far; a.volume = 1f;
+            a.rolloffMode = AudioRolloffMode.Logarithmic; a.minDistance = near; a.maxDistance = far; a.volume = 1f;
             var spat = Undo.AddComponent<VRCSpatialAudioSource>(go);
             var so = new SerializedObject(spat);
-            SetFloat(so, "Gain", gain); SetFloat(so, "Far", far); SetFloat(so, "Near", 0.3f * s);
+            SetFloat(so, "Gain", gain); SetFloat(so, "Far", far); SetFloat(so, "Near", vrcNear);
             SetBool(so, "EnableSpatialization", true);
             so.ApplyModifiedPropertiesWithoutUndo();
             return a;
@@ -1071,6 +1096,76 @@ namespace Basaultus.Pooltoy
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssetIfDirty(mat);
             return mat;
+        }
+
+        // the null drone latex skin: the vinyl material's settings (squish included), latex colours, a little glossier
+        static Material BuildLatexMaterial(Material vinyl)
+        {
+            string path = Folder("Generated") + "/Basaultus_Latex.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null) { mat = new Material(vinyl); AssetDatabase.CreateAsset(mat, path); }
+            mat.shader = vinyl.shader;
+            mat.CopyPropertiesFromMaterial(vinyl);
+            mat.SetTexture("_MainTex", Tex2D(Root + "/Textures/Basaultus_Latex_BaseColor.png", true, false));
+            mat.SetTexture("_MaskMap", Tex2D(Root + "/Textures/Basaultus_Latex_Mask.png", false, false));
+            if (mat.HasProperty("_Clearcoat")) mat.SetFloat("_Clearcoat", 0.6f);
+            if (mat.HasProperty("_ClearcoatSmoothness")) mat.SetFloat("_ClearcoatSmoothness", 0.96f);
+            if (mat.HasProperty("_SpecStrength")) mat.SetFloat("_SpecStrength", 1.25f);
+            EditorUtility.SetDirty(mat);
+            AssetDatabase.SaveAssetIfDirty(mat);
+            return mat;
+        }
+
+        // clip with object-reference curves (material swaps), held for one frame
+        static AnimationClip ObjClip(string name, params (string path, Type type, string prop, UnityEngine.Object value)[] refs)
+        {
+            string path = Folder("Generated") + "/" + name + ".anim";
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+            if (clip == null) { clip = new AnimationClip(); AssetDatabase.CreateAsset(clip, path); }
+            clip.ClearCurves();
+            foreach (var bnd in AnimationUtility.GetObjectReferenceCurveBindings(clip)) AnimationUtility.SetObjectReferenceCurve(clip, bnd, null);
+            foreach (var (p, t, prop, val) in refs)
+                AnimationUtility.SetObjectReferenceCurve(clip, EditorCurveBinding.PPtrCurve(p, t, prop),
+                    new[] { new ObjectReferenceKeyframe { time = 0f, value = val }, new ObjectReferenceKeyframe { time = 1f / 60f, value = val } });
+            EditorUtility.SetDirty(clip);
+            return clip;
+        }
+
+        // vinyl <-> latex: swaps every material slot on the body (and the Printed Eye View head copy's texture material)
+        static void BuildSkinLayer(AnimatorController fx, Transform root, SkinnedMeshRenderer body, Material vinyl, Material latex, GameObject eyeView)
+        {
+            Step("FX: skin layer");
+            Param(fx, P_Latex, AnimatorControllerParameterType.Bool);
+            string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
+            int slots = Mathf.Max(1, body.sharedMaterials.Length);
+            var v = new List<(string, Type, string, UnityEngine.Object)>(); var l = new List<(string, Type, string, UnityEngine.Object)>();
+            for (int i = 0; i < slots; i++)
+            {
+                v.Add((Path(body.transform), typeof(SkinnedMeshRenderer), $"m_Materials.Array.data[{i}]", vinyl));
+                l.Add((Path(body.transform), typeof(SkinnedMeshRenderer), $"m_Materials.Array.data[{i}]", latex));
+            }
+            var head = eyeView != null ? eyeView.transform.Find(Prefix + "EyeViewHead") : null;
+            var headSmr = head != null ? head.GetComponent<SkinnedMeshRenderer>() : null;
+            if (headSmr != null && headSmr.sharedMaterial != null)
+            {
+                string hp = AssetDatabase.GetAssetPath(headSmr.sharedMaterial);
+                string lp = hp.Replace(".mat", "Latex.mat");
+                var hl = AssetDatabase.LoadAssetAtPath<Material>(lp);
+                if (hl == null) { hl = new Material(headSmr.sharedMaterial); AssetDatabase.CreateAsset(hl, lp); }
+                hl.CopyPropertiesFromMaterial(headSmr.sharedMaterial);
+                hl.SetTexture("_MainTex", latex.GetTexture("_MainTex"));
+                EditorUtility.SetDirty(hl);
+                v.Add((Path(head), typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]", headSmr.sharedMaterial));
+                l.Add((Path(head), typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]", hl));
+            }
+            var cv = ObjClip("BAS_Skin_Vinyl", v.ToArray());
+            var cl = ObjClip("BAS_Skin_Latex", l.ToArray());
+            var sm = NewLayer(fx, "BAS Skin");
+            var sV = St(sm, "Vinyl", cv, 300, 0);
+            var sL = St(sm, "Null Drone Latex", cl, 300, 120);
+            sm.defaultState = sV;
+            Tr(sV, sL).AddCondition(AnimatorConditionMode.If, 0f, P_Latex);
+            Tr(sL, sV).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Latex);
         }
 
         // loads a texture as Texture2D; if it was imported as a Cube (or with the wrong type) it is re-imported first
@@ -1248,7 +1343,7 @@ namespace Basaultus.Pooltoy
 
         static void BuildLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, List<(Transform proxy, float strength)> weighted,
                                 Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio,
-                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers, SkinnedMeshRenderer handles)
+                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers, SkinnedMeshRenderer handles, SkinnedMeshRenderer gear = null)
         {
             RemoveBasLayers(fx);
             Param(fx, P_RestrictOn, AnimatorControllerParameterType.Bool);
@@ -1403,10 +1498,11 @@ namespace Basaultus.Pooltoy
                         k0.Add((mp, typeof(Transform), "m_LocalPosition.x", l0.x)); k0.Add((mp, typeof(Transform), "m_LocalPosition.y", l0.y)); k0.Add((mp, typeof(Transform), "m_LocalPosition.z", l0.z));
                         k1.Add((mp, typeof(Transform), "m_LocalPosition.x", l1.x)); k1.Add((mp, typeof(Transform), "m_LocalPosition.y", l1.y)); k1.Add((mp, typeof(Transform), "m_LocalPosition.z", l1.z));
                     }
-                if (handles != null)
+                foreach (var extra in new[] { handles, gear })
                 {
-                    k0.Add((Path(handles.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 0f));
-                    k1.Add((Path(handles.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 100f));
+                    if (extra == null) continue;
+                    k0.Add((Path(extra.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 0f));
+                    k1.Add((Path(extra.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 100f));
                 }
                 var i0 = Clip("BAS_Inflate_0", k0.ToArray());
                 var i1 = Clip("BAS_Inflate_100", k1.ToArray());
@@ -1512,6 +1608,12 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.latexSkin)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Latex, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
+            if (o.mouthRing)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_MouthRing, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
+            if (o.breathingGear)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Gear, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.blindness)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Blind, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
             if (o.eyeView)   // local only: nobody else needs it, and it always starts off
@@ -1540,36 +1642,38 @@ namespace Basaultus.Pooltoy
             string subPath = gen + "/BAS_Menu.asset";
             var sub = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(subPath);
             if (sub == null) { sub = ScriptableObject.CreateInstance<VRCExpressionsMenu>(); AssetDatabase.CreateAsset(sub, subPath); }
+            VRCExpressionsMenu.Control Toggle(string label, string param) => new VRCExpressionsMenu.Control
+                { name = label, type = VRCExpressionsMenu.Control.ControlType.Toggle, parameter = new VRCExpressionsMenu.Control.Parameter { name = param }, value = 1f };
+            VRCExpressionsMenu.Control Sub(string label, string asset, List<VRCExpressionsMenu.Control> controls)
+            {
+                string pth = gen + "/" + asset + ".asset";
+                var m = AssetDatabase.LoadAssetAtPath<VRCExpressionsMenu>(pth);
+                if (m == null) { m = ScriptableObject.CreateInstance<VRCExpressionsMenu>(); AssetDatabase.CreateAsset(m, pth); }
+                m.controls = controls;
+                EditorUtility.SetDirty(m);
+                return new VRCExpressionsMenu.Control { name = label, type = VRCExpressionsMenu.Control.ControlType.SubMenu, subMenu = m };
+            }
             sub.controls = new List<VRCExpressionsMenu.Control>
             {
-                new VRCExpressionsMenu.Control { name = "Restrict Limbs", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_RestrictOn }, value = 1f },
+                Toggle("Restrict Limbs", P_RestrictOn),
                 new VRCExpressionsMenu.Control { name = "Restriction Amount", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Restrict } } },
             };
             if (o.pump)
-            {
-                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Show Pump", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_PumpOut }, value = 1f });
-                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Place Pump", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_PumpPlaced }, value = 1f });
-            }
+                sub.controls.Add(Sub("Pump", "BAS_Menu_Pump", new List<VRCExpressionsMenu.Control> { Toggle("Show Pump", P_PumpOut), Toggle("Place Pump", P_PumpPlaced) }));
             else
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } });
-            if (o.vinylVoice)
-                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Vinyl Voice", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Voice }, value = 1f });
-            if (o.eyeView)
-            {
-                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Printed Eye View", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_EyeView }, value = 1f });
-                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Eye View (Desktop Test)", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_EyeViewTest }, value = 1f });
-            }
-            if (o.blindness)
-                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Blindness", type = VRCExpressionsMenu.Control.ControlType.Toggle,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Blind }, value = 1f });
+            if (o.vinylVoice) sub.controls.Add(Toggle("Vinyl Voice", P_Voice));
+            var drone = new List<VRCExpressionsMenu.Control>();
+            if (o.latexSkin) drone.Add(Toggle("Null Drone Latex", P_Latex));
+            if (o.mouthRing) drone.Add(Toggle("Mouth Ring", P_MouthRing));
+            if (o.breathingGear) drone.Add(Toggle("Breathing Gear", P_Gear));
+            if (drone.Count > 0) sub.controls.Add(Sub("Drone", "BAS_Menu_Drone", drone));
+            var vision = new List<VRCExpressionsMenu.Control>();
+            if (o.eyeView) { vision.Add(Toggle("Printed Eye View", P_EyeView)); vision.Add(Toggle("Eye View (Desktop Test)", P_EyeViewTest)); }
+            if (o.blindness) vision.Add(Toggle("Blindness", P_Blind));
+            if (vision.Count > 0) sub.controls.Add(Sub("Vision", "BAS_Menu_Vision", vision));
             EditorUtility.SetDirty(sub);
 
             var menu = desc.expressionsMenu;

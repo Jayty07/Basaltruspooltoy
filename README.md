@@ -6,7 +6,7 @@ A vinyl pooltoy version of Basaultus with:
 - **Pump and valve inflation:** other players pump you up with a floor pump (hose to the belly valve). The only way to let the air out is opening the belly valve. Inflating also restricts you. Uses the `MuscleInflate` blend shape: muscles flatten against each other instead of clipping through, and the head stays visible.
 - **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
 - **Nose squeak** when the nose is touched (a real squeaker recording, in three takes).
-- **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
+- **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move, audible up to 20 m away (*Creak range* in the setup window).
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
 - **Vinyl handles** on the upper arms, thighs, back and tail: molded loops on bevelled base plates (like pool-float handles). Each one sits on clean vinyl, its base plate is draped onto the measured surface, and it moves as one rigid piece. Where two bones share the vinyl under it, its mount follows a blend of both, so it never bends with the body's weight paint. It rides out with the inflation and stays flush. Other players can grab them; the grip gives slightly.
@@ -41,15 +41,26 @@ The build works on copies of any FX controller, expression parameters and menu y
 
 ## Expression menu: Basaultus
 
+The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays under VRChat's 8-controls-per-page limit.
+
 | Control | Type | What it does |
 |---|---|---|
 | Restrict Limbs | Toggle | Turns the limb restriction on or off. |
 | Restriction Amount | Radial | How strong the restriction is while it's on, from 0% to 100%. Defaults to 100% and is saved. |
-| Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
-| Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
+| Pump ▸ Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
+| Pump ▸ Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
-| Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
-| Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
+| Drone ▸ Null Drone Latex | Toggle | Glossy black latex instead of the grey vinyl. The printed face is gone; the orange markings, orange horn and light underbelly stay, and so do the seams and wrinkles. Synced and saved. |
+| Drone ▸ Mouth Ring | Toggle | A rubber hole where the mouth is, with a thick rubber ring round the rim. You can see into it. Synced and saved. |
+| Drone ▸ Breathing Gear | Toggle | Thick ribbed hoses from the sides of the snout, over the shoulders, to big twin tanks on the back. Synced and saved. See below. |
+| Vision ▸ Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
+| Vision ▸ Eye View (Desktop Test) | Toggle | Shows the Printed Eye View on desktop, for checking it. |
+| Vision ▸ Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
+
+### Null drone gear
+- **Latex skin:** swaps every body material slot to `Basaultus_Latex` (same shader and squish, latex textures, a bit glossier). The head copy used by Printed Eye View swaps too.
+- **Mouth ring:** the hole has real depth without cutting the mesh. A stencil marker on the snout lets a dark rubber throat (about 4 cm deep) show through the vinyl. The ring rides on the head, so in first person it's hidden like the rest of your head.
+- **Breathing gear:** the hoses are skinned to the body bones under them, so they follow head turns and shrugs. The tanks stand off the upper back on brackets, behind the spine spikes and between the back handles, clear of the stowed pump. Hoses, tanks and brackets all ride out with the inflation. Very large head turns can still push a hose into the shoulder.
 
 ### Pump and valve
 
@@ -108,7 +119,8 @@ Limits:
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
 | PhysBones | 12 (pecs, tail, pump handle + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |
-| Skinned meshes | 3 (body, hose, handles) |
+| Skinned meshes | 4 (body, hose, handles, breathing gear) |
+| Mesh renderers | 1 for the mouth ring (3 materials), plus the Printed Eye View / Blindness spheres |
 | Particle systems | 1 (valve air) |
 | Lights | 1 while Printed Eye View or Blindness is on (depth light; 2 with both on), otherwise 0 |
 
@@ -133,11 +145,13 @@ Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRC
 ```
 Assets/Basaultus/
   Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape)
-  Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
-  Shaders/    Pooltoy Vinyl Squish, Vision Limit
+  Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096;
+              Latex_BaseColor / Latex_Mask / Latex_MetallicSmoothness for the null drone skin
+  Shaders/    Pooltoy Vinyl Squish, Vision Limit, Printed Eye View, Blindness, Rubber Hole (portal + inside)
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
   Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured
-              handle surfaces), BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
+              handle surfaces), BasaultusGear.cs + BasaultusGearData.cs (mouth ring, hoses, tanks), BasaultusEyeView.cs,
+              BasaultusBlindness.cs, BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
 ```
