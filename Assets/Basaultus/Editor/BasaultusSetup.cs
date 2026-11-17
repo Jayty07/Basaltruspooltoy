@@ -37,6 +37,7 @@ namespace Basaultus.Pooltoy
         static void Open() => GetWindow<BasaultusSetupWindow>("Basaultus Setup");
 
         string lastStuck;
+        int eyePreview;
 
         void OnEnable()
         {
@@ -155,13 +156,23 @@ namespace Basaultus.Pooltoy
                 if (GUILayout.Button("Remove test hands")) { BasaultusPumpTester.RemoveHands(); BasaultusSquishTester.RemoveSpheres(); }
                 if (GUILayout.Button("Open Pump Tester")) BasaultusPumpTester.Open(avatar);
             }
+            EditorGUILayout.HelpBox("First-person effects (Printed Eye View, Blindness) only draw for a camera inside your head, and Unity's Game " +
+                "view normally shows the scene camera. Add the test camera, enter Play mode with Gesture Manager or Av3Emulator, and turn the " +
+                "effect on from the menu. Desktop has no separate eyes, so pick Left or Right eye to preview Printed Eye View.", MessageType.None);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Add first-person test camera")) BasaultusBuilder.AddTestCamera(avatar);
+                if (GUILayout.Button("Remove test camera")) BasaultusBuilder.RemoveTestCamera();
+            }
+            int ep = EditorGUILayout.Popup("Eye view preview", eyePreview, new[] { "Off", "Left eye", "Right eye" });
+            if (ep != eyePreview) { eyePreview = ep; BasaultusBuilder.SetEyePreview(ep); }
 
             EditorGUILayout.Space();
             using (new EditorGUI.DisabledScope(avatar == null || body == null))
             {
                 if (GUILayout.Button("Step 3 - Build / Rebuild all systems", GUILayout.Height(32)))
                 {
-                    lastStuck = null;
+                    lastStuck = null; eyePreview = 0;           // Build resets the eye view preview
                     BasaultusBuilder.Build(avatar, body, opt);
                 }
                 if (GUILayout.Button("Remove systems"))
@@ -202,6 +213,7 @@ namespace Basaultus.Pooltoy
         const string P_RestrictOn = "BAS_RestrictOn";
         const string P_WalkOn = "BAS_WalkPulseOn", P_WalkOff = "BAS_WalkPulseOff";   // local: slow-walk phase speeds (animated parameters)
         const string P_EyeView = "BAS_EyeView";      // local: Printed Eye View on
+        const string P_EyeViewTest = "BAS_EyeViewTest";  // local: Printed Eye View desktop test (left printed eye)
         const string P_Blind = "BAS_Blind";          // local: Blindness on
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
@@ -1503,7 +1515,10 @@ namespace Basaultus.Pooltoy
             if (o.blindness)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Blind, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
             if (o.eyeView)   // local only: nobody else needs it, and it always starts off
+            {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_EyeView, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_EyeViewTest, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
+            }
             if (o.pump)
             {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpOut, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
@@ -1546,8 +1561,12 @@ namespace Basaultus.Pooltoy
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Vinyl Voice", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Voice }, value = 1f });
             if (o.eyeView)
+            {
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Printed Eye View", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_EyeView }, value = 1f });
+                sub.controls.Add(new VRCExpressionsMenu.Control { name = "Eye View (Desktop Test)", type = VRCExpressionsMenu.Control.ControlType.Toggle,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = P_EyeViewTest }, value = 1f });
+            }
             if (o.blindness)
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Blindness", type = VRCExpressionsMenu.Control.ControlType.Toggle,
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Blind }, value = 1f });

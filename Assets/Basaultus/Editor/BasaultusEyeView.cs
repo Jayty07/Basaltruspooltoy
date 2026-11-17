@@ -181,15 +181,80 @@ namespace Basaultus.Pooltoy
                 offCurves.Add((Path(hideChop.transform), typeof(VRCHeadChop), "m_Enabled", 1f));
                 onCurves.Add((Path(hideChop.transform), typeof(VRCHeadChop), "m_Enabled", 0f));
             }
+            // desktop test: same as on, plus Desktop Preview (left printed eye) on both renderers, since desktop has no
+            // separate eyes and the effect otherwise does nothing there
+            var testCurves = new List<(string, System.Type, string, float)>(onCurves);
+            var sphere = eyeView.transform.Find(Prefix + "EyeViewSphere");
+            var head = eyeView.transform.Find(Prefix + "EyeViewHead");
+            foreach (var (r, type) in new[] { (sphere, typeof(MeshRenderer)), (head, typeof(SkinnedMeshRenderer)) })
+            {
+                if (r == null) continue;
+                offCurves.Add((Path(r), type, "material._DesktopPreview", 0f));
+                onCurves.Add((Path(r), type, "material._DesktopPreview", 0f));
+                testCurves.Add((Path(r), type, "material._DesktopPreview", 1f));
+            }
+            Param(fx, P_EyeViewTest, AnimatorControllerParameterType.Bool);
             var off = Clip("BAS_EyeView_Off", offCurves.ToArray());
             var on = Clip("BAS_EyeView_On", onCurves.ToArray());
+            var test = Clip("BAS_EyeView_DesktopTest", testCurves.ToArray());
             var sm = NewLayer(fx, "BAS Eye View");
             var sOff = St(sm, "Off", off, 300, 0);
             var sOn = St(sm, "On (local)", on, 300, 120);
+            var sTest = St(sm, "Desktop Test (local)", test, 560, 60);
             sm.defaultState = sOff;
+            var t0 = Tr(sOff, sTest); t0.AddCondition(AnimatorConditionMode.If, 0f, P_EyeViewTest); t0.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
             var t1 = Tr(sOff, sOn); t1.AddCondition(AnimatorConditionMode.If, 0f, P_EyeView); t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
+            Tr(sOn, sTest).AddCondition(AnimatorConditionMode.If, 0f, P_EyeViewTest);
             Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, P_EyeView);
             Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
+            var t2 = Tr(sTest, sOn); t2.AddCondition(AnimatorConditionMode.IfNot, 0f, P_EyeViewTest); t2.AddCondition(AnimatorConditionMode.If, 0f, P_EyeView);
+            var t3 = Tr(sTest, sOff); t3.AddCondition(AnimatorConditionMode.IfNot, 0f, P_EyeViewTest); t3.AddCondition(AnimatorConditionMode.IfNot, 0f, P_EyeView);
+            Tr(sTest, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
+        }
+
+        // ---- editor testing: a camera at the avatar's eyes (Unity's Game view otherwise shows the scene camera, which is never
+        // inside your head, so first-person effects don't show), and the desktop preview switch on the two materials
+        const string TestCameraName = "BAS_TestCamera";
+
+        public static void AddTestCamera(VRCAvatarDescriptor desc)
+        {
+            if (desc == null) { Debug.LogWarning("[Basaultus] Pick the avatar first."); return; }
+            RemoveTestCamera();
+            var anim = desc.GetComponent<Animator>();
+            var head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+            var parent = head != null ? head : desc.transform;
+            var go = new GameObject(TestCameraName);
+            go.tag = "EditorOnly";                                     // never uploads
+            go.transform.SetParent(parent, false);
+            go.transform.position = desc.transform.TransformPoint(desc.ViewPosition);
+            go.transform.rotation = Quaternion.LookRotation(desc.transform.forward, desc.transform.up);
+            var ls = parent.lossyScale;
+            go.transform.localScale = new Vector3(1f / Mathf.Max(ls.x, 1e-6f), 1f / Mathf.Max(ls.y, 1e-6f), 1f / Mathf.Max(ls.z, 1e-6f));
+            var cam = go.AddComponent<Camera>();
+            cam.depth = 100f; cam.nearClipPlane = 0.01f; cam.farClipPlane = 1000f; cam.fieldOfView = 75f;
+            cam.depthTextureMode = DepthTextureMode.Depth;
+            Undo.RegisterCreatedObjectUndo(go, "Basaultus test camera");
+            Selection.activeGameObject = go;
+            Debug.Log("[Basaultus] Added a first-person test camera at the avatar's view position. Enter Play mode (with Gesture Manager or " +
+                      "Av3Emulator to use the menu); the Game view now looks through your avatar's eyes.");
+        }
+
+        public static void RemoveTestCamera()
+        {
+            foreach (var t in Object.FindObjectsOfType<Transform>(true).Where(x => x.name == TestCameraName).ToArray())
+                Undo.DestroyObjectImmediate(t.gameObject);
+        }
+
+        // 0 = off, 1 = left printed eye, 2 = right printed eye (Build resets it to off)
+        public static void SetEyePreview(int mode)
+        {
+            foreach (var n in new[] { "BAS_PrintedEyeView", "BAS_PrintedEyeHead" })
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(Root + "/Generated/" + n + ".mat");
+                if (m == null) continue;
+                m.SetFloat("_DesktopPreview", mode);
+                EditorUtility.SetDirty(m);
+            }
         }
     }
 }
