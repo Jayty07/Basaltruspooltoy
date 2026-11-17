@@ -4,7 +4,8 @@ A vinyl pooltoy version of Basaultus with:
 
 - **Restrict Limbs toggle and Restriction Amount dial:** limit the arms, legs and head, both visually and functionally (see below).
 - **Pump and valve inflation:** other players pump you up with a floor pump (hose to the belly valve). The only way to let the air out is opening the belly valve. Inflating also restricts you. Uses the `MuscleInflate` blend shape: muscles flatten against each other instead of clipping through, and the head stays visible.
-- **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
+- **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts). One contact receiver per body region, 8 touches each: up to 120 touches from other players (and world objects using VRChat's standard tags such as Weapon or Brush) plus 64 from your own hands, at once.
+- **World squish:** anything else pressing in dents the vinyl too: floors, walls, props, other avatars' tails and props (camera-depth based, see below). Menu toggle, on by default.
 - **Nose squeak** when the nose is touched (a real squeaker recording, in three takes).
 - **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move, audible up to 20 m away (*Creak range* in the setup window).
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
@@ -49,6 +50,7 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 | Restriction Amount | Radial | How strong the restriction is while it's on, from 0% to 100%. Defaults to 100% and is saved. |
 | Pump ▸ Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
 | Pump ▸ Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
+| World Squish | Toggle | Anything without a contact (world, other avatars' meshes) dents the vinyl. On by default, synced and saved. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 | Drone ▸ Null Drone Latex | Toggle | Glossy black latex instead of the grey vinyl. The printed face is gone; the orange markings, orange horn and light underbelly stay, and so do the seams and wrinkles. Synced and saved. |
 | Drone ▸ Mouth Ring | Toggle | A rubber hole where the mouth is, with a thick rubber ring round the rim. You can see into it. Synced and saved. |
@@ -63,6 +65,11 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 - **Mouth ring:** the hole has real depth without cutting the mesh. A stencil marker on the snout lets a dark rubber throat (about 5 cm deep, its rim tucked under the ring) show through the vinyl. The ring rides on the head, so in first person it's hidden like the rest of your head.
 - **Drool:** one clear, glossy strand starts as a little puddle deep in the throat, runs up its lower wall, wraps over the bottom of the ring, then hangs from its lip as a thin strand with a drop at the end. The strand is a PhysBone (one extra): it hangs with gravity, swings and stretches a little when you move your head, and others can grab it.
 - **Breathing gear:** each hose plugs into a rubber port on the side of the snout, and its first 9 cm move only with your head. The rest is skinned to the body bones under them, so they follow head turns and shrugs. The tanks stand off the upper back on brackets, behind the spine spikes and between the back handles, clear of the stowed pump. Hoses, tanks and brackets all ride out with the inflation. Very large head turns can still push a hose into the shoulder.
+
+### Touch and world squish
+- **More touches at once:** VRChat's Material Contacts give each receiver only its 8 nearest touches. So the body has a receiver per region: head, chest, belly, hips, each upper arm, forearm and hand, thigh and lower leg, and three on the tail. That's 15 for other players, plus 8 for your own hands, split so your right hand dents your left arm and the other way round. Each receiver rides the bone of its region, and the shader only runs a region's touches near that region, so the cost stays low.
+- **World squish:** contacts only exist on avatar hands, fingers, feet, heads and torsos (and on world objects whose creators added them), never on plain meshes. For everything else the shader uses the camera depth texture: where another surface sits just in front of the vinyl (within 5 cm), the vinyl there is pushed in. Each viewer's own view decides this, so it shows where the touching surface is between them and you. It doesn't show from directly side-on, and nobody sees it in mirrors. Both eyes in VR are checked together so they agree. Folds and crevices are left out so your own spikes and creases don't dent you. A tiny invisible shadow-casting light makes sure every world renders the depth texture; it costs a little GPU time for people near you, so the toggle turns both off.
+- **Tuning:** on the material, *Touch Range*, *Depth Squish Strength* and *Ignore Crevices Below AO*.
 
 ### Pump and valve
 
@@ -117,14 +124,14 @@ Limits:
 
 | Component | Count |
 |---|---|
-| Contacts | 16, plus 6 local-only ones that are active only while Blindness is on |
+| Contacts | 37 (23 touch-squish regions + 14 others), plus 6 local-only ones that are active only while Blindness is on. Above 32 counts as Very Poor for contacts; the lights already put the avatar there |
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
 | PhysBones | 13 (pecs, tail, pump handle, drool + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |
 | Skinned meshes | 4 (body, hose, handles, breathing gear) |
 | Mesh renderers | 1 for the mouth ring (3 materials), plus the Printed Eye View / Blindness spheres |
 | Particle systems | 1 (valve air) |
-| Lights | 1 while Printed Eye View or Blindness is on (depth light; 2 with both on), otherwise 0 |
+| Lights | 1 for World Squish (tiny invisible depth light, off with the toggle), +1 each while Printed Eye View or Blindness is on |
 
 Textures are 4K. To save VRAM, set the texture Max Size to 2048 in the import settings.
 

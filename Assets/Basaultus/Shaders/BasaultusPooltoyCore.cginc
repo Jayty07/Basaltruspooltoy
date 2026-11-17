@@ -13,14 +13,30 @@
 //   _VRChatContact_Data_NAME[9]       : x = owner playerId (int bits), y = matched-tag bit flags;
 //                                       y at index 8 = current number of targets (int bits)
 // Declared inline (same names as VRC_CONTACT_DECLARE) so the shader also compiles on older SDKs.
-// Two receivers feed it: BasSquishO (other players) and BasSquishS (your own hands).
+// One receiver per body region feeds it (BasaultusSquishRegions.cginc, generated): each brings its 8 nearest touches, so
+// up to 8 x regions touches at once. A region's receiver transform is scaled to the region's size, so the shader only
+// runs a region's touches for points near that region.
 // ---------------------------------------------------------------------------------------------
 #define BAS_CONTACT_BUFFER 9
 #define BAS_CONTACT_SELF 8
-uniform float4x4 _VRChatContact_Transforms_BasSquishO[BAS_CONTACT_BUFFER];
-uniform float4   _VRChatContact_Data_BasSquishO[BAS_CONTACT_BUFFER];
-uniform float4x4 _VRChatContact_Transforms_BasSquishS[BAS_CONTACT_BUFFER];
-uniform float4   _VRChatContact_Data_BasSquishS[BAS_CONTACT_BUFFER];
+#include "BasaultusSquishRegions.cginc"
+#define BAS_REGION_DECLARE(N) uniform float4x4 _VRChatContact_Transforms_##N[BAS_CONTACT_BUFFER]; uniform float4 _VRChatContact_Data_##N[BAS_CONTACT_BUFFER];
+BAS_SQUISH_REGIONS_DECLARE
+// region gate: [8] = the receiver's own transform (its scale = the region's reach); unscaled (1) or missing -> no gate
+#define BAS_REGION_APPLY(N, p, n, acc) \
+    { \
+        int cnt_ = min(asint(_VRChatContact_Data_##N[BAS_CONTACT_SELF].y), 8); \
+        if (cnt_ > 0) \
+        { \
+            float4x4 rm_ = _VRChatContact_Transforms_##N[BAS_CONTACT_SELF]; \
+            float rb_ = length(float3(rm_._m00, rm_._m10, rm_._m20)); \
+            bool gate_ = rb_ > 0.05 && abs(rb_ - 1.0) > 0.002; \
+            if (!gate_ || distance(p, float3(rm_._m03, rm_._m13, rm_._m23)) < rb_ * 1.15 + 0.1) \
+            { \
+                [loop] for (int k_ = 0; k_ < cnt_; k_++) DentFromShape(_VRChatContact_Transforms_##N[k_], p, n, acc); \
+            } \
+        } \
+    }
 
 sampler2D _MainTex; float4 _MainTex_ST; float4 _Color;
 sampler2D _BumpMap; float _BumpScale;
@@ -33,6 +49,8 @@ float _RimStrength, _MinLight, _Wrap;
 float _Squish, _SquishStrength, _SquishRadiusScale, _SquishUseContactScale, _SquishFixedRadius;
 float _SquishMinRadius, _SquishMaxRadius, _SquishSkirt, _SquishSkirtDepth, _SquishMaxDepth;
 float _SquishBulge, _SquishCapsule, _SquishShade, _SquishDebug;
+float _DepthSquish, _DepthSquishRange, _DepthSquishStrength, _DepthSquishAOMin;
+uniform float _VRChatMirrorMode;
 
 struct DentAccum
 {
@@ -110,24 +128,63 @@ DentAccum ComputeDents(float3 wpos, float3 wnrm)
     DentAccum acc = DentInit();
     #if !defined(BAS_NO_SQUISH)
     if (_Squish < 0.5) return acc;
-    int cO = min(asint(_VRChatContact_Data_BasSquishO[BAS_CONTACT_SELF].y), 8);
-    int cS = min(asint(_VRChatContact_Data_BasSquishS[BAS_CONTACT_SELF].y), 8);
-    [loop] for (int i = 0; i < 8; i++)
-    {
-        if (i >= cO) break;
-        DentFromShape(_VRChatContact_Transforms_BasSquishO[i], wpos, wnrm, acc);
-    }
-    [loop] for (int j = 0; j < 8; j++)
-    {
-        if (j >= cS) break;
-        DentFromShape(_VRChatContact_Transforms_BasSquishS[j], wpos, wnrm, acc);
-    }
+    BAS_SQUISH_REGIONS_APPLY(wpos, wnrm, acc)
     acc.bulge = min(acc.bulge, _SquishMaxDepth * 0.3);
     #endif
     return acc;
 }
 
-// object-space vertex displacement shared by every pass
+// ---------------------------------------------------------------------------------------------
+// Depth squish: anything else pressing in (world props, floors, walls, other avatars' tails or props, anything without a
+// contact). Uses the camera depth texture: where some other surface sits just in front of a point on the body (closer to
+// the camera by less than the touch range), the body there is pushed in by about that much. Seen from every camera on
+// its own, both eyes in VR are checked together so they agree. Only in the visible passes (the depth texture itself is
+// drawn with the shadow-caster pass, which must not read it), never in mirrors (their depth isn't this camera's).
+// Crevices (low baked AO) are left out so the body's own folds and spikes don't dent it.
+// ---------------------------------------------------------------------------------------------
+UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+
+float BasRawDepth(float2 uv, int eye)
+{
+#if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED)
+    return UNITY_SAMPLE_TEX2DARRAY_LOD(_CameraDepthTexture, float3(uv, eye), 0).r;
+#else
+    #if defined(UNITY_SINGLE_PASS_STEREO)
+    uv = uv * float2(0.5, 1) + float2(0.5 * eye, 0);
+    #endif
+    return tex2Dlod(_CameraDepthTexture, float4(uv, 0, 0)).r;
+#endif
+}
+
+float BasDepthGapEye(float3 wpos, float3 wn, float4x4 vp, float3 cam, int eye)
+{
+    float3 toCam = cam - wpos;
+    float facing = dot(wn, toCam) / max(length(toCam), 1e-5);
+    if (facing < 0.05) return 0;
+    float4 cp = mul(vp, float4(wpos, 1));
+    if (cp.w <= 1e-3) return 0;
+    float2 uv = (cp.xy / cp.w) * float2(0.5, 0.5 * _ProjectionParams.x) + 0.5;
+    if (any(uv < 0.001) || any(uv > 0.999)) return 0;
+    float gap = cp.w - LinearEyeDepth(BasRawDepth(uv, eye));   // > 0: something sits in front of this point
+    float range = max(_DepthSquishRange, 0.005);
+    if (gap < 0.004 || gap > range) return 0;
+    return gap * (1 - smoothstep(range * 0.6, range, gap)) * saturate(facing * 3);
+}
+
+float DepthDent(float3 wpos, float3 wn, float ao)
+{
+    if (_DepthSquish < 0.5 || _Squish < 0.5 || _VRChatMirrorMode > 0.5) return 0;
+    float g;
+    #if defined(USING_STEREO_MATRICES)
+    g = max(BasDepthGapEye(wpos, wn, unity_StereoMatrixVP[0], unity_StereoWorldSpaceCameraPos[0], 0),
+            BasDepthGapEye(wpos, wn, unity_StereoMatrixVP[1], unity_StereoWorldSpaceCameraPos[1], 1));
+    #else
+    g = BasDepthGapEye(wpos, wn, UNITY_MATRIX_VP, _WorldSpaceCameraPos, 0);
+    #endif
+    return min(g, _SquishMaxDepth) * _DepthSquishStrength * smoothstep(_DepthSquishAOMin, _DepthSquishAOMin + 0.25, ao);
+}
+
+// object-space vertex displacement shared by every pass (contacts only)
 void ApplySquish(inout float4 vertex, inout float3 normal)
 {
     float3 wpos = mul(unity_ObjectToWorld, vertex).xyz;
@@ -142,6 +199,23 @@ void ApplySquish(inout float4 vertex, inout float3 normal)
         normal = normalize(mul(wn2, (float3x3)unity_ObjectToWorld));
     }
 }
+
+// visible passes: contact dents + depth dents; returns the depth dent (m) for shading
+float ApplySquishVisible(inout float4 vertex, inout float3 normal, float2 uv)
+{
+    float3 wpos0 = mul(unity_ObjectToWorld, vertex).xyz;
+    float3 wn0 = normalize(UnityObjectToWorldNormal(normal));
+    float ao = tex2Dlod(_MaskMap, float4(uv, 0, 0)).b;
+    float dd = DepthDent(wpos0, wn0, ao);
+    ApplySquish(vertex, normal);
+    if (dd > 1e-5)
+    {
+        float3 w = mul(unity_ObjectToWorld, vertex).xyz - wn0 * dd;
+        vertex.xyz = mul(unity_WorldToObject, float4(w, 1)).xyz;
+    }
+    return dd;
+}
+
 
 // ---------------------------------------------------------------------------------------------
 // Vinyl BRDF

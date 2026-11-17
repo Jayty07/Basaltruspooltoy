@@ -15,8 +15,8 @@ namespace Basaultus.Pooltoy
     public static class BasaultusSquishTester
     {
         const string SphereName = "BAS_SquishTester";
-        static readonly int TransformsO = Shader.PropertyToID("_VRChatContact_Transforms_BasSquishO");
-        static readonly int DataO = Shader.PropertyToID("_VRChatContact_Data_BasSquishO");
+        static readonly int TransformsO = Shader.PropertyToID("_VRChatContact_Transforms_BasSqChest");
+        static readonly int DataO = Shader.PropertyToID("_VRChatContact_Data_BasSqChest");
         static readonly List<Transform> spheres = new List<Transform>();
         static readonly List<Renderer> bodies = new List<Renderer>();
         static bool dirty = true, wasActive;

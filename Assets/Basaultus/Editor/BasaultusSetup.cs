@@ -110,7 +110,15 @@ namespace Basaultus.Pooltoy
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Features", EditorStyles.boldLabel);
-            opt.squish = EditorGUILayout.Toggle("Touch squish", opt.squish);
+            opt.squish = EditorGUILayout.Toggle(new GUIContent("Touch squish",
+                "Hands, fingers, feet, heads and bodies (yours and other players') dent the vinyl. One contact receiver per body region, " +
+                "8 touches each, so up to 184 touches at once."), opt.squish);
+            using (new EditorGUI.DisabledScope(!opt.squish))
+                opt.worldSquish = EditorGUILayout.Toggle(new GUIContent("World squish (menu toggle)",
+                    "Anything else pressing into you dents the vinyl too: floors, walls, props, other avatars' tails and props. Uses the camera " +
+                    "depth texture, so it's seen from each viewer's angle and works where the touching surface is between them and you. " +
+                    "Adds a tiny invisible shadow light (1 light for performance rank) so every world has a depth texture. On by default, " +
+                    "synced, saved; turn it off in the menu (World Squish)."), opt.worldSquish);
             opt.noseSqueak = EditorGUILayout.Toggle("Nose squeak", opt.noseSqueak);
             opt.limbCreaks = EditorGUILayout.Toggle("Limb vinyl creaks", opt.limbCreaks);
             opt.vinylVoice = EditorGUILayout.Toggle("Vinyl voice toggle", opt.vinylVoice);
@@ -230,6 +238,7 @@ namespace Basaultus.Pooltoy
             public bool handles = true, handleGrab = true;
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
+            public bool worldSquish = true;          // depth squish from anything (world, other avatars' meshes) + its depth light
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
             public float creakVolume = 1f;
         }
@@ -243,6 +252,7 @@ namespace Basaultus.Pooltoy
         const string P_EyeViewTest = "BAS_EyeViewTest";  // local: Printed Eye View desktop test (left printed eye)
         const string P_Blind = "BAS_Blind";          // local: Blindness on
         const string P_Latex = "BAS_LatexSkin";      // synced + saved: null drone latex skin
+        const string P_WorldSquish = "BAS_WorldSquish"; // synced + saved: depth squish from anything (on by default)
         const string P_Restrict = "BAS_Restriction", P_Inflate = "BAS_Inflate", P_Voice = "BAS_VinylVoice", P_Nose = "BAS_NoseTouch";
         static readonly string[] LimbKeys = { "HandL", "HandR", "FootL", "FootR" };
 
@@ -614,15 +624,7 @@ namespace Basaultus.Pooltoy
             var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
             var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
             Quaternion frameRot = Quaternion.LookRotation(fwd, up);
-            if (o.squish)
-            {
-                var c = root.position + up * (1.35f * s) - fwd * (1.9f * s);
-                var size = new Vector3(Mathf.Min(4.3f * s, 6f), Mathf.Min(3.0f * s, 6f), Mathf.Min(6.0f * s, 6f));
-                var ro = NewNode(Prefix + "SquishOthers", hips, c, frameRot);
-                var rs = NewNode(Prefix + "SquishSelf", hips, c, frameRot);
-                SquishReceiver(ro, "BasSquishO", size, false, true, new List<string> { "Hand", "Finger", "Foot", "Head", "Torso" }, body);
-                SquishReceiver(rs, "BasSquishS", size, true, false, new List<string> { "Hand", "Finger" }, body);
-            }
+            if (o.squish) BuildSquishRegions(root, proxies, hips, up, fwd, s, body);
             var nosePos = realHead.position + up * (0.184f * s) + fwd * (0.538f * s);
             var mouthPos = realHead.position + up * (0.07f * s) + fwd * (0.45f * s);
             AudioSource headAudio = null;
@@ -714,6 +716,7 @@ namespace Basaultus.Pooltoy
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
+            if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
             if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
             if (o.smoothWalkAnim) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");
@@ -943,6 +946,43 @@ namespace Basaultus.Pooltoy
         static void SetFloat(SerializedObject so, string n, float v) { var p = so.FindProperty(n); if (p != null) p.floatValue = v; }
         static void SetBool(SerializedObject so, string n, bool v) { var p = so.FindProperty(n); if (p != null) p.boolValue = v; }
 
+        // touch squish: one Material-Contact receiver per body region (BasaultusSquishData.cs), each sending its 8 nearest
+        // touches to the vinyl shader, so many more touches show at once. Each receiver rides the bone that moves its region;
+        // its transform is scaled to the region's reach, which the shader reads back to skip far-away regions.
+        // Other players (and world objects using VRChat's standard tags) on one set, your own hands on the other
+        // (your right hand dents your left arm and the other way round, so a hand never dents itself).
+        static readonly string[] WorldTouchTags = { "Weapon", "Shield", "Brush", "Projectile", "Ammunition", "Damage", "DamageBlunt", "DamageSharp", "Consumable", "ConsumableFood", "ConsumableDrink", "Dye" };
+        static void BuildSquishRegions(Transform root, Dictionary<Transform, Transform> proxies, Transform hips, Vector3 up, Vector3 fwd, float s, SkinnedMeshRenderer body)
+        {
+            var right = Vector3.Cross(up, fwd).normalized;
+            float xs = ModelXSign(root, right);
+            foreach (var reg in SquishRegions)
+            {
+                var bone = FindDeep(root, reg.bone);
+                if (bone != null && proxies.TryGetValue(bone, out var pv)) bone = pv;
+                if (bone == null) bone = hips;
+                var c = ModelPoint(root, right, up, fwd, s, xs, reg.centre);
+                var ax = ModelDir(right, up, fwd, xs, reg.axis);
+                var go = NewNode(Prefix + "Squish_" + reg.name, bone, c, Quaternion.FromToRotation(Vector3.up, ax));
+                float reach = Mathf.Max(reg.bound * 0.01f * s, 0.06f);
+                go.transform.localScale *= reach;                    // world scale = the region's reach (read by the shader)
+                var r = Undo.AddComponent<VRCContactReceiver>(go);
+                float rad = Mathf.Min((reg.radius + 10f) * 0.01f * s, 3f), len = Mathf.Min((2f * (reg.half + reg.radius) + 20f) * 0.01f * s, 6f);
+                if (reg.half < 0.5f) { r.shapeType = ContactBase.ShapeType.Sphere; r.radius = rad / reach; }
+                else { r.shapeType = ContactBase.ShapeType.Capsule; r.radius = rad / reach; r.height = Mathf.Max(len, 2f * rad) / reach; }
+                r.position = Vector3.zero; r.rotation = Quaternion.identity;
+                r.receiverType = ContactReceiver.ReceiverType.Proximity;
+                r.parameter = "";                                    // shader only, no animator parameter
+                r.separateShaderParameter = reg.name;
+                r.writeToMaterials = true;
+                r.shaderTargetRenderers = new Renderer[] { body };
+                r.allowSelf = reg.self; r.allowOthers = !reg.self; r.localOnly = false;
+                var tags = reg.tags.Split(',').ToList();
+                if (!reg.self) tags.AddRange(WorldTouchTags);
+                r.collisionTags = tags;
+            }
+        }
+
         static void SquishReceiver(GameObject go, string name, Vector3 size, bool self, bool others, List<string> tags, SkinnedMeshRenderer body)
         {
             var r = Undo.AddComponent<VRCContactReceiver>(go);
@@ -1111,6 +1151,25 @@ namespace Basaultus.Pooltoy
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssetIfDirty(mat);
             return mat;
+        }
+
+        // world squish: a tiny invisible shadow light (so every world renders a depth texture for the shader) and a layer that
+        // turns it and the shader's depth squish on/off together
+        static void BuildWorldSquish(AnimatorController fx, Transform root, SkinnedMeshRenderer body, Vector3 fwd, Vector3 up)
+        {
+            Step("world squish");
+            var holder = NewNode(Prefix + "WorldSquish", root, root.position, root.rotation);
+            DepthLight(holder.transform, "WorldSquishDepthLight", fwd, up);
+            Param(fx, P_WorldSquish, AnimatorControllerParameterType.Bool);
+            string hp = AnimationUtility.CalculateTransformPath(holder.transform, root), bp = AnimationUtility.CalculateTransformPath(body.transform, root);
+            var off = Clip("BAS_WorldSquish_Off", (hp, typeof(GameObject), "m_IsActive", 0f), (bp, typeof(SkinnedMeshRenderer), "material._DepthSquish", 0f));
+            var on = Clip("BAS_WorldSquish_On", (hp, typeof(GameObject), "m_IsActive", 1f), (bp, typeof(SkinnedMeshRenderer), "material._DepthSquish", 1f));
+            var sm = NewLayer(fx, "BAS World Squish");
+            var sOff = St(sm, "Off", off, 300, 0);
+            var sOn = St(sm, "On", on, 300, 120);
+            sm.defaultState = sOn;
+            Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, P_WorldSquish);
+            Tr(sOff, sOn).AddCondition(AnimatorConditionMode.If, 0f, P_WorldSquish);
         }
 
         // the null drone latex skin: the vinyl material's settings (squish included), latex colours, a little glossier
@@ -1623,6 +1682,8 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.squish && o.worldSquish)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_WorldSquish, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
             if (o.latexSkin)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Latex, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.mouthRing)
@@ -1682,6 +1743,7 @@ namespace Basaultus.Pooltoy
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } });
             if (o.vinylVoice) sub.controls.Add(Toggle("Vinyl Voice", P_Voice));
+            if (o.squish && o.worldSquish) sub.controls.Add(Toggle("World Squish", P_WorldSquish));
             var drone = new List<VRCExpressionsMenu.Control>();
             if (o.latexSkin) drone.Add(Toggle("Null Drone Latex", P_Latex));
             if (o.mouthRing) drone.Add(Toggle("Mouth Ring", P_MouthRing));

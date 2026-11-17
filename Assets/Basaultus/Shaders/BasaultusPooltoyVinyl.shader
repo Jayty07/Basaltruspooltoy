@@ -44,6 +44,11 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         _SquishCapsule ("Capsule Length Factor", Range(0, 1)) = 0.5
         _SquishShade ("Dent Shading", Range(0, 1)) = 0.6
         [Enum(Off,0,Dents,1,Sender Spheres,2)] _SquishDebug ("Debug View", Float) = 0
+        [Header(Depth Squish (anything without a contact))]
+        [Toggle] _DepthSquish ("Enable Depth Squish", Float) = 1
+        _DepthSquishRange ("Touch Range (m)", Range(0.01, 0.15)) = 0.05
+        _DepthSquishStrength ("Depth Squish Strength", Range(0, 1.5)) = 0.8
+        _DepthSquishAOMin ("Ignore Crevices Below AO", Range(0, 1)) = 0.5
     }
 
     SubShader
@@ -85,6 +90,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 vlight : TEXCOORD5;
                 SHADOW_COORDS(6)
                 UNITY_FOG_COORDS(7)
+                float dsink : TEXCOORD8;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -98,7 +104,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 o.nOrig = UnityObjectToWorldNormal(v.normal);
                 o.tOrig = float4(UnityObjectToWorldDir(v.tangent.xyz), v.tangent.w * unity_WorldTransformParams.w);
                 float3 nTmp = v.normal;
-                ApplySquish(v.vertex, nTmp);
+                o.dsink = ApplySquishVisible(v.vertex, nTmp, v.uv);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
@@ -124,6 +130,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 // per-pixel dent shading (smooth even on a coarse mesh)
                 float3 n0 = normalize(i.nOrig);
                 DentAccum dent = ComputeDents(i.posOrig, n0);
+                dent.sink = max(dent.sink, i.dsink);
                 float3 nGeo = normalize(n0 + dent.tilt);
                 float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
                 float3 B = cross(nGeo, T) * i.tOrig.w;
@@ -206,6 +213,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 posOrig : TEXCOORD4;
                 SHADOW_COORDS(5)
                 UNITY_FOG_COORDS(6)
+                float dsink : TEXCOORD7;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -219,7 +227,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 o.nOrig = UnityObjectToWorldNormal(v.normal);
                 o.tOrig = float4(UnityObjectToWorldDir(v.tangent.xyz), v.tangent.w * unity_WorldTransformParams.w);
                 float3 nTmp = v.normal;
-                ApplySquish(v.vertex, nTmp);
+                o.dsink = ApplySquishVisible(v.vertex, nTmp, v.uv);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
@@ -237,6 +245,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float smooth = saturate(mask.r * _Smoothness);
                 float3 n0 = normalize(i.nOrig);
                 DentAccum dent = ComputeDents(i.posOrig, n0);
+                dent.sink = max(dent.sink, i.dsink);
                 float3 nGeo = normalize(n0 + dent.tilt);
                 float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
                 float3 B = cross(nGeo, T) * i.tOrig.w;

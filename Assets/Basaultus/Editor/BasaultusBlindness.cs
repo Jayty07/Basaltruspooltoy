@@ -7,7 +7,7 @@
 //     sent only while that kind of body part moves faster than a threshold (contact Sender Velocity, one receiver per part),
 //     and rings from your own head while you talk (the built-in Voice parameter).
 // Everything here has its own receivers and parameters and only feeds the blindness overlay: the touch squish keeps its own
-// receivers (BasSquishO / BasSquishS) on the body, and neither affects the other. The whole rig sits on one object that's
+// receivers (BasSq*) on the body, and neither affects the other. The whole rig sits on one object that's
 // enabled only for the wearer while the toggle is on, so its contacts and depth light cost nothing otherwise.
 using System.Collections.Generic;
 using UnityEditor;
