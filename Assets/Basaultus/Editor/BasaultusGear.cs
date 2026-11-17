@@ -222,13 +222,13 @@ namespace Basaultus.Pooltoy
 
                 // ---- tank: a long cylinder with domed ends
                 var prof = new List<(float, float)>();
-                float capH = 0.42f * TankR;
-                for (int k = 0; k <= 6; k++) { float a = 0.5f * Mathf.PI * k / 6f; prof.Add((TankR * Mathf.Sin(a), h0 + capH * (1f - Mathf.Cos(a)))); }
-                for (int k = 6; k >= 0; k--) { float a = 0.5f * Mathf.PI * k / 6f; prof.Add((TankR * Mathf.Sin(a), h1 - capH * (1f - Mathf.Cos(a)))); }
+                float capH = 0.42f * TankRadius;
+                for (int k = 0; k <= 6; k++) { float a = 0.5f * Mathf.PI * k / 6f; prof.Add((TankRadius * Mathf.Sin(a), h0 + capH * (1f - Mathf.Cos(a)))); }
+                for (int k = 6; k >= 0; k--) { float a = 0.5f * Mathf.PI * k / 6f; prof.Add((TankRadius * Mathf.Sin(a), h1 - capH * (1f - Mathf.Cos(a)))); }
                 Lathe(0, tank, ax, prof.ToArray(), 32, rigid, TD);
                 // orange bands
                 foreach (float hb in new[] { h1 - 9f, h0 + 6f })
-                    Lathe(1, tank, ax, new[] { (TankR - 0.1f, hb), (TankR + 0.5f, hb + 0.35f), (TankR + 0.5f, hb + 2.05f), (TankR - 0.1f, hb + 2.4f) }, 32, rigid, TD);
+                    Lathe(1, tank, ax, new[] { (TankRadius - 0.1f, hb), (TankRadius + 0.5f, hb + 0.35f), (TankRadius + 0.5f, hb + 2.05f), (TankRadius - 0.1f, hb + 2.4f) }, 32, rigid, TD);
                 // valve on top (the hose plugs into it)
                 Lathe(2, tank, ax, new[] { (0f, h1 - 1f), (3.2f, h1 - 1f), (3.2f, h1 + 1.2f), (2.6f, h1 + 1.6f), (2.6f, h1 + 3.6f), (0f, h1 + 3.6f) }, 20, rigid, TD);
 

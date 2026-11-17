@@ -12,7 +12,7 @@ L.append("using UnityEngine;\n\nnamespace Basaultus.Pooltoy\n{\n    public stati
 L.append(f"        const float MouthHoleR = {HOLE_R}f, MouthRingR = {RING_R}f, MouthRingT = {RING_T}f, MouthHoleDepth = 4.0f;")
 L.append(f"        static readonly Vector3 MouthPos = {v3(mp)}, MouthNormal = {v3(mn)}, MouthAcross = {v3(mx)};")
 L.append(f"        static readonly float[] MouthH = {fa(MRH.reshape(-1), '{:.2f}f')};   // [x][y], 15 x 15, -7..7 cm")
-L.append(f"        const float TankR = {CAN_R}f, BracketR = {BRACKET_R}f, HoseR = {TUBE_R}f;")
+L.append(f"        const float TankRadius = {CAN_R}f, BracketR = {BRACKET_R}f, HoseR = {TUBE_R}f;")
 for side, nm in ((1, 'L'), (-1, 'R')):
     c = cans[side]
     L.append(f"        static readonly Vector3 Tank{nm} = {v3(c['c'])}, Tank{nm}Delta = {v3(c['delta'])};")
