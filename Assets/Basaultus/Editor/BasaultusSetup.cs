@@ -113,6 +113,9 @@ namespace Basaultus.Pooltoy
             opt.squish = EditorGUILayout.Toggle(new GUIContent("Touch squish",
                 "Hands, fingers, feet, heads and bodies (yours and other players') dent the vinyl. One contact receiver per body region, " +
                 "8 touches each, so up to 184 touches at once."), opt.squish);
+            opt.insideBlackout = EditorGUILayout.Toggle(new GUIContent("Black inside the body",
+                "When your camera goes inside your own body (anywhere but the head), your view goes black instead of seeing through the " +
+                "vinyl. Only your own first-person view; not in mirrors or the VRChat camera; off while Printed Eye View is on."), opt.insideBlackout);
             using (new EditorGUI.DisabledScope(!opt.squish))
                 opt.worldSquish = EditorGUILayout.Toggle(new GUIContent("World squish (menu toggle)",
                     "Anything else pressing into you dents the vinyl too: floors, walls, props, other avatars' tails and props. Uses the camera " +
@@ -238,6 +241,7 @@ namespace Basaultus.Pooltoy
             public bool handles = true, handleGrab = true;
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
+            public bool insideBlackout = true;       // your view goes black when your camera is inside the body (not the head)
             public bool worldSquish = true;          // depth squish from anything (world, other avatars' meshes) + its depth light
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
             public float creakVolume = 1f;
@@ -717,6 +721,7 @@ namespace Basaultus.Pooltoy
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
+            if (o.insideBlackout) BuildInsideBlackout(fx, root, body, o);
             if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
             if (o.smoothWalkAnim) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");
@@ -1151,6 +1156,28 @@ namespace Basaultus.Pooltoy
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssetIfDirty(mat);
             return mat;
+        }
+
+        // inside blackout: on for your own view only (IsLocal), off while Printed Eye View shows your head
+        static void BuildInsideBlackout(AnimatorController fx, Transform root, SkinnedMeshRenderer body, Options o)
+        {
+            Step("inside blackout");
+            Param(fx, "IsLocal", AnimatorControllerParameterType.Bool);
+            if (o.eyeView) Param(fx, P_EyeView, AnimatorControllerParameterType.Bool);
+            string bp = AnimationUtility.CalculateTransformPath(body.transform, root);
+            var off = Clip("BAS_InsideBlackout_Off", (bp, typeof(SkinnedMeshRenderer), "material._InsideBlackout", 0f));
+            var on = Clip("BAS_InsideBlackout_On", (bp, typeof(SkinnedMeshRenderer), "material._InsideBlackout", 1f));
+            var sm = NewLayer(fx, "BAS Inside Blackout");
+            var sOff = St(sm, "Off", off, 300, 0);
+            var sOn = St(sm, "On (local)", on, 300, 120);
+            sm.defaultState = sOff;
+            var t = Tr(sOff, sOn); t.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
+            if (o.eyeView)
+            {
+                t.AddCondition(AnimatorConditionMode.IfNot, 0f, P_EyeView);
+                Tr(sOn, sOff).AddCondition(AnimatorConditionMode.If, 0f, P_EyeView);
+            }
+            Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
         }
 
         // world squish: a tiny invisible shadow light (so every world renders a depth texture for the shader) and a layer that

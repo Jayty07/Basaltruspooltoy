@@ -49,6 +49,8 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         _DepthSquishRange ("Touch Range (m)", Range(0.01, 0.15)) = 0.05
         _DepthSquishStrength ("Depth Squish Strength", Range(0, 1.5)) = 0.8
         _DepthSquishAOMin ("Ignore Crevices Below AO", Range(0, 1)) = 0.5
+        [Header(Inside Blackout (set by the animator for your own view))]
+        [Toggle] _InsideBlackout ("Black Inside the Body", Float) = 0
     }
 
     SubShader
@@ -178,6 +180,46 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         }
 
         // ------------------------------------------------------------------ extra lights
+        // Inside blackout: the body's inside faces in solid black. From outside they're always behind the outer surface, so
+        // nothing shows; with the camera inside the body they're the nearest thing, so the view goes black instead of seeing
+        // through the vinyl. On only for your own first-person view (the animator sets _InsideBlackout locally); never in
+        // mirrors or the VRChat camera.
+        Pass
+        {
+            Name "INSIDE"
+            Tags { "LightMode"="ForwardBase" }
+            Cull Front
+            ZWrite On
+            ZTest LEqual
+            CGPROGRAM
+            #pragma target 4.5
+            #pragma vertex vertIn
+            #pragma fragment fragIn
+            #pragma multi_compile_instancing
+            #include "BasaultusPooltoyCore.cginc"
+            float _InsideBlackout;
+            uniform float _VRChatCameraMode;
+            struct appdataIn { float4 vertex : POSITION; float3 normal : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct v2fIn { float4 pos : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
+            v2fIn vertIn(appdataIn v)
+            {
+                v2fIn o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2fIn, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                if (_InsideBlackout < 0.5 || _VRChatMirrorMode > 0.5 || _VRChatCameraMode > 0.5)
+                {
+                    o.pos = float4(0, 0, 0, 1);          // off: every triangle collapses to a point and draws nothing
+                    return o;
+                }
+                ApplySquish(v.vertex, v.normal);
+                o.pos = UnityObjectToClipPos(v.vertex);
+                return o;
+            }
+            fixed4 fragIn(v2fIn i) : SV_Target { return fixed4(0, 0, 0, 1); }
+            ENDCG
+        }
+
         Pass
         {
             Name "FORWARD_DELTA"
