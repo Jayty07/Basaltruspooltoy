@@ -86,7 +86,9 @@ namespace Basaultus.Pooltoy
                 if (i >= 0) { ps[i].type = AnimatorControllerParameterType.Float; ps[i].defaultFloat = def; ctrl.parameters = ps; return; }
                 ctrl.AddParameter(new AnimatorControllerParameter { name = n, type = AnimatorControllerParameterType.Float, defaultFloat = def });
             }
-            AddFloat("BAS_LocoKeep", 1f - take); AddFloat("BAS_LocoTake", take);
+            AddFloat("BAS_LocoKeep", 1f - take); AddFloat("BAS_LocoTake", take); AddFloat("BAS_One", 1f);
+            if (!ctrl.parameters.Any(q => q.name == P_SlowWalk))
+                ctrl.AddParameter(new AnimatorControllerParameter { name = P_SlowWalk, type = AnimatorControllerParameterType.Bool, defaultBool = false });
             foreach (var p in LocoParams) { if (!ctrl.parameters.Any(q => q.name == p.raw)) AddFloat(p.raw, 0f); AddFloat(p.smooth, 0f); }
 
             BlendTree Map(string name, string input, float x0, float x1, string output, float y0, float y1)
@@ -97,16 +99,35 @@ namespace Basaultus.Pooltoy
                 t.AddChild(Clip($"BAS_Loco_{output}_{y1:0.###}", ("", typeof(Animator), output, y1)), x1);
                 return t;
             }
-            var kids = new List<ChildMotion>();
+            // two states: Follow (no smoothing: the copies just follow the real speed) and Smooth (only while the restriction
+            // pulses walking, flagged by BAS_SlowWalk from the FX layer). So normal walking starts and stops instantly.
+            var smooth = new List<ChildMotion>(); var follow = new List<ChildMotion>();
             foreach (var p in LocoParams)
             {
-                kids.Add(new ChildMotion { motion = Map($"BAS {p.smooth} keep", p.smooth, p.lo, p.hi, p.smooth, p.lo, p.hi), directBlendParameter = "BAS_LocoKeep", timeScale = 1f });
-                kids.Add(new ChildMotion { motion = Map($"BAS {p.smooth} take", p.raw, p.lo, p.hi, p.smooth, p.lo, p.hi), directBlendParameter = "BAS_LocoTake", timeScale = 1f });
+                var takeTree = Map($"BAS {p.smooth} take", p.raw, p.lo, p.hi, p.smooth, p.lo, p.hi);
+                smooth.Add(new ChildMotion { motion = Map($"BAS {p.smooth} keep", p.smooth, p.lo, p.hi, p.smooth, p.lo, p.hi), directBlendParameter = "BAS_LocoKeep", timeScale = 1f });
+                smooth.Add(new ChildMotion { motion = takeTree, directBlendParameter = "BAS_LocoTake", timeScale = 1f });
+                follow.Add(new ChildMotion { motion = takeTree, directBlendParameter = "BAS_One", timeScale = 1f });
             }
-            var root = new BlendTree { name = "BAS Velocity Smoothing", blendType = BlendTreeType.Direct, hideFlags = HideFlags.HideInHierarchy };
-            AssetDatabase.AddObjectToAsset(root, ctrl);
-            root.children = kids.ToArray();
-            AddParamLayer(ctrl, "BAS Velocity Smoothing", root);
+            BlendTree Direct(string name, List<ChildMotion> kids)
+            {
+                var t = new BlendTree { name = name, blendType = BlendTreeType.Direct, hideFlags = HideFlags.HideInHierarchy };
+                AssetDatabase.AddObjectToAsset(t, ctrl);
+                t.children = kids.ToArray();
+                return t;
+            }
+            var sm = new AnimatorStateMachine { name = "BAS Velocity Smoothing", hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(sm, ctrl);
+            var sFollow = sm.AddState("Follow", new Vector3(300, 0, 0)); sFollow.motion = Direct("BAS Velocity Follow", follow); sFollow.writeDefaultValues = false;
+            var sSmooth = sm.AddState("Smooth (slowed)", new Vector3(300, 120, 0)); sSmooth.motion = Direct("BAS Velocity Smoothing", smooth); sSmooth.writeDefaultValues = false;
+            sm.defaultState = sFollow;
+            foreach (var (from, to, cond) in new[] { (sFollow, sSmooth, AnimatorConditionMode.If), (sSmooth, sFollow, AnimatorConditionMode.IfNot) })
+            {
+                var t = from.AddTransition(to);
+                t.hasExitTime = false; t.duration = 0f; t.hasFixedDuration = true;
+                t.AddCondition(cond, 0f, P_SlowWalk);
+            }
+            ctrl.AddLayer(new AnimatorControllerLayer { name = "BAS Velocity Smoothing", defaultWeight = 1f, stateMachine = sm });
             EditorUtility.SetDirty(ctrl);
 
             Undo.RecordObject(desc, "Base layer");

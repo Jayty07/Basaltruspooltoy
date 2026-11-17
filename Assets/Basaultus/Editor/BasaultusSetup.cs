@@ -99,7 +99,8 @@ namespace Basaultus.Pooltoy
                 "read a smoothed speed, so the on/off pulses average out into a steady slower walk. Turning it off puts your own Base controller back."), opt.smoothWalkAnim);
             using (new EditorGUI.DisabledScope(!opt.smoothWalkAnim))
                 opt.walkSmoothing = EditorGUILayout.Slider(new GUIContent("Walk smoothing (s)",
-                    "How quickly the walk animation follows your real speed. Higher is smoother when slowed but starts and stops a little later."), opt.walkSmoothing, 0.05f, 0.5f);
+                    "How quickly the walk animation follows your real speed while the restriction is slowing you. Higher is smoother but starts and stops " +
+                    "a little later. When you're not slowed there's no smoothing at all, so normal walking starts and stops instantly."), opt.walkSmoothing, 0.05f, 0.5f);
             opt.locomotionLock = EditorGUILayout.Slider("Walking locks at", opt.locomotionLock, 0.05f, 1f);
             opt.trackingLock = EditorGUILayout.Slider("Full tracking lock at", opt.trackingLock, 0.5f, 1f);
             opt.touchFollowsVisibleHands = EditorGUILayout.Toggle(new GUIContent("Touch follows visible hands",
@@ -223,7 +224,7 @@ namespace Basaultus.Pooltoy
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
             public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
             public bool smoothWalkAnim = true;       // Base layer copy whose walk blend trees read smoothed velocity
-            public float walkSmoothing = 0.18f;      // smoothing time of that velocity (s)
+            public float walkSmoothing = 0.12f;      // smoothing time of that velocity while slowed (s)
             public float creakRange = 20f;           // how far away limb creaks can be heard (m)
             public bool latexSkin = true;            // "Null Drone Latex" skin toggle (synced, saved)
             public bool mouthRing = true;            // Drone > Mouth Ring toggle (rubber hole + ring, synced, saved)
@@ -250,6 +251,7 @@ namespace Basaultus.Pooltoy
         const string Prefix = "BAS_";
         const string ProxyPrefix = "BAS_P_";
         const string P_RestrictOn = "BAS_RestrictOn";
+        const string P_SlowWalk = "BAS_SlowWalk";    // synced: the restriction is pulsing walking (the Base layer smooths only then)
         const string P_WalkOn = "BAS_WalkPulseOn", P_WalkOff = "BAS_WalkPulseOff";   // local: slow-walk phase speeds (animated parameters)
         const string P_EyeView = "BAS_EyeView";      // local: Printed Eye View on
         const string P_EyeViewTest = "BAS_EyeViewTest";  // local: Printed Eye View desktop test (left printed eye)
@@ -722,7 +724,7 @@ namespace Basaultus.Pooltoy
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
             if (o.insideBlackout) BuildInsideBlackout(fx, root, body, o);
             if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
-            if (o.smoothWalkAnim) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
+            if (o.smoothWalkAnim && o.slowWalking) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");
             BuildParameters(desc, o);
             BuildMenu(desc, o);
@@ -1530,6 +1532,12 @@ namespace Basaultus.Pooltoy
                     hold.speedParameterActive = true; hold.speedParameter = P_WalkOff;
                     walk.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = false;
                     hold.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
+                    if (o.smoothWalkAnim)
+                    {
+                        Param(fx, P_SlowWalk, AnimatorControllerParameterType.Bool);
+                        Drive(walk, P_SlowWalk, 1f, false); Drive(hold, P_SlowWalk, 1f, false);
+                        Drive(free, P_SlowWalk, 0f, false); Drive(lck, P_SlowWalk, 0f, false);
+                    }
                     Tr(walk, hold, 1f);              // each phase plays the 1 s wait clip once, sped up by its parameter
                     Tr(hold, walk, 1f);
                     var tf = Tr(free, hold);
@@ -1708,6 +1716,8 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.slowWalking && o.smoothWalkAnim)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_SlowWalk, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.squish && o.worldSquish)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_WorldSquish, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
             if (o.latexSkin)
