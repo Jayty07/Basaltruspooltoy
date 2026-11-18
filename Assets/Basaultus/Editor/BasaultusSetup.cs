@@ -127,6 +127,10 @@ namespace Basaultus.Pooltoy
             opt.vinylVoice = EditorGUILayout.Toggle("Vinyl voice toggle", opt.vinylVoice);
             opt.physBones = EditorGUILayout.Toggle("Pec + tail PhysBones", opt.physBones);
             opt.creakVolume = EditorGUILayout.Slider("Creak volume", opt.creakVolume, 0f, 1.5f);
+            opt.creakSensitivity = EditorGUILayout.Slider(new GUIContent("Creak sensitivity",
+                "How easily hand and foot movement creaks. Higher = slower movement already creaks. At 1 a hand has to move about 0.9 " +
+                "(and a foot 1.1) relative to your chest / hips; the default 2 halves that. Check the live values in VRChat's Action Menu > " +
+                "Options > Debug (BasLimb_HandL_SenderVelocityMagnitude) to tune it."), opt.creakSensitivity, 0.5f, 5f);
             opt.latexSkin = EditorGUILayout.Toggle(new GUIContent("Null drone latex skin toggle",
                 "Adds a Drone > Null Drone Latex toggle: glossy black latex instead of the grey vinyl, orange accents and the light underbelly " +
                 "kept, no printed face. Seams and wrinkles stay. Synced and saved."), opt.latexSkin);
@@ -263,6 +267,7 @@ namespace Basaultus.Pooltoy
             public bool worldSquish = true;          // depth squish from anything (world, other avatars' meshes) + its depth light
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
             public float creakVolume = 1f;
+            public float creakSensitivity = 2f;      // limb creak speed thresholds are divided by this
         }
 
         public const string Root = "Assets/Basaultus";
@@ -1651,6 +1656,8 @@ namespace Basaultus.Pooltoy
             if (o.limbCreaks)
             {
                 var clips = Sounds("limb_creak");
+                Step($"limb creaks: {clips.Length} clips, {limbAudio.Count} audio sources, sensitivity {o.creakSensitivity:0.0}");
+                if (clips.Length == 0) Debug.LogWarning("[Basaultus] No limb_creak sounds found under " + Root + "/Sounds: limb creaks will be silent. Run Configure imports.");
                 foreach (var k in LimbKeys)
                 {
                     if (!limbAudio.TryGetValue(k, out var src)) continue;
@@ -1658,13 +1665,14 @@ namespace Basaultus.Pooltoy
                     Param(fx, vp, AnimatorControllerParameterType.Float);
                     Param(fx, "BasLimb_" + k, AnimatorControllerParameterType.Float);
                     bool hand = k.StartsWith("Hand");
-                    float t1 = hand ? 0.9f : 1.1f, t2 = hand ? 2.2f : 2.6f;
+                    float sens = Mathf.Max(0.1f, o.creakSensitivity);
+                    float t1 = (hand ? 0.9f : 1.1f) / sens, t2 = (hand ? 2.2f : 2.6f) / sens;
                     var sm = NewLayer(fx, "BAS Creak " + k);
                     var idle = St(sm, "Idle", wait, 300, 0);
                     var soft = St(sm, "Soft", wait, 150, 120);
                     var hard = St(sm, "Hard", wait, 450, 120);
-                    PlayAudio(soft, src, root, clips, new Vector2(0.25f, 0.4f) * o.creakVolume, new Vector2(0.9f, 1.04f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
-                    PlayAudio(hard, src, root, clips, new Vector2(0.6f, 0.85f) * o.creakVolume, new Vector2(0.8f, 0.95f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    PlayAudio(soft, src, root, clips, new Vector2(0.45f, 0.6f) * o.creakVolume, new Vector2(0.9f, 1.04f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    PlayAudio(hard, src, root, clips, new Vector2(0.75f, 1f) * o.creakVolume, new Vector2(0.8f, 0.95f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
                     sm.defaultState = idle;
                     Tr(idle, hard).AddCondition(AnimatorConditionMode.Greater, t2, vp);
                     Tr(idle, soft).AddCondition(AnimatorConditionMode.Greater, t1, vp);
