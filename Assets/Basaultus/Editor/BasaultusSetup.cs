@@ -94,6 +94,10 @@ namespace Basaultus.Pooltoy
                 opt.slowPulseMs = EditorGUILayout.Slider(new GUIContent("Slow-walk pulse (ms)",
                     "Length of one walk/hold pulse. Shorter feels smoother; very short pulses depend on a steady frame rate. 50 ms is a good start."),
                     opt.slowPulseMs, 30f, 120f);
+            opt.autoViewPosition = EditorGUILayout.Toggle(new GUIContent("Set view position",
+                "Puts the view position on the printed eyes as they are when the avatar stands upright in game (its straightened humanoid " +
+                "pose), on every build. A view position from the leaning scene pose is too low and too far forward, which makes the IK " +
+                "crouch and pull the body forward so the legs end up angled back. Untick to keep a view position you placed yourself."), opt.autoViewPosition);
             opt.smoothWalkAnim = EditorGUILayout.Toggle(new GUIContent("Smooth walk animation",
                 "Stops the legs jittering while walking is slowed. Uses a copy of your Base (locomotion) controller whose walk/run blend trees " +
                 "read a smoothed speed, so the on/off pulses average out into a steady slower walk. Turning it off puts your own Base controller back."), opt.smoothWalkAnim);
@@ -155,6 +159,18 @@ namespace Basaultus.Pooltoy
             opt.breathingGear = EditorGUILayout.Toggle(new GUIContent("Breathing gear toggle",
                 "Adds Drone > Breathing Gear: thick ribbed hoses from the sides of the snout over the shoulders to big twin tanks on the back. " +
                 "They follow your head and ride out with the inflation. Synced and saved."), opt.breathingGear);
+            opt.hornsSpikes = EditorGUILayout.Toggle(new GUIContent("Inflated horns + spikes",
+                "Big inflated dragon horns on the head and curved spikes on the elbows and knees: seamed vinyl tubes with round tips, " +
+                "rooted inside the body. Each has its own PhysBone: they bounce, can be grabbed, and ride out with the inflation."), opt.hornsSpikes);
+            using (new EditorGUI.DisabledScope(!opt.hornsSpikes))
+                opt.hornWobble = EditorGUILayout.Slider(new GUIContent("Horn wobble",
+                    "How floppy the horns are. Higher: less damping, so every head turn sets them wobbling and they take a long time to settle."),
+                    opt.hornWobble, 0f, 1f);
+            opt.muscleJiggle = EditorGUILayout.Toggle(new GUIContent("Muscle jiggle",
+                "The big muscles (deltoids, biceps, triceps, forearms, lats, traps, quads, hamstrings, calves) bounce like inflated vinyl " +
+                "when you move. Builds a copy of the body mesh with jiggle bones; Clean puts the original back."), opt.muscleJiggle);
+            using (new EditorGUI.DisabledScope(!opt.muscleJiggle))
+                opt.jiggleAmount = EditorGUILayout.Slider(new GUIContent("Jiggle amount", "How much of each muscle moves with its jiggle bone."), opt.jiggleAmount, 0.2f, 1f);
             opt.creakRange = EditorGUILayout.Slider(new GUIContent("Creak range (m)", "How far away other players can hear your limb creaks."), opt.creakRange, 5f, 40f);
 
             opt.eyeView = EditorGUILayout.Toggle(new GUIContent("Printed Eye View toggle (VR)",
@@ -260,6 +276,7 @@ namespace Basaultus.Pooltoy
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
             public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
+            public bool autoViewPosition = true;     // set the view position on every build (eyes in the straightened humanoid pose)
             public bool smoothWalkAnim = true;       // Base layer copy whose walk blend trees read smoothed velocity
             public float walkSmoothing = 0.12f;      // smoothing time of that velocity while slowed (s)
             public float creakRange = 20f;           // how far away limb creaks can be heard (m)
@@ -267,6 +284,10 @@ namespace Basaultus.Pooltoy
             public bool mouthRing = true;            // Drone > Mouth Ring toggle (rubber hole + ring, synced, saved)
             public bool drool = true;                // Drone > Drool toggle (drool from the ring, PhysBone strand; on by default)
             public bool breathingGear = true;        // Drone > Breathing Gear toggle (hoses + twin tanks, synced, saved)
+            public bool hornsSpikes = true;          // inflated dragon horns + elbow / knee spikes, each with its own PhysBone
+            public float hornWobble = 0.85f;         // 0 = firm horns that settle quickly, 1 = very floppy, wobble for a long time
+            public bool muscleJiggle = true;         // inflated jiggle on the big muscles (jiggle bones + PhysBones)
+            public float jiggleAmount = 1f;          // how much of each muscle jiggles
             public bool eyeView = true;              // "Printed Eye View" menu toggle (off by default in game)
             public float eyeOutward = 18f;           // each eye turned outward by this much (printed eyes face ~71 deg out)
             public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
@@ -474,13 +495,43 @@ namespace Basaultus.Pooltoy
             return desc;
         }
 
+        // The eyes, measured on the head. VRChat calibrates (and stands the avatar) in the humanoid reference pose, which for
+        // this model is the straightened pose (spine and neck upright, legs straight), not the leaning, knee-bent scene pose.
+        // A view position taken from the scene pose sits too low and too far forward: the IK then has to crouch the body and
+        // drag it forward under your headset, so the planted feet end up behind you. So the eye point is carried into the
+        // straightened pose and grounded on the feet there.
         static void SetViewPosition(VRCAvatarDescriptor desc, Animator anim)
         {
-            Frame(anim, desc.transform, out var fwd, out var up, out var s);
+            var root = desc.transform;
+            Frame(anim, root, out var fwd, out var up, out var s);
             var head = HumanBone(anim, HumanBodyBones.Head);
             if (head == null) return;
+            var eyeWorld = head.position + up * (0.194f * s) + fwd * (0.379f * s);
+            Vector3 vp = root.InverseTransformPoint(eyeWorld);
+            string how = "scene pose";
+            var rest = RestPoseFromAvatar(anim);
+            var footL = HumanBone(anim, HumanBodyBones.LeftFoot); var footR = HumanBone(anim, HumanBodyBones.RightFoot);
+            if (rest != null && footL != null && footR != null)
+            {
+                Matrix4x4 Ref(Transform t)                                     // root-local matrix of t in the straightened pose
+                {
+                    var m = Matrix4x4.identity;
+                    for (var x = t; x != null && x != root; x = x.parent)
+                        m = Matrix4x4.TRS(x.localPosition, rest.TryGetValue(x.name, out var q) ? q : x.localRotation, x.localScale) * m;
+                    return m;
+                }
+                var eye = Ref(head).MultiplyPoint3x4(head.InverseTransformPoint(eyeWorld));
+                float footScene = Mathf.Min(root.InverseTransformPoint(footL.position).y, root.InverseTransformPoint(footR.position).y);
+                float footRef = Mathf.Min(Ref(footL).MultiplyPoint3x4(Vector3.zero).y, Ref(footR).MultiplyPoint3x4(Vector3.zero).y);
+                eye.y += footScene - footRef;                                  // feet on the ground in both poses
+                eye.x = 0f;                                                    // centred
+                vp = eye; how = "straightened humanoid pose";
+            }
+            var old = desc.ViewPosition;
             Undo.RecordObject(desc, "Set view position");
-            desc.ViewPosition = desc.transform.InverseTransformPoint(head.position + up * (0.194f * s) + fwd * (0.379f * s));
+            desc.ViewPosition = vp;
+            Step($"view position from the {how}: {old.x:F3}, {old.y:F3}, {old.z:F3} -> {vp.x:F3}, {vp.y:F3}, {vp.z:F3}");
+            Debug.Log($"[Basaultus] View position set from the {how}: ({old.x:F3}, {old.y:F3}, {old.z:F3}) -> ({vp.x:F3}, {vp.y:F3}, {vp.z:F3}).");
         }
 
         public static SkinnedMeshRenderer FindBody(VRCAvatarDescriptor desc)
@@ -601,7 +652,7 @@ namespace Basaultus.Pooltoy
             UnpackIfNeeded(desc.gameObject);
             FixTailParent(anim);
             Frame(anim, root, out var fwd, out var up, out var s);
-            if ((desc.ViewPosition - new Vector3(0f, 1.6f, 0.2f)).sqrMagnitude < 1e-6f || desc.ViewPosition == Vector3.zero)
+            if (o.autoViewPosition || (desc.ViewPosition - new Vector3(0f, 1.6f, 0.2f)).sqrMagnitude < 1e-6f || desc.ViewPosition == Vector3.zero)
                 SetViewPosition(desc, anim);
 
             var sys = NewNode(Prefix + "Systems", root, root.position, root.rotation).transform;
@@ -732,6 +783,8 @@ namespace Basaultus.Pooltoy
             if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
             RestraintRig restraints = null;
             if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o); }
+            if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
+            if (o.hornsSpikes) { Step("inflated horns and spikes"); BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
 
             // ---- vision limiter (first person only)
             Step("vision limiter and vinyl voice");
@@ -807,6 +860,7 @@ namespace Basaultus.Pooltoy
             var all = root.GetComponentsInChildren<Transform>(true);
             var byName = new Dictionary<string, Transform>();
             foreach (var t in all) if (!t.name.StartsWith(Prefix) && !byName.ContainsKey(t.name)) byName[t.name] = t;
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) RestoreJiggleMesh(smr);   // before its bones go
             foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 var b = smr.bones; bool changed = false;
