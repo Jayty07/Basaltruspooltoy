@@ -174,7 +174,11 @@ namespace Basaultus.Pooltoy
                 opt.blindRingSpeed = EditorGUILayout.Slider(new GUIContent("Blind: ring speed threshold",
                     "Other players' heads, bodies, hands and feet only send sound-wave rings while moving faster than this (contact sender speed)."),
                     opt.blindRingSpeed, 0.05f, 3f);
-                opt.blindTouchReach = EditorGUILayout.Slider("Blind: hand reach (m)", opt.blindTouchReach, 0.1f, 1f);
+                opt.blindTouchReach = EditorGUILayout.Slider(new GUIContent("Blind: hand reach (m)",
+                    "How far from each hand the world shows (the long-range way of feeling around)."), opt.blindTouchReach, 0.1f, 1.5f);
+                opt.blindBodyReach = EditorGUILayout.Slider(new GUIContent("Blind: body reach (m)",
+                    "A short range all round your body: anything this close to you shows, as if it were touching you, without using your hands. 0 = off."),
+                    opt.blindBodyReach, 0f, 0.5f);
             }
             using (new EditorGUI.DisabledScope(!opt.eyeView && !opt.blindness))
                 opt.eyeViewDepthLight = EditorGUILayout.Toggle(new GUIContent("Depth light (eye view / blindness)",
@@ -268,7 +272,8 @@ namespace Basaultus.Pooltoy
             public bool eyeViewDepthLight = true;    // tiny shadow-casting light so every world has a depth texture
             public bool blindness = true;            // "Blindness" menu toggle (off by default in game)
             public float blindRingSpeed = 0.5f;      // other players' body parts send sound-wave rings above this speed
-            public float blindTouchReach = 0.3f;     // touch vision reach around each hand (m, at the avatar's size)
+            public float blindTouchReach = 0.6f;     // touch vision reach around each hand (m, at the avatar's size): the long range
+            public float blindBodyReach = 0.15f;     // short range all round the body (m past each body region)
             public bool pump = true, pumpSelf = false, valveSelf = true;   // floor pump for others; only the valve deflates
             public float pumpStep = 0.04f, deflateSeconds = 12f;
             public float inflateRestriction = 1f;    // how much full inflation restricts (combined with the menu amount)
@@ -745,7 +750,7 @@ namespace Basaultus.Pooltoy
             if (o.blindness)
             {
                 Step("blindness");
-                blind = BuildBlindness(anim, sys, visHead, fwd, up, s, o, new[] { palm["HandL"], palm["HandR"] });
+                blind = BuildBlindness(anim, root, proxies, sys, visHead, fwd, up, s, o, new[] { palm["HandL"], palm["HandR"] });
             }
 
             // ---- vinyl voice: move the real (voice) head bone far away; the visible head is the proxy

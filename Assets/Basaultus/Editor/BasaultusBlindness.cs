@@ -2,7 +2,8 @@
 // Part of BasaultusBuilder (see BasaultusSetup.cs).
 //
 // You see nothing except:
-//   - touch vision: the world within reach of your hands (a sphere on each visible hand shows the scene near it);
+//   - touch vision: the world within reach of your hands (a sphere on each visible hand shows the scene near it), and a
+//     short range all round your body (spheres laid along the body regions, so anything touching you shows);
 //   - sound waves: rings from other players' heads, bodies, hands and feet within VRChat's 3 m contact range ("BasBlindO"),
 //     sent only while that kind of body part moves faster than a threshold (contact Sender Velocity, one receiver per part),
 //     and rings from your own head while you talk (the built-in Voice parameter).
@@ -27,19 +28,22 @@ namespace Basaultus.Pooltoy
         class BlindRig { public GameObject go; public MeshRenderer overlay; public List<GameObject> touch = new List<GameObject>(); }
         static readonly List<GameObject> touchSpheres = new List<GameObject>();
 
-        static Material BlindTouchMaterial()
+        static Material BlindTouchMaterial(string name = "BAS_BlindTouch", float fadeWidth = 0f, Color? tint = null)
         {
-            string path = Folder("Generated") + "/BAS_BlindTouch.mat";
+            string path = Folder("Generated") + "/" + name + ".mat";
             var sh = Shader.Find("Basaultus/Blindness Touch");
             if (sh == null) { Debug.LogError("[Basaultus] Shader not found: Basaultus/Blindness Touch"); sh = Shader.Find("Hidden/InternalErrorShader"); }
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
             mat.shader = sh;
+            if (mat.HasProperty("_FadeWidth")) mat.SetFloat("_FadeWidth", fadeWidth);
+            if (mat.HasProperty("_TouchColor")) mat.SetColor("_TouchColor", tint ?? Color.white);
             EditorUtility.SetDirty(mat);
             return mat;
         }
 
-        static BlindRig BuildBlindness(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, Options o, IEnumerable<Transform> hands)
+        static BlindRig BuildBlindness(Animator anim, Transform root, Dictionary<Transform, Transform> proxies, Transform sys, Transform visHead, Vector3 fwd, Vector3 up,
+                                       float s, Options o, IEnumerable<Transform> hands)
         {
             touchSpheres.Clear();
             var neck = HumanBone(anim, HumanBodyBones.Neck) ?? HumanBone(anim, HumanBodyBones.Head);
@@ -87,6 +91,38 @@ namespace Basaultus.Pooltoy
                 r.advancedParameters = ContactReceiver.AdvancedParameter.SenderVelocity;
                 r.allowSelf = false; r.allowOthers = true; r.localOnly = true;
                 r.collisionTags = new List<string> { tag };
+            }
+            // short range all round the body: spheres along each body region (the touch-squish regions), each reaching
+            // blindBodyReach past the region's surface
+            if (o.blindBodyReach > 0.001f)
+            {
+                var nearMat = BlindTouchMaterial("BAS_BlindNear", o.blindBodyReach * s, new Color(0.85f, 0.85f, 0.9f, 1f));
+                var right = Vector3.Cross(up, fwd).normalized; float xs = ModelXSign(root, right);
+                int n = 0;
+                foreach (var reg in SquishRegions)
+                {
+                    if (reg.self) continue;
+                    var bone = FindDeep(root, reg.bone);
+                    if (bone != null && proxies.TryGetValue(bone, out var pv)) bone = pv;
+                    if (bone == null) continue;
+                    // a capsule as a row of spheres, about one radius apart
+                    int count = Mathf.Max(1, Mathf.CeilToInt(2f * reg.half / Mathf.Max(reg.radius, 1f)) + 1);
+                    for (int k = 0; k < count; k++)
+                    {
+                        float tt = count == 1 ? 0f : Mathf.Lerp(-reg.half, reg.half, k / (count - 1f));
+                        var c = ModelPoint(root, right, up, fwd, s, xs, reg.centre + reg.axis * tt);
+                        var ns = NewNode(Prefix + "BlindNear_" + reg.name + "_" + k, bone, c, bone.rotation);
+                        ns.transform.localScale *= reg.radius * 0.01f * s + o.blindBodyReach * s;      // unit sphere -> region + reach
+                        ns.AddComponent<MeshFilter>().sharedMesh = SphereMesh();
+                        var nr = ns.AddComponent<MeshRenderer>();
+                        nr.sharedMaterial = nearMat;
+                        QuietRenderer(nr);
+                        ns.SetActive(false);
+                        touchSpheres.Add(ns);
+                        n++;
+                    }
+                }
+                Step($"blindness: {n} body-range spheres");
             }
             if (o.eyeViewDepthLight) DepthLight(gt, "BlindDepthLight", fwd, up);
             go.SetActive(false);

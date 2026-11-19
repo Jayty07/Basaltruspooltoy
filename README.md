@@ -124,7 +124,8 @@ Each of your eyes sees from the printed eye on its side of the snout, about 22 c
 
 Everything goes black for you; nobody else sees a change. You can still perceive the world in two ways:
 
-- **Touch:** the world within reach of your hands shows, clear close to the hand and fading out at the edge of its reach (*Blind: hand reach* in the setup window). A sphere rides on each visible hand and reveals the scene inside it, so it always knows exactly where your hands are.
+- **Feeling around (body):** anything within a short range of any part of your body shows, as if it were touching you, without using your hands: walls you lean on, the floor under your feet, someone standing against you (*Blind: body reach*, 15 cm by default). Spheres laid along your head, torso, arms, legs and tail reveal the scene inside them, slightly dimmer than the hands.
+- **Reaching out (hands):** your hands reach further, 60 cm by default, clear close to the hand and fading out at the edge (*Blind: hand reach*). A sphere rides on each visible hand, so it always knows exactly where your hands are.
 - **Sound waves:** rings expand from other players' heads, bodies, hands and feet within 3 m (VRChat's contact range) and outline whatever they pass over. A body part only sends rings while it moves faster than *Blind: ring speed threshold* (0.5 by default). Talking sends echolocation rings out from your own head.
 
 Limits:

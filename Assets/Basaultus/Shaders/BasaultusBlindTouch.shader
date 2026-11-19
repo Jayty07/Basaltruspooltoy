@@ -1,4 +1,5 @@
-// "Blindness" touch vision: one of these spheres rides on each of your (visible) hands. It shows the real scene, taken
+// "Blindness" touch vision: one of these spheres rides on each of your (visible) hands (long reach), and a set of smaller
+// ones covers your body (short reach all round, as if you felt what's touching you). It shows the real scene, taken
 // from the same grab the blindness overlay uses (grabbed once per frame, before the overlay blacks it out), wherever the
 // scene lies within reach of that hand: your hand itself and anything it's near. Drawn after the overlay, only in your
 // own view (the rig is enabled only for the wearer; mirrors and the VRChat camera are skipped).
@@ -9,6 +10,7 @@ Shader "Basaultus/Blindness Touch"
         _TouchColor ("Touch Tint", Color) = (1, 1, 1, 1)
         _Strength ("Strength", Range(0, 1)) = 1
         _Core ("Fully Clear Within (x reach)", Range(0, 1)) = 0.35
+        _FadeWidth ("Fade Width (metres; 0 = use Fully Clear Within)", Float) = 0
     }
     SubShader
     {
@@ -29,7 +31,7 @@ Shader "Basaultus/Blindness Touch"
 
             UNITY_DECLARE_SCREENSPACE_TEXTURE(_BasBlindGrab);
             UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
-            float4 _TouchColor; float _Strength, _Core;
+            float4 _TouchColor; float _Strength, _Core, _FadeWidth;
             uniform float _VRChatMirrorMode;
             uniform float _VRChatCameraMode;
 
@@ -64,7 +66,9 @@ Shader "Basaultus/Blindness Touch"
                 if (z > _ProjectionParams.z * 0.98) discard;                     // sky
                 float3 P = cam + d * (z / max(dot(d, camF), 1e-4));
                 float dist = distance(P, centre);
-                float touch = 1 - smoothstep(reach * _Core, reach, dist);
+                // hands: clear near the middle, fading to the edge; body spheres: clear up to the last _FadeWidth metres
+                float inner = _FadeWidth > 0 ? max(reach - _FadeWidth, 0) : reach * _Core;
+                float touch = 1 - smoothstep(inner, reach, dist);
                 if (touch < 0.004) discard;
                 float3 grab = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_BasBlindGrab, i.grab.xy / i.grab.w).rgb;
                 return float4(grab * _TouchColor.rgb, saturate(touch) * _Strength);
