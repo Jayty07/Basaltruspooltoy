@@ -134,6 +134,11 @@ namespace Basaultus.Pooltoy
             opt.vinylVoice = EditorGUILayout.Toggle("Vinyl voice toggle", opt.vinylVoice);
             opt.physBones = EditorGUILayout.Toggle("Pec + tail PhysBones", opt.physBones);
             opt.creakVolume = EditorGUILayout.Slider("Creak volume", opt.creakVolume, 0f, 1.5f);
+            if (GUILayout.Button(new GUIContent("Play a limb creak (test)", "Plays a random limb creak here in the editor, to check the sounds are imported and audible.")))
+            {
+                int n = BasaultusBuilder.PreviewSound("limb_creak");
+                if (n == 0) EditorUtility.DisplayDialog("No limb creaks", "No limb_creak sounds were found under Assets/Basaultus/Sounds. Re-copy the Basaultus folder and click Configure imports.", "OK");
+            }
             opt.creakSensitivity = EditorGUILayout.Slider(new GUIContent("Creak sensitivity",
                 "How easily hand and foot movement creaks. Higher = slower movement already creaks. At 1 a hand has to move about 0.9 " +
                 "(and a foot 1.1) relative to your chest / hips; the default 2 halves that. Check the live values in VRChat's Action Menu > " +
@@ -1488,6 +1493,19 @@ namespace Basaultus.Pooltoy
             pa.DelayInSeconds = 0f;
         }
 
+        // plays a random clip of a sound set through the editor's preview player; returns how many clips the set has
+        public static int PreviewSound(string prefix)
+        {
+            var clips = Sounds(prefix);
+            if (clips.Length == 0) return 0;
+            var clip = clips[UnityEngine.Random.Range(0, clips.Length)];
+            var t = AppDomain.CurrentDomain.GetAssemblies().Select(asm => asm.GetType("UnityEditor.AudioUtil")).FirstOrDefault(x => x != null);
+            var play = t?.GetMethod("PlayPreviewClip", BindingFlags.Static | BindingFlags.Public, null, new[] { typeof(AudioClip), typeof(int), typeof(bool) }, null);
+            try { play?.Invoke(null, new object[] { clip, 0, false }); } catch (Exception) { }
+            Debug.Log($"[Basaultus] Playing {clip.name} ({clips.Length} {prefix} clips: {string.Join(", ", clips.Select(c => c.name))})");
+            return clips.Length;
+        }
+
         static AudioClip[] Sounds(string prefix)
         {
             return AssetDatabase.FindAssets(prefix + " t:AudioClip", new[] { Root + "/Sounds" })
@@ -1690,6 +1708,9 @@ namespace Basaultus.Pooltoy
                 foreach (var k in LimbKeys)
                 {
                     if (!limbAudio.TryGetValue(k, out var src)) continue;
+                    // a default clip, so the source isn't empty (VRChat's play-audio behaviour swaps in a random one each time)
+                    if (clips.Length > 0) { src.clip = clips[0]; EditorUtility.SetDirty(src); }
+                    Step($"  creak {k}: source {AnimationUtility.CalculateTransformPath(src.transform, root)}, clips: {string.Join(", ", clips.Select(c => c.name))}");
                     string vp = "BasLimb_" + k + "_SenderVelocityMagnitude";
                     Param(fx, vp, AnimatorControllerParameterType.Float);
                     Param(fx, "BasLimb_" + k, AnimatorControllerParameterType.Float);
