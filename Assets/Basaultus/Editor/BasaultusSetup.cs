@@ -167,7 +167,7 @@ namespace Basaultus.Pooltoy
                     "How floppy the horns are. Higher: less damping, so every head turn sets them wobbling and they take a long time to settle."),
                     opt.hornWobble, 0f, 1f);
             opt.muscleJiggle = EditorGUILayout.Toggle(new GUIContent("Muscle jiggle",
-                "The big muscles (deltoids, biceps, triceps, forearms, lats, traps, quads, hamstrings, calves) bounce like inflated vinyl " +
+                "The big muscles (deltoids, biceps, triceps, forearms, lats, traps, quads, calves) bounce like inflated vinyl " +
                 "when you move. Builds a copy of the body mesh with jiggle bones; Clean puts the original back."), opt.muscleJiggle);
             using (new EditorGUI.DisabledScope(!opt.muscleJiggle))
                 opt.jiggleAmount = EditorGUILayout.Slider(new GUIContent("Jiggle amount", "How much of each muscle moves with its jiggle bone."), opt.jiggleAmount, 0.2f, 1f);

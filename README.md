@@ -104,7 +104,7 @@ Limits:
 
 - **Inflated horns and spikes** (*Inflated horns + spikes*): big orange dragon horns sweep back from the head, and curved spikes stick out of the elbows (hooking back toward the upper arm) and the knees (curling up). They're seamed vinyl tubes with round, blunt tips. Each one carries on into the body and is closed off there, so you never see an edge where it meets the skin, even fully inflated. The spikes ride out with the inflation.
 - **Each one has its own PhysBone.** The horns are very loose air-filled vinyl: almost no stiffness or damping, so a head turn or a step sets them wobbling, and the wobble rolls down the horn and takes a long time to settle. *Horn wobble* sets how floppy they are (higher = settles slower). The spikes are firmer. All of them can be grabbed.
-- **Muscle jiggle** (*Muscle jiggle*, *Jiggle amount*): the deltoids, biceps, triceps, forearms, lats, traps, quads, hamstrings and calves bounce like inflated vinyl when you move. The build makes a copy of the body mesh (`Generated/BAS_BodyJiggle.asset`) where part of each muscle follows a jiggle bone. *Remove systems* puts the original mesh back. The pecs and tail keep their own PhysBones.
+- **Muscle jiggle** (*Muscle jiggle*, *Jiggle amount*): the deltoids, biceps, triceps, forearms, lats, traps, quads and calves bounce like inflated vinyl when you move. The build makes a copy of the body mesh (`Generated/BAS_BodyJiggle.asset`) where part of each muscle follows a jiggle bone that pivots just under it. Only skin that sits mostly on that limb, on the muscle side, takes part, so the joints and torso never get dragged along. *Remove systems* puts the original mesh back. The pecs and tail keep their own PhysBones.
 
 ## Performance notes
 

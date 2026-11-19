@@ -6,7 +6,8 @@
 //                 Horns follow the visible head (hidden in first person with it); spikes follow the visible forearms / shins
 //                 and ride out with the inflation.
 // Muscle jiggle:  a copy of the body mesh where part of each big muscle's weight moves from its limb bone to a jiggle bone
-//                 that points from inside the limb to the muscle's surface. PhysBones (one per limb bone) make them bounce.
+//                 pivoting just under the muscle. Only vertices mostly on that limb bone, on the muscle's side and close to it
+//                 take part, so joints and the torso never get pulled along. PhysBones (one per limb bone) make them bounce.
 //                 Clean / rebuild puts the original mesh back.
 // Data measured on the model: tools/jiggle_data.py -> BasaultusJiggleData.cs.
 using System.Collections.Generic;
@@ -73,12 +74,15 @@ namespace Basaultus.Pooltoy
                 bind.Add(Matrix4x4.TRS(al, lr, Vector3.one).inverse * bind[pi]);   // rest: jb x this == parent x its bindpose
 
                 var bp = bind[pi];
+                var outDir = (sl - al).normalized;
                 int moved = 0;
                 for (int v = 0; v < verts.Length; v++)
                 {
                     float wp = WeightOf(bw[v], pi);
-                    if (wp <= 0f) continue;
-                    float d = Vector3.Distance(bp.MultiplyPoint3x4(verts[v]), sl) / rl;
+                    if (wp < 0.4f) continue;                                   // mostly this limb: never joints / torso
+                    var vl = bp.MultiplyPoint3x4(verts[v]);
+                    if (Vector3.Dot(vl - al, outDir) < -0.25f * rl) continue;   // the muscle's side of the limb only
+                    float d = Vector3.Distance(vl, sl) / rl;
                     if (d >= 1f) continue;
                     float f = 1f - d; f = f * f * (3f - 2f * f);
                     float a = wp * f * m.share * amount;
@@ -110,10 +114,10 @@ namespace Basaultus.Pooltoy
                 var pb = NewPhysBone(sys, rootT);
                 if (list.Count > 1) pb.multiChildType = VRCPhysBoneBase.MultiChildType.Ignore;
                 // inflated vinyl: light, springy, keeps bobbing a little after a move, never sags
-                pb.pull = 0.16f; pb.spring = 0.88f; pb.stiffness = 0.08f;
+                pb.pull = 0.2f; pb.spring = 0.85f; pb.stiffness = 0.12f;
                 pb.gravity = 0f; pb.gravityFalloff = 1f;
-                pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.25f;
-                pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = 14f;
+                pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.2f;
+                pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = 16f;
                 pb.radius = 0f;
                 pb.allowCollision = VRCPhysBoneBase.AdvancedBool.False;
                 pb.allowGrabbing = VRCPhysBoneBase.AdvancedBool.False;
@@ -208,28 +212,33 @@ namespace Basaultus.Pooltoy
                     return bl[n - 1];
                 }
 
-                // bone chain: holder at the surface base (chain root), then segments to the tip
+                // a mount at the surface base (spikes: animated outward with the inflation; never part of a PhysBone), then
+                // the bone chain from the base (chain root) to the tip. Mount and chain share one rotation.
                 int k = pc.horn ? 5 : 3;
                 var hr = Quaternion.Inverse(orig.rotation) * root.rotation;
+                var mount = new GameObject(Prefix + pc.name + "_Mount").transform;
+                Undo.RegisterCreatedObjectUndo(mount.gameObject, "Inflatable mount");
+                mount.SetParent(parent, false);
                 var chain = new Transform[k + 1];
                 var chainL = new Vector3[k + 1];
+                for (int c = 0; c <= k; c++) chainL[c] = AtArc(total * c / k);
+                mount.localPosition = chainL[0]; mount.localRotation = hr; mount.localScale = Vector3.one;
                 for (int c = 0; c <= k; c++)
                 {
-                    chainL[c] = AtArc(total * c / k);
                     var t = new GameObject(Prefix + pc.name + (c == 0 ? "" : "_" + c)).transform;
                     Undo.RegisterCreatedObjectUndo(t.gameObject, "Inflatable bone");
-                    t.SetParent(c == 0 ? parent : chain[c - 1], false);
-                    t.localPosition = c == 0 ? chainL[0] : Quaternion.Inverse(hr) * (chainL[c] - chainL[c - 1]);
-                    t.localRotation = c == 0 ? hr : Quaternion.identity;
+                    t.SetParent(c == 0 ? mount : chain[c - 1], false);
+                    t.localPosition = c == 0 ? Vector3.zero : Quaternion.Inverse(hr) * (chainL[c] - chainL[c - 1]);
+                    t.localRotation = Quaternion.identity;
                     t.localScale = Vector3.one;
                     chain[c] = t;
                 }
-                int ip = BoneIndex(parent, boneL2W);
+                int ip = BoneIndex(mount, boneL2W * Matrix4x4.TRS(chainL[0], hr, Vector3.one));   // the buried part rides the mount
                 var ic = new int[k + 1];
                 for (int c = 0; c <= k; c++) ic[c] = BoneIndex(chain[c], boneL2W * Matrix4x4.TRS(chainL[c], hr, Vector3.one));
 
                 if (!pc.horn)       // spikes ride out with the inflation (their base moves with the body surface)
-                    movers.Add((chain[0], chain[0].localPosition,
+                    movers.Add((mount, mount.localPosition,
                                 orig.InverseTransformPoint(P[b0] + ModelVec(right, up, fwd, s, xs, pc.delta))));
 
                 // tube rings: parallel-transported frame in model space
@@ -316,7 +325,6 @@ namespace Basaultus.Pooltoy
                     pb.maxAngleX = 22f;
                     pb.maxStretch = 0.04f; pb.maxSquish = 0.15f; pb.stretchMotion = 0.7f;
                     pb.grabMovement = 0.4f;
-                    pb.isAnimated = true;                // its root rides out with the inflation
                 }
             }
 
@@ -335,6 +343,9 @@ namespace Basaultus.Pooltoy
             smr.sharedMesh = mesh;
             smr.sharedMaterials = new[] { SolidVinyl("BAS_HornOrange", new Color(0.94f, 0.41f, 0.055f), 0.86f) };
             smr.updateWhenOffscreen = false;
+            // no shadow casting = not in the camera depth texture, so World Squish doesn't treat them as something pressing in
+            // (it would dent the body round their bases and uncover the buried part)
+            smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             float rs = Mathf.Max(root.lossyScale.x, 1e-6f);
             smr.localBounds = new Bounds(root.InverseTransformVector(up * (1.4f * s)), Vector3.one * (3.6f * s / rs));
             return smr;

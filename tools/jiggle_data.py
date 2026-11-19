@@ -26,7 +26,6 @@ MUSCLES_L = [
     ('Triceps', 'upper_arm.L', lambda: along('upper_arm.L', 'forearm.L', 0.5), (0, 0.1, -1), 0.85, 0.75),
     ('Forearm', 'forearm.L', lambda: along('forearm.L', 'hand.L', 0.35), (0, 1, 0.15), 0.9, 0.6),
     ('Quad', 'thigh.L', lambda: along('thigh.L', 'shin.L', 0.45), (0.1, 0, 1), 0.9, 0.7),
-    ('Hamstring', 'thigh.L', lambda: along('thigh.L', 'shin.L', 0.5), (0.1, 0, -1), 0.85, 0.65),
     ('Calf', 'shin.L', lambda: along('shin.L', 'foot.L', 0.3), (0, 0.1, -1), 0.85, 0.7),
     ('Lat', 'shoulder.L', lambda: np.array([26.0, 186.0, -6.0]), (0.55, 0, -0.85), 0.8, 0.6),
     ('Trap', 'shoulder.L', lambda: np.array([14.0, 200.0, -4.0]), (0.25, 0.75, -0.6), 0.9, 0.55),
@@ -53,7 +52,8 @@ def muscles():
             r = ray(a, dd)
             if r is None: print('no hit', nm, side); continue
             S, n = r; depth = np.linalg.norm(S - a)
-            out.append(dict(name=nm + ('L' if side > 0 else 'R'), bone=b, anchor=a, surf=S, normal=n, radius=min(depth * fr, 32.0), share=share))
+            piv = S + (a - S) * 0.45                                    # pivot just under the muscle, not deep in the limb
+            out.append(dict(name=nm + ('L' if side > 0 else 'R'), bone=b, anchor=piv, surf=S, normal=n, radius=min(depth * 0.62, 19.0), share=share))
     for nm, bone, anc, d, fr, share in MUSCLES_C:
         a = anc(); S, n = ray(a, d); depth = np.linalg.norm(S - a)
         out.append(dict(name=nm, bone=bone, anchor=a, surf=S, normal=n, radius=depth * fr, share=share))
@@ -164,7 +164,9 @@ if __name__ == '__main__':
             if bi is None: continue
             d = np.linalg.norm(v - m['surf'], axis=1) / m['radius']
             f = np.clip(1 - d, 0, 1); f = f * f * (3 - 2 * f)
-            heat = np.maximum(heat, f * m['share'] * W[:, bi])
+            dd = (m['surf'] - m['anchor']) / np.linalg.norm(m['surf'] - m['anchor'])
+            ok = (W[:, bi] >= 0.4) & (((v - m['anchor']) @ dd) > -0.25 * m['radius'])     # same rules as the C# builder
+            heat = np.maximum(heat, np.where(ok, f * m['share'] * W[:, bi], 0))
         col_v = np.stack([0.78 - 0.5 * heat, 0.76 - 0.3 * heat, 0.74 + 0.2 * heat], 1)
         parts_v = [v]; parts_t = [F]; cols = [col_v[F].mean(1)]; off = len(v)
         for nm, C, r, bone in PIECES:
