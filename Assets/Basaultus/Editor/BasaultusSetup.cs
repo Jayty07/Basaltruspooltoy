@@ -472,7 +472,7 @@ namespace Basaultus.Pooltoy
         static void SetViewPosition(VRCAvatarDescriptor desc, Animator anim)
         {
             Frame(anim, desc.transform, out var fwd, out var up, out var s);
-            var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            var head = HumanBone(anim, HumanBodyBones.Head);
             if (head == null) return;
             Undo.RecordObject(desc, "Set view position");
             desc.ViewPosition = desc.transform.InverseTransformPoint(head.position + up * (0.194f * s) + fwd * (0.379f * s));
@@ -491,12 +491,12 @@ namespace Basaultus.Pooltoy
         static void Frame(Animator anim, Transform root, out Vector3 fwd, out Vector3 up, out float s)
         {
             up = root.up;
-            var foot = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
-            var toe = anim.GetBoneTransform(HumanBodyBones.LeftToes);
+            var foot = HumanBone(anim, HumanBodyBones.LeftFoot);
+            var toe = HumanBone(anim, HumanBodyBones.LeftToes);
             fwd = (foot != null && toe != null) ? Vector3.ProjectOnPlane(toe.position - foot.position, up) : root.forward;
             if (fwd.sqrMagnitude < 1e-6f) fwd = root.forward;
             fwd.Normalize();
-            var head = anim.GetBoneTransform(HumanBodyBones.Head);
+            var head = HumanBone(anim, HumanBodyBones.Head);
             s = head != null ? Mathf.Max(0.05f, Vector3.Dot(head.position - root.position, up) / 2.1505f) : 1f;
         }
 
@@ -507,6 +507,7 @@ namespace Basaultus.Pooltoy
 
         static void BeginBuildLog(VRCAvatarDescriptor desc, Options o)
         {
+            warnedBones.Clear();
             try
             {
                 System.IO.Directory.CreateDirectory("Logs");
@@ -565,6 +566,18 @@ namespace Basaultus.Pooltoy
                 Step("re-running Configure imports (humanoid T-pose fix)");
                 Debug.Log("[Basaultus] Updating the humanoid setup first (corrected T-pose, fixes the forward lean in game).");
                 ConfigureImports();
+                // the model was just re-imported: point the Animator at the fresh humanoid avatar and re-bind it, or every
+                // bone lookup in this build comes back empty
+                AssetDatabase.Refresh();
+                var a0 = desc.GetComponent<Animator>();
+                if (a0 != null)
+                {
+                    var av = AssetDatabase.LoadAllAssetsAtPath(Root + "/Model/Basaultus_Pooltoy_v3.fbx").OfType<Avatar>().FirstOrDefault(x => x.isHuman);
+                    if (av != null && a0.avatar != av) { Undo.RecordObject(a0, "Avatar"); a0.avatar = av; }
+                    a0.Rebind();
+                }
+                if (body == null) body = FindBody(desc);
+                Step("re-bound the Animator after the re-import" + (a0 != null && a0.GetBoneTransform(HumanBodyBones.LeftHand) != null ? " (bones found)" : " (bones still missing: using name fallbacks)"));
             }
             var anim = desc.GetComponent<Animator>();
             if (anim == null || !anim.isHuman)
@@ -632,8 +645,8 @@ namespace Basaultus.Pooltoy
                     if (b[i] != null && proxies.TryGetValue(b[i], out var p)) { b[i] = p; changed = true; }
                 if (changed) { Undo.RecordObject(smr, "Rebind to proxies"); smr.bones = b; }
             }
-            Transform V(HumanBodyBones hb) { var t = anim.GetBoneTransform(hb); return t != null && proxies.TryGetValue(t, out var p) ? p : t; }
-            var realHead = anim.GetBoneTransform(HumanBodyBones.Head);
+            Transform V(HumanBodyBones hb) { var t = HumanBone(anim, hb); return t != null && proxies.TryGetValue(t, out var p) ? p : t; }
+            var realHead = HumanBone(anim, HumanBodyBones.Head);
             var visHead = V(HumanBodyBones.Head);
             VRCHeadChop hideChop = null;
             if (visHead != realHead)
@@ -663,8 +676,8 @@ namespace Basaultus.Pooltoy
 
             // ---- contacts: squish, nose, limb velocity
             Step("squish, nose and creak contacts");
-            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
-            var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
+            var hips = HumanBone(anim, HumanBodyBones.Hips);
+            var chest = HumanBone(anim, HumanBodyBones.UpperChest) ?? HumanBone(anim, HumanBodyBones.Chest);
             Quaternion frameRot = Quaternion.LookRotation(fwd, up);
             if (o.squish) BuildSquishRegions(root, proxies, hips, up, fwd, s, body);
             var nosePos = realHead.position + up * (0.184f * s) + fwd * (0.538f * s);
@@ -856,7 +869,7 @@ namespace Basaultus.Pooltoy
         // this rig's tail chain starts at the armature root, so it would not follow the hips; parent it to the hips
         static void FixTailParent(Animator anim)
         {
-            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            var hips = HumanBone(anim, HumanBodyBones.Hips);
             var tail = FindTailRoot(anim);
             if (tail == null || hips == null || tail.IsChildOf(hips)) return;
             Undo.SetTransformParent(tail, hips, "Parent tail to hips");
@@ -877,13 +890,13 @@ namespace Basaultus.Pooltoy
 
         static void ProxyChain(Animator anim, HumanBodyBones rootBone, HashSet<Transform> bones, Dictionary<Transform, Transform> map, Vector3 up, float lowerAngle)
         {
-            var src = anim.GetBoneTransform(rootBone);
+            var src = HumanBone(anim, rootBone);
             if (src == null || src.parent == null) return;
             var proxyRoot = CloneRecursive(src, src.parent, bones, map);
             if (Mathf.Abs(lowerAngle) > 0.01f)
             {
                 // arms rest pose: angled down from the T-pose (or up, for negative angles)
-                var child = anim.GetBoneTransform(rootBone == HumanBodyBones.LeftUpperArm ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                var child = HumanBone(anim, rootBone == HumanBodyBones.LeftUpperArm ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
                 if (child != null)
                 {
                     var dir = (child.position - src.position).normalized;
@@ -924,15 +937,54 @@ namespace Basaultus.Pooltoy
 
         static void AddWeighted(Animator anim, HumanBodyBones hb, Dictionary<Transform, Transform> map, List<(Transform, float)> list, float strength)
         {
-            var t = anim.GetBoneTransform(hb);
+            var t = HumanBone(anim, hb);
             if (t != null && map.TryGetValue(t, out var p)) list.Add((p, Mathf.Clamp01(strength)));
+        }
+
+        // Unity's humanoid lookup, with fallbacks: if the Animator returns nothing for a bone (it has done so for the hands),
+        // the bone named for it in the avatar's humanoid mapping, then this model's own bone names. Logged once per bone.
+        static readonly Dictionary<HumanBodyBones, string> ModelBoneNames = new Dictionary<HumanBodyBones, string>
+        {
+            { HumanBodyBones.LeftHand, "hand.L" }, { HumanBodyBones.RightHand, "hand.L.001" },
+            { HumanBodyBones.LeftLowerArm, "forearm.L" }, { HumanBodyBones.RightLowerArm, "forearm.L.001" },
+            { HumanBodyBones.LeftUpperArm, "upper_arm.L" }, { HumanBodyBones.RightUpperArm, "upper_arm.L.001" },
+            { HumanBodyBones.LeftMiddleProximal, "f_middle.01.L" }, { HumanBodyBones.RightMiddleProximal, "f_middle.01.L.001" },
+            { HumanBodyBones.LeftIndexDistal, "f_index.03.L" }, { HumanBodyBones.RightIndexDistal, "f_index.03.L.001" },
+            { HumanBodyBones.LeftFoot, "foot.L" }, { HumanBodyBones.RightFoot, "foot.R" },
+            { HumanBodyBones.LeftToes, "toe.L" }, { HumanBodyBones.RightToes, "toe.R" },
+            { HumanBodyBones.Head, "spine.017" }, { HumanBodyBones.Hips, "spine" },
+        };
+        static readonly HashSet<HumanBodyBones> warnedBones = new HashSet<HumanBodyBones>();
+        static Transform HumanBone(Animator anim, HumanBodyBones hb)
+        {
+            if (anim == null) return null;
+            var t = anim.GetBoneTransform(hb);
+            if (t != null) return t;
+            string name = null;
+            if (anim.avatar != null && anim.avatar.isHuman)
+            {
+                string human = HumanTrait.BoneName[(int)hb];
+                foreach (var m in anim.avatar.humanDescription.human) if (m.humanName == human) { name = m.boneName; break; }
+            }
+            if (!string.IsNullOrEmpty(name)) t = FindDeep(anim.transform, name);
+            if (t == null && ModelBoneNames.TryGetValue(hb, out var mn)) t = FindDeep(anim.transform, mn);
+            if (warnedBones.Add(hb))
+            {
+                string msg = $"humanoid lookup for {hb} returned nothing (avatar {(anim.avatar != null ? anim.avatar.name : "none")}, " +
+                             $"human {(anim.avatar != null && anim.avatar.isHuman)}, valid {(anim.avatar != null && anim.avatar.isValid)}); " +
+                             (t != null ? "using " + t.name : "no fallback found");
+                Step("  " + msg);
+                Debug.LogWarning("[Basaultus] " + msg);
+            }
+            return t;
         }
 
         static Transform HandNode(Animator anim, Dictionary<Transform, Transform> map, HumanBodyBones handBone, string key, float s)
         {
-            var hand = anim.GetBoneTransform(handBone);
+            var hand = HumanBone(anim, handBone);
+            if (hand == null) throw new InvalidOperationException($"Couldn't find the {handBone} bone. Check the avatar's humanoid rig (Configure imports).");
             var vis = map.TryGetValue(hand, out var p) ? p : hand;
-            var mid = anim.GetBoneTransform(handBone == HumanBodyBones.LeftHand ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+            var mid = HumanBone(anim, handBone == HumanBodyBones.LeftHand ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
             var pos = mid != null ? Vector3.Lerp(hand.position, mid.position, 0.55f) : hand.position;
             return NewNode(Prefix + key, vis, pos, anim.transform.rotation).transform;
         }
@@ -960,7 +1012,7 @@ namespace Basaultus.Pooltoy
                 var h = palm["Hand" + side];
                 Sender(h.gameObject, 0.065f * s, new List<string> { "Hand", "Hand" + side });
                 GlobalCollider(h.gameObject, 0.065f * s);
-                var distal = anim.GetBoneTransform(side == "L" ? HumanBodyBones.LeftIndexDistal : HumanBodyBones.RightIndexDistal);
+                var distal = HumanBone(anim, side == "L" ? HumanBodyBones.LeftIndexDistal : HumanBodyBones.RightIndexDistal);
                 if (distal == null) continue;
                 var vis = map.TryGetValue(distal, out var p) ? p : distal;
                 var tip = distal.childCount > 0 ? distal.GetChild(0).position : distal.position + (distal.position - distal.parent.position) * 0.8f;
@@ -1061,7 +1113,7 @@ namespace Basaultus.Pooltoy
         // ============================================================================================ PhysBones
         static void AddPhysBones(Animator anim, Transform sys, float s)
         {
-            var chest = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
+            var chest = HumanBone(anim, HumanBodyBones.UpperChest) ?? HumanBone(anim, HumanBodyBones.Chest);
             if (chest != null)
                 foreach (Transform c in chest.Cast<Transform>().ToList())
                     if (c.name.ToLowerInvariant().Contains("breast") && c.childCount > 0)
@@ -1118,7 +1170,7 @@ namespace Basaultus.Pooltoy
         // ============================================================================================ vision limiter
         static GameObject BuildVisionLimiter(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, float cone)
         {
-            var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
+            var neck = HumanBone(anim, HumanBodyBones.Neck) ?? HumanBone(anim, HumanBodyBones.Head);
             var go = NewNode(Prefix + "VisionLimiter", sys, neck.position, Quaternion.LookRotation(fwd, up));
             go.transform.localScale = Vector3.one * (1.15f * s);
             var mf = go.AddComponent<MeshFilter>();

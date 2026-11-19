@@ -318,7 +318,7 @@ namespace Basaultus.Pooltoy
             rig.dark = dark;
 
             // ---- valve: anchor on the pelvis, riding outward with the inflation like the vinyl around it
-            var vbone = FindDeep(root, ValveBone) ?? anim.GetBoneTransform(HumanBodyBones.Hips);
+            var vbone = FindDeep(root, ValveBone) ?? HumanBone(anim, HumanBodyBones.Hips);
             var vn = ModelDir(right, up, fwd, xs, ValveNormal);
             var vpos = ModelPoint(root, right, up, fwd, s, xs, ValvePos) + vn * (ValveTop * 0.01f * s);
             var valve = NewNode(Prefix + "Valve", vbone, vpos, Quaternion.LookRotation(vn, up)).transform;
@@ -392,7 +392,7 @@ namespace Basaultus.Pooltoy
             var near = Undo.AddComponent<VRCContactSender>(NewNode(Prefix + "PumpNearSender", pt, pt.position, pt.rotation));
             near.shapeType = ContactBase.ShapeType.Sphere; near.radius = 0.08f * s;
             near.collisionTags = new List<string> { "BasPumpNear" };
-            var hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+            var hips = HumanBone(anim, HumanBodyBones.Hips);
             var nearR = Undo.AddComponent<VRCContactReceiver>(NewNode(Prefix + "PumpNearReceiver", hips, hips.position, root.rotation));
             nearR.shapeType = ContactBase.ShapeType.Sphere; nearR.radius = PumpNearRadius * s;
             nearR.receiverType = ContactReceiver.ReceiverType.Constant; nearR.parameter = P_PumpNear;
@@ -438,7 +438,7 @@ namespace Basaultus.Pooltoy
 
             // ---- stowed mount on the back (rotated so the spout points outward), and the pump's constraint to it.
             // Weight 1 = on the back; weight 0 = back at rest on the anchor, which the Place layer freezes to the world.
-            var backBone = FindDeep(root, PumpBackBone) ?? anim.GetBoneTransform(HumanBodyBones.Chest) ?? hips;
+            var backBone = FindDeep(root, PumpBackBone) ?? HumanBone(anim, HumanBodyBones.Chest) ?? hips;
             var backPos = ModelPoint(root, right, up, fwd, s, xs, PumpBackBase);
             var mount = NewNode(Prefix + "PumpBackMount", backBone, backPos, Quaternion.LookRotation(-fwd, up)).transform;
             movers.Add((mount, mount.localPosition, backBone.InverseTransformPoint(backPos + ModelVec(right, up, fwd, s, xs, PumpBackDelta))));

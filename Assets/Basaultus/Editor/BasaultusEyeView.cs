@@ -32,7 +32,7 @@ namespace Basaultus.Pooltoy
         static GameObject BuildEyeView(Animator anim, Transform root, Transform sys, Transform visHead, SkinnedMeshRenderer body,
                                        Vector3 fwd, Vector3 up, float s, Options o)
         {
-            var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
+            var neck = HumanBone(anim, HumanBodyBones.Neck) ?? HumanBone(anim, HumanBodyBones.Head);
             // sits on the visible head bone and turns with it (offsets kept), so the printed eyes are fixed points in its frame
             var go = NewNode(Prefix + "EyeView", sys, visHead.position, Quaternion.LookRotation(fwd, up));
             var gt = go.transform;
@@ -238,7 +238,7 @@ namespace Basaultus.Pooltoy
             if (desc == null) { Debug.LogWarning("[Basaultus] Pick the avatar first."); return; }
             RemoveTestCamera();
             var anim = desc.GetComponent<Animator>();
-            var head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+            var head = anim != null && anim.isHuman ? HumanBone(anim, HumanBodyBones.Head) : null;
             var parent = head != null ? head : desc.transform;
             var go = new GameObject(TestCameraName);
             go.tag = "EditorOnly";                                     // never uploads

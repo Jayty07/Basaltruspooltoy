@@ -42,7 +42,7 @@ namespace Basaultus.Pooltoy
         static BlindRig BuildBlindness(Animator anim, Transform sys, Transform visHead, Vector3 fwd, Vector3 up, float s, Options o, IEnumerable<Transform> hands)
         {
             touchSpheres.Clear();
-            var neck = anim.GetBoneTransform(HumanBodyBones.Neck) ?? anim.GetBoneTransform(HumanBodyBones.Head);
+            var neck = HumanBone(anim, HumanBodyBones.Neck) ?? HumanBone(anim, HumanBodyBones.Head);
             var go = NewNode(Prefix + "Blindness", sys, neck.position, Quaternion.LookRotation(fwd, up));
             var gt = go.transform;
             var pc = go.AddComponent<VRCPositionConstraint>();
