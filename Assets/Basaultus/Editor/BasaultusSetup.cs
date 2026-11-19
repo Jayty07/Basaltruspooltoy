@@ -620,6 +620,8 @@ namespace Basaultus.Pooltoy
             var proxies = new Dictionary<Transform, Transform>();
             var weighted = new List<(Transform proxy, float strength)>();
             var bones = new HashSet<Transform>(root.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(r => r.bones).Where(b => b != null));
+            restPoseLocal = RestPoseFromAvatar(anim);
+            Step(restPoseLocal != null ? $"restriction rest pose: straightened humanoid pose ({restPoseLocal.Count} bones)" : "restriction rest pose: model bind pose (no humanoid skeleton found)");
             if (o.restrictArms)
             {
                 ProxyChain(anim, HumanBodyBones.LeftUpperArm, bones, proxies, up, o.armRestDown);
@@ -916,6 +918,17 @@ namespace Basaultus.Pooltoy
             }
         }
 
+        static Dictionary<string, Quaternion> restPoseLocal;     // bone name -> local rotation of the humanoid setup's straightened pose
+
+        static Dictionary<string, Quaternion> RestPoseFromAvatar(Animator anim)
+        {
+            if (anim == null || anim.avatar == null || !anim.avatar.isHuman) return null;
+            var d = new Dictionary<string, Quaternion>();
+            foreach (var b in anim.avatar.humanDescription.skeleton)
+                if (!string.IsNullOrEmpty(b.name) && !d.ContainsKey(b.name)) d[b.name] = b.rotation;
+            return d.Count > 0 ? d : null;
+        }
+
         static Transform CloneRecursive(Transform src, Transform parent, HashSet<Transform> bones, Dictionary<Transform, Transform> map)
         {
             var go = new GameObject(ProxyPrefix + src.name);
@@ -930,7 +943,9 @@ namespace Basaultus.Pooltoy
             rc.Sources.Add(new VRCConstraintSource { SourceTransform = src, Weight = 1f });
             rc.SolveInLocalSpace = true;
             rc.AffectsRotationX = rc.AffectsRotationY = rc.AffectsRotationZ = true;
-            rc.RotationAtRest = src.localEulerAngles;
+            // rest pose: the straightened standing pose from the humanoid setup (the model's own bind pose has bent legs and
+            // a forward-leaning spine, which the restriction would otherwise pull the limbs into)
+            rc.RotationAtRest = restPoseLocal != null && restPoseLocal.TryGetValue(src.name, out var rq) ? rq.eulerAngles : src.localEulerAngles;
             rc.RotationOffset = Vector3.zero;
             rc.GlobalWeight = 1f;
             rc.IsActive = true;
