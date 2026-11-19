@@ -98,6 +98,10 @@ namespace Basaultus.Pooltoy
                 "Puts the view position on the printed eyes as they are when the avatar stands upright in game (its straightened humanoid " +
                 "pose), on every build. A view position from the leaning scene pose is too low and too far forward, which makes the IK " +
                 "crouch and pull the body forward so the legs end up angled back. Untick to keep a view position you placed yourself."), opt.autoViewPosition);
+            opt.uploadUpright = EditorGUILayout.Toggle(new GUIContent("Stand upright in the scene",
+                "After building, poses the skeleton in the scene the way the avatar stands in game (straight spine and legs, feet on the " +
+                "floor). VRChat measures the head-to-camera offset on the uploaded pose; the model's own leaning pose made the head IK pull " +
+                "the body forward so the legs ended up behind you. Remove systems puts the model's own pose back."), opt.uploadUpright);
             opt.smoothWalkAnim = EditorGUILayout.Toggle(new GUIContent("Smooth walk animation",
                 "Stops the legs jittering while walking is slowed. Uses a copy of your Base (locomotion) controller whose walk/run blend trees " +
                 "read a smoothed speed, so the on/off pulses average out into a steady slower walk. Turning it off puts your own Base controller back."), opt.smoothWalkAnim);
@@ -276,7 +280,8 @@ namespace Basaultus.Pooltoy
             public float locomotionLock = 0.6f, trackingLock = 0.98f;
             public bool slowWalking = true;          // walking slows with the restriction amount below the lock
             public float slowPulseMs = 50f;          // length of one slow-walk pulse (walk + hold)
-            public bool autoViewPosition = true;     // set the view position on every build (eyes in the straightened humanoid pose)
+            public bool autoViewPosition = true;
+            public bool uploadUpright = true;       // leave the scene skeleton in the straightened standing pose (what VRChat measures)     // set the view position on every build (eyes in the straightened humanoid pose)
             public bool smoothWalkAnim = true;       // Base layer copy whose walk blend trees read smoothed velocity
             public float walkSmoothing = 0.12f;      // smoothing time of that velocity while slowed (s)
             public float creakRange = 20f;           // how far away limb creaks can be heard (m)
@@ -532,6 +537,64 @@ namespace Basaultus.Pooltoy
             desc.ViewPosition = vp;
             Step($"view position from the {how}: {old.x:F3}, {old.y:F3}, {old.z:F3} -> {vp.x:F3}, {vp.y:F3}, {vp.z:F3}");
             Debug.Log($"[Basaultus] View position set from the {how}: ({old.x:F3}, {old.y:F3}, {old.z:F3}) -> ({vp.x:F3}, {vp.y:F3}, {vp.z:F3}).");
+        }
+
+        // ---- scene pose
+        // The model's own (bind) pose leans forward with bent knees. In game the avatar stands in the straightened humanoid pose,
+        // and VRChat measures the head-to-camera offset on the pose the avatar is uploaded in. Uploading the leaning pose made the
+        // head IK pull the head toward where it sat in that pose (forward and down), dragging the body forward over the planted
+        // feet. So the build measures everything on the bind pose, then leaves the skeleton standing upright; Clean undoes it.
+        static void RestoreBindPose(Transform root)
+        {
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Basaultus_Pooltoy_v3.fbx");
+            if (model == null) return;
+            var src = new Dictionary<string, Transform>();
+            foreach (var t in model.GetComponentsInChildren<Transform>(true)) if (t != model.transform && !src.ContainsKey(t.name)) src[t.name] = t;
+            int n = 0;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == root || t.name.StartsWith(Prefix)) continue;
+                if (!src.TryGetValue(t.name, out var m)) continue;
+                bool sameParent = (t.parent == root && m.parent == model.transform) || (t.parent != null && m.parent != null && t.parent.name == m.parent.name);
+                if (!sameParent) continue;                                  // e.g. the tail root after the tail-parent fix
+                if (t.localPosition == m.localPosition && t.localRotation == m.localRotation && t.localScale == m.localScale) continue;
+                Undo.RecordObject(t, "Bind pose");
+                t.localPosition = m.localPosition; t.localRotation = m.localRotation; t.localScale = m.localScale;
+                n++;
+            }
+            if (n > 0) Step($"restored the model's own pose on {n} transforms");
+        }
+
+        static void PoseUpright(Transform root, Animator anim)
+        {
+            var rest = RestPoseFromAvatar(anim);
+            if (rest == null) { Step("upright pose skipped: no humanoid skeleton"); return; }
+            var footL = HumanBone(anim, HumanBodyBones.LeftFoot); var footR = HumanBone(anim, HumanBodyBones.RightFoot);
+            var hips = HumanBone(anim, HumanBodyBones.Hips);
+            float FootY() => Mathf.Min(root.InverseTransformPoint(footL.position).y, root.InverseTransformPoint(footR.position).y);
+            float before = footL != null && footR != null ? FootY() : 0f;
+            int n = 0;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == root) continue;
+                string name = t.name.StartsWith(ProxyPrefix) ? t.name.Substring(ProxyPrefix.Length) : t.name;
+                if (t.name.StartsWith(Prefix) && !t.name.StartsWith(ProxyPrefix)) continue;
+                if (!rest.TryGetValue(name, out var q) || Quaternion.Angle(t.localRotation, q) < 0.01f) continue;
+                Undo.RecordObject(t, "Upright pose");
+                t.localRotation = q;
+                n++;
+            }
+            // straight legs reach lower than bent ones: lift the hips so the feet stand where they did
+            if (hips != null && footL != null && footR != null)
+            {
+                float lift = before - FootY();
+                if (Mathf.Abs(lift) > 1e-5f)
+                {
+                    Undo.RecordObject(hips, "Upright pose");
+                    hips.position += root.TransformVector(Vector3.up * lift);
+                }
+                Step($"upright pose: {n} bones straightened, hips lifted {lift * 100f:0.0} cm (scene units)");
+            }
         }
 
         public static SkinnedMeshRenderer FindBody(VRCAvatarDescriptor desc)
@@ -842,6 +905,11 @@ namespace Basaultus.Pooltoy
             BuildParameters(desc, o);
             BuildMenu(desc, o);
 
+            if (o.uploadUpright)
+            {
+                Step("standing the skeleton upright in the scene");
+                PoseUpright(root, anim);
+            }
             Step("saving assets");
             EditorUtility.SetDirty(desc);
             AssetDatabase.SaveAssets();
@@ -857,6 +925,7 @@ namespace Basaultus.Pooltoy
             BasaultusPumpTester.StopPreview();
             if (desc == null) return;
             var root = desc.transform;
+            RestoreBindPose(root);                 // builds measure everything on the model's own pose
             var all = root.GetComponentsInChildren<Transform>(true);
             var byName = new Dictionary<string, Transform>();
             foreach (var t in all) if (!t.name.StartsWith(Prefix) && !byName.ContainsKey(t.name)) byName[t.name] = t;
