@@ -113,6 +113,13 @@ namespace Basaultus.Pooltoy
             opt.squish = EditorGUILayout.Toggle(new GUIContent("Touch squish",
                 "Hands, fingers, feet, heads and bodies (yours and other players') dent the vinyl. One contact receiver per body region, " +
                 "8 touches each, so up to 184 touches at once."), opt.squish);
+            opt.armBinder = EditorGUILayout.Toggle(new GUIContent("Arm binder (menu toggle)",
+                "Restraints > Arm Binder: pulls your arms behind your back into a laced latex binder with a padlock. Once on, only another " +
+                "player touching the padlock with a finger takes it off, and your other Basaultus menu controls are frozen. Needs Restrict arms. " +
+                "Not saved: rejoining frees you. (VRChat's own menus can't be blocked by an avatar.)"), opt.armBinder);
+            opt.ballMitts = EditorGUILayout.Toggle(new GUIContent("Ball mitts (menu toggle)",
+                "Restraints > Ball Mitts: latex balls over your hands with padlocked wrist cuffs; fingers tucked in. Locked like the binder. " +
+                "(Picking up world objects can't be blocked by an avatar.)"), opt.ballMitts);
             opt.insideBlackout = EditorGUILayout.Toggle(new GUIContent("Black inside the body",
                 "When your camera goes inside your own body (anywhere but the head), your view goes black instead of seeing through the " +
                 "vinyl. Only your own first-person view; not in mirrors or the VRChat camera; off while Printed Eye View is on."), opt.insideBlackout);
@@ -263,6 +270,8 @@ namespace Basaultus.Pooltoy
             public bool handles = true, handleGrab = true;
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
+            public bool armBinder = true;            // Restraints > Arm Binder (needs Restrict arms for the pose)
+            public bool ballMitts = true;            // Restraints > Ball Mitts
             public bool insideBlackout = true;       // your view goes black when your camera is inside the body (not the head)
             public bool worldSquish = true;          // depth squish from anything (world, other avatars' meshes) + its depth light
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
@@ -696,6 +705,8 @@ namespace Basaultus.Pooltoy
             GameObject mouthRing = null, drool = null; SkinnedMeshRenderer gear = null;
             if (o.mouthRing) { Step("mouth ring"); mouthRing = BuildMouthRing(root, sys, visHead, right, up, fwd, s, xs, o.drool, out drool); }
             if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
+            RestraintRig restraints = null;
+            if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o); }
 
             // ---- vision limiter (first person only)
             Step("vision limiter and vinyl voice");
@@ -746,6 +757,7 @@ namespace Basaultus.Pooltoy
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
             if (o.insideBlackout) BuildInsideBlackout(fx, root, body, o);
+            if (restraints != null) BuildRestraintLayers(fx, root, restraints, o, LockableParams(o));
             if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
             if (o.smoothWalkAnim && o.slowWalking) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");
@@ -1180,6 +1192,23 @@ namespace Basaultus.Pooltoy
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssetIfDirty(mat);
             return mat;
+        }
+
+        // every Basaultus menu control the restraints freeze (not the restraints themselves, and not inflation while the pump
+        // drives it)
+        static List<(string name, bool isFloat)> LockableParams(Options o)
+        {
+            var l = new List<(string, bool)> { (P_RestrictOn, false), (P_Restrict, true) };
+            if (o.pump) { l.Add((P_PumpOut, false)); l.Add((P_PumpPlaced, false)); } else l.Add((P_Inflate, true));
+            if (o.vinylVoice) l.Add((P_Voice, false));
+            if (o.squish && o.worldSquish) l.Add((P_WorldSquish, false));
+            if (o.latexSkin) l.Add((P_Latex, false));
+            if (o.mouthRing) l.Add((P_MouthRing, false));
+            if (o.mouthRing && o.drool) l.Add((P_Drool, false));
+            if (o.breathingGear) l.Add((P_Gear, false));
+            if (o.eyeView) { l.Add((P_EyeView, false)); l.Add((P_EyeViewTest, false)); }
+            if (o.blindness) l.Add((P_Blind, false));
+            return l;
         }
 
         // inside blackout: on for your own view only (IsLocal), off while Printed Eye View shows your head
@@ -1742,6 +1771,10 @@ namespace Basaultus.Pooltoy
             list.Add(new VRCExpressionParameters.Parameter { name = P_Inflate, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.vinylVoice)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Voice, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.armBinder)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Binder, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.ballMitts)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Mitts, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.slowWalking && o.smoothWalkAnim)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_SlowWalk, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.squish && o.worldSquish)
@@ -1816,6 +1849,11 @@ namespace Basaultus.Pooltoy
             if (o.eyeView) { vision.Add(Toggle("Printed Eye View", P_EyeView)); vision.Add(Toggle("Eye View (Desktop Test)", P_EyeViewTest)); }
             if (o.blindness) vision.Add(Toggle("Blindness", P_Blind));
             if (vision.Count > 0) sub.controls.Add(Sub("Vision", "BAS_Menu_Vision", vision));
+            var restraintsMenu = new List<VRCExpressionsMenu.Control>();
+            if (o.armBinder && o.restrictArms) restraintsMenu.Add(Toggle("Arm Binder", P_Binder));
+            if (o.ballMitts) restraintsMenu.Add(Toggle("Ball Mitts", P_Mitts));
+            if (restraintsMenu.Count > 0) sub.controls.Add(Sub("Restraints", "BAS_Menu_Restraints", restraintsMenu));
+            if (sub.controls.Count > 8) Debug.LogWarning("[Basaultus] The Basaultus menu has more than 8 controls; VRChat only shows 8.");
             EditorUtility.SetDirty(sub);
 
             var menu = desc.expressionsMenu;

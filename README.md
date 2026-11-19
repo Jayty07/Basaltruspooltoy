@@ -42,7 +42,7 @@ The build works on copies of any FX controller, expression parameters and menu y
 
 ## Expression menu: Basaultus
 
-The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays under VRChat's 8-controls-per-page limit.
+The menu has four submenus, **Pump**, **Drone**, **Vision** and **Restraints**, so it stays under VRChat's 8-controls-per-page limit.
 
 | Control | Type | What it does |
 |---|---|---|
@@ -57,6 +57,8 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 | Drone ▸ Drool | Toggle | A little drool seeping over the bottom of the mouth ring and hanging in a strand. Shows while Mouth Ring is on. On by default, synced and saved. |
 | Drone ▸ Breathing Gear | Toggle | Thick ribbed hoses from the sides of the snout, over the shoulders, to big twin tanks on the back. Synced and saved. See below. |
 | Vision ▸ Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
+| Restraints ▸ Arm Binder | Toggle | Pulls your arms behind your back into a laced latex binder. Only another player can take it off, by touching its padlock. See below. |
+| Restraints ▸ Ball Mitts | Toggle | Latex balls over your hands, padlocked at the wrists. Only another player can take them off. See below. |
 | Vision ▸ Eye View (Desktop Test) | Toggle | Shows the Printed Eye View on desktop, for checking it. |
 | Vision ▸ Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
 
@@ -65,6 +67,14 @@ The menu has three submenus, **Pump**, **Drone** and **Vision**, so it stays und
 - **Mouth ring:** the hole has real depth without cutting the mesh. A stencil marker on the snout lets a dark rubber throat (about 5 cm deep, its rim tucked under the ring) show through the vinyl. The ring rides on the head, so in first person it's hidden like the rest of your head.
 - **Drool:** one clear, glossy strand starts as a little puddle deep in the throat, runs up its lower wall, wraps over the bottom of the ring, then hangs from its lip as a thin strand with a drop at the end. The strand is a PhysBone (one extra): it hangs with gravity, swings and stretches a little when you move your head, and others can grab it.
 - **Breathing gear:** each hose plugs into a rubber port on the side of the snout, and its first 9 cm move only with your head. The rest is skinned to the body bones under them, so they follow head turns and shrugs. The tanks stand off the upper back on brackets, behind the spine spikes and between the back handles, clear of the stowed pump. Hoses, tanks and brackets all ride out with the inflation. Very large head turns can still push a hose into the shoulder.
+
+### Restraints
+- **Arm Binder:** your arms are pulled behind your back: elbows back, forearms angled in over the base of the tail, hands meeting. A form-fitting glossy latex sleeve covers each forearm and hand, crisscross lacing joins them, and a brass padlock hangs where they meet. It uses the arm restriction (needs *Restrict arms*), and holds your visible arms in that pose whatever the restriction amount. Your real hands in VR still move, but nobody sees them.
+- **Ball Mitts:** a glossy latex ball over each hand with an orange wrist cuff and a padlock on top; your fingers are tucked away inside.
+- **Locked on:** once you put one on from the menu, turning it off from your menu does nothing (it switches straight back on). The only way out is **another player touching its padlock with a finger** (either mitt's padlock frees both mitts); it clicks open. Your own fingers can't open it.
+- **Menu lockout:** while either is on, every other Basaultus menu control is frozen at its current setting; changes snap straight back. You can still add the other restraint.
+- **Not saved:** rejoining a world, switching avatars or VRChat's own *Reset Avatar* frees you.
+- **What an avatar can't do:** VRChat never lets an avatar block its own menus (quick menu, action menu, settings, avatar switching) or stop you picking up world objects. Those always work, so you can always leave.
 
 ### Black inside the body
 When your camera goes inside your own body (say your real head leans into a shoulder while the head restriction holds the visible head back), your view goes black instead of seeing through the vinyl. The shader draws the body's inside faces in solid black: from outside they're always hidden behind the outer surface, so nobody notices them, but from inside they're the nearest thing you see. It's on only for your own first-person view, never in mirrors or the VRChat camera. Your head doesn't count: VRChat already hides it in first person, and the effect switches off while Printed Eye View shows your head. Turn it off with *Black inside the body* in the setup window.
@@ -131,7 +141,7 @@ Limits:
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
 | PhysBones | 13 (pecs, tail, pump handle, drool + one per vinyl handle; untick *Handles can be grabbed* to drop 8) |
 | Audio sources | 7 |
-| Skinned meshes | 4 (body, hose, handles, breathing gear) |
+| Skinned meshes | 5 (body, hose, handles, breathing gear, arm binder) |
 | Mesh renderers | 1 for the mouth ring (3 materials), plus the Printed Eye View / Blindness spheres |
 | Particle systems | 1 (valve air) |
 | Lights | 1 for World Squish (tiny invisible depth light, off with the toggle), +1 each while Printed Eye View or Blindness is on |
@@ -162,7 +172,7 @@ Assets/Basaultus/
   Shaders/    Pooltoy Vinyl Squish, Vision Limit, Printed Eye View, Blindness, Rubber Hole (portal + inside), Drool
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
   Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured
-              handle surfaces), BasaultusGear.cs + BasaultusGearData.cs (mouth ring, hoses, tanks), BasaultusLocomotion.cs (smooth walk animation), BasaultusEyeView.cs,
+              handle surfaces), BasaultusGear.cs + BasaultusGearData.cs (mouth ring, hoses, tanks), BasaultusLocomotion.cs (smooth walk animation), BasaultusRestraints.cs + BasaultusRestraintData.cs (arm binder, ball mitts), BasaultusEyeView.cs,
               BasaultusBlindness.cs, BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
