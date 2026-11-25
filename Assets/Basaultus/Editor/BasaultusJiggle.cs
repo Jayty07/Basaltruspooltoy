@@ -1,7 +1,8 @@
 // Basaultus pooltoy - inflated dragon horns, elbow / knee spikes, and inflated jiggle on the big muscles.
 //
 // Horns + spikes: one skinned mesh of inflated tubes (seamed segments, round domed tips). Each piece carries on into the
-//                 body and is closed there, so its edge is never visible. Every piece hangs on its own short bone chain with
+//                 body and is closed there, so its edge is never visible. An "Inflated" blend shape moves the spikes out with
+//                 the body (knee spikes swing outward) so the swelling muscles don't swallow them. Every piece hangs on its own short bone chain with
 //                 a PhysBone: the horns wobble with a lot of momentum and take a long time to settle; the spikes are firmer.
 //                 Horns follow the visible head (hidden in first person with it); spikes follow the visible forearms / shins
 //                 and ride out with the inflation.
@@ -187,7 +188,7 @@ namespace Basaultus.Pooltoy
                 if (k >= 0) return k;
                 bones.Add(t); binds.Add(restWorld.inverse * smrT.localToWorldMatrix); return bones.Count - 1;
             }
-            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>();
+            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>(); var DV = new List<Vector3>();
             var tris = new List<int>();
             const int seg = 20;
 
@@ -237,9 +238,13 @@ namespace Basaultus.Pooltoy
                 var ic = new int[k + 1];
                 for (int c = 0; c <= k; c++) ic[c] = BoneIndex(chain[c], boneL2W * Matrix4x4.TRS(chainL[c], hr, Vector3.one));
 
-                if (!pc.horn)       // spikes ride out with the inflation (their base moves with the body surface)
-                    movers.Add((mount, mount.localPosition,
-                                orig.InverseTransformPoint(P[b0] + ModelVec(right, up, fwd, s, xs, pc.delta))));
+                // spikes ride out with the inflation through the mesh's "Inflated" blend shape: to the inflated surface along
+                // their base normal, knee spikes swinging outward too, so the swelling muscles never swallow them
+                Vector3 Inflated(Vector3 p)
+                {
+                    var d = p - pc.inflBase;
+                    return pc.inflBase + new Vector3(Vector3.Dot(pc.inflRx, d), Vector3.Dot(pc.inflRy, d), Vector3.Dot(pc.inflRz, d)) + pc.inflMove;
+                }
 
                 // tube rings: parallel-transported frame in model space
                 int vStart = V.Count;
@@ -276,7 +281,9 @@ namespace Basaultus.Pooltoy
                         Vector3 radial = Mathf.Cos(a) * sd + Mathf.Sin(a) * nm;
                         Vector3 pm = pc.path[i] + radial * pc.radius[i];
                         Vector3 nmod = (radial - tg * drds).normalized;
-                        V.Add(smrT.InverseTransformPoint(ModelPoint(root, right, up, fwd, s, xs, pm)));
+                        var lp = smrT.InverseTransformPoint(ModelPoint(root, right, up, fwd, s, xs, pm));
+                        V.Add(lp);
+                        DV.Add(smrT.InverseTransformPoint(ModelPoint(root, right, up, fwd, s, xs, Inflated(pm))) - lp);
                         N.Add(smrT.InverseTransformDirection(ModelDir(right, up, fwd, xs, nmod)));
                         BW.Add(w);
                     }
@@ -333,6 +340,7 @@ namespace Basaultus.Pooltoy
             mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetTriangles(tris, 0);
             mesh.boneWeights = BW.ToArray();
             mesh.bindposes = binds.ToArray();
+            mesh.AddBlendShapeFrame("Inflated", 100f, DV.ToArray(), null, null);
             mesh.RecalculateBounds();
             string path = Folder("Generated") + "/BAS_HornsSpikes.asset";
             if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null) AssetDatabase.DeleteAsset(path);

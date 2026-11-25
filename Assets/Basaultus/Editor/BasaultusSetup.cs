@@ -847,7 +847,8 @@ namespace Basaultus.Pooltoy
             RestraintRig restraints = null;
             if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o); }
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
-            if (o.hornsSpikes) { Step("inflated horns and spikes"); BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
+            SkinnedMeshRenderer inflatables = null;
+            if (o.hornsSpikes) { Step("inflated horns and spikes"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
 
             // ---- vision limiter (first person only)
             Step("vision limiter and vinyl voice");
@@ -892,7 +893,7 @@ namespace Basaultus.Pooltoy
             // ---- animator, parameters, menu
             Step("FX controller");
             var fx = GetOrCreateFX(desc);
-            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles, gear);
+            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles, gear, inflatables);
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
@@ -1710,7 +1711,8 @@ namespace Basaultus.Pooltoy
 
         static void BuildLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, List<(Transform proxy, float strength)> weighted,
                                 Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio,
-                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers, SkinnedMeshRenderer handles, SkinnedMeshRenderer gear = null)
+                                PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers, SkinnedMeshRenderer handles, SkinnedMeshRenderer gear = null,
+                                SkinnedMeshRenderer inflatables = null)
         {
             RemoveBasLayers(fx);
             Param(fx, P_RestrictOn, AnimatorControllerParameterType.Bool);
@@ -1871,7 +1873,7 @@ namespace Basaultus.Pooltoy
                         k0.Add((mp, typeof(Transform), "m_LocalPosition.x", l0.x)); k0.Add((mp, typeof(Transform), "m_LocalPosition.y", l0.y)); k0.Add((mp, typeof(Transform), "m_LocalPosition.z", l0.z));
                         k1.Add((mp, typeof(Transform), "m_LocalPosition.x", l1.x)); k1.Add((mp, typeof(Transform), "m_LocalPosition.y", l1.y)); k1.Add((mp, typeof(Transform), "m_LocalPosition.z", l1.z));
                     }
-                foreach (var extra in new[] { handles, gear })
+                foreach (var extra in new[] { handles, gear, inflatables })
                 {
                     if (extra == null) continue;
                     k0.Add((Path(extra.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 0f));

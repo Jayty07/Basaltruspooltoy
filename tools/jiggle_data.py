@@ -120,6 +120,35 @@ PIECES = [('HornL',) + horn(1), ('HornR',) + horn(-1), ('ElbowL',) + spike('Elbo
 BASE_INDEX = {p[0]: p[3] for p in PIECES}
 PIECES = [(p[0], p[1], p[2], p[4]) for p in PIECES]
 
+# ---------------------------------------------------------------- how each spike moves when fully inflated
+# The muscles swell far more than the skin right at the spike bases, so a spike that just slid with its base would be
+# swallowed. Inflated, each spike moves to where the inflated surface is along its base normal, and the knee spikes also
+# swing outward (toward the normal), push out and grow so the bulging thigh and calf don't close over them; all spikes
+# grow a little as they inflate. Checked: visible part outside, buried
+# part still inside the inflated body.
+KNEE_SWING = 50.0
+def _rotm(axis, ang):
+    axis = axis / np.linalg.norm(axis); K = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    return np.eye(3) + np.sin(ang) * K + (1 - np.cos(ang)) * K @ K
+def _first_hit(VV, o, d):
+    p0, p1, p2 = VV[F[:, 0]], VV[F[:, 1]], VV[F[:, 2]]; e1, e2 = p1 - p0, p2 - p0
+    h = np.cross(d, e2); a = (e1 * h).sum(1); ok = np.abs(a) > 1e-9
+    f = np.where(ok, 1 / np.where(ok, a, 1), 0); s_ = o - p0; u = f * (s_ * h).sum(1); q = np.cross(s_, e1); w = f * (q @ d); t = f * (e2 * q).sum(1)
+    hit = ok & (u >= 0) & (w >= 0) & (u + w <= 1) & (t > 1e-4); ts = np.where(hit, t, np.inf); return ts.min()
+INFLATE = {}                                       # name -> (base point, 3x3 rotation, translation), model cm
+for _nm, _C, _r, _b in PIECES:
+    _b0 = BASE_INDEX[_nm]; _base = _C[_b0]
+    if _nm.startswith('Horn'): INFLATE[_nm] = (_base, np.eye(3), np.zeros(3)); continue
+    _n = _C[_b0] - _C[1]; _n /= np.linalg.norm(_n)
+    _o = _base - _n * 25; _dl = _o + _n * _first_hit(vi, _o, _n) - _base
+    if _nm.startswith('Knee'):     # the knee sits in a deep crease between the swollen thigh and calf: swing out, push out, grow
+        _R = _rotm(np.cross(_C[-1] - _base, _n), np.radians(KNEE_SWING)) * 1.4; _dl = _dl + _n * 6.0
+    else:
+        _R = np.eye(3) * 1.25       # spikes inflate a little too
+    INFLATE[_nm] = (_base, _R, _dl)
+def inflated_points(nm, P):
+    b_, R_, d_ = INFLATE[nm]; return (np.asarray(P) - b_) @ R_.T + b_ + d_
+
 def tube(C, r, seg=20):
     Vv = []; T = []
     prev = np.cross(C[1] - C[0], [0, 1, 0.3]); prev /= np.linalg.norm(prev)
@@ -147,10 +176,15 @@ if __name__ == '__main__':
     for m in MU:
         L.append(f'            new JiggleMuscle {{ name = "{m["name"]}", bone = "{m["bone"]}", anchor = {v3(m["anchor"])}, surface = {v3(m["surf"])}, radius = {m["radius"]:.2f}f, share = {m["share"]:.2f}f }},')
     L.append("        };")
-    L.append("        struct InflatedPiece { public string name, bone; public Vector3[] path; public float[] radius; public Vector3 delta; public bool horn; public int baseIndex; }")
+    L.append("        // inflated (blend shape): p' = inflBase + (dot(inflRx, p - inflBase), dot(inflRy, ..), dot(inflRz, ..)) + inflMove")
+    L.append("        struct InflatedPiece { public string name, bone; public Vector3[] path; public float[] radius; public Vector3 delta; public bool horn; public int baseIndex;")
+    L.append("                               public Vector3 inflBase, inflRx, inflRy, inflRz, inflMove; }")
     L.append("        static readonly InflatedPiece[] InflatedPieces =\n        {")
     for nm, C, r, bone in PIECES:
+        ib, iR, idl = INFLATE[nm]
         L.append(f'            new InflatedPiece {{ name = "{nm}", bone = "{bone}", horn = {"true" if nm.startswith("Horn") else "false"}, baseIndex = {BASE_INDEX[nm]}, delta = {v3(delta_at(C[BASE_INDEX[nm]]) if not nm.startswith("Horn") else np.zeros(3))},')
+        def v4(q): return f"new Vector3({q[0]:.5f}f, {q[1]:.5f}f, {q[2]:.5f}f)"
+        L.append(f'                inflBase = {v3(ib)}, inflRx = {v4(iR[0])}, inflRy = {v4(iR[1])}, inflRz = {v4(iR[2])}, inflMove = {v3(idl)},')
         L.append("                path = new[] { " + ", ".join(v3(p) for p in C) + " },")
         L.append("                radius = new float[] { " + ", ".join(f"{x:.2f}f" for x in r) + " } },")
     L.append("        };\n    }\n}")
