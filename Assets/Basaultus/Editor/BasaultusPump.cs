@@ -647,8 +647,18 @@ namespace Basaultus.Pooltoy
                 float total = order.Sum(k => share[k]);
                 Transform mount;
                 var b1 = Bone(h.skinBones[order[0]]);
-                // (Resonite: no VRChat constraints there, so the handle rides its main bone)
-                if (!o.resoniteMode && order.Count > 1 && share[order[1]] >= 0.25f * total)
+                bool twoBones = order.Count > 1 && share[order[1]] >= 0.25f * total;
+                int mount2Idx = -1; float f2 = 0f;
+                if (o.resoniteMode && twoBones)
+                {
+                    // Resonite can't run VRChat constraints: skin the handle to an anchor on each bone instead (the same blend,
+                    // done by the skinning), so a handle across the shoulder stays put when the arm moves
+                    var b2 = Bone(h.skinBones[order[1]]);
+                    mount = NewNode(Prefix + "HandleMount_" + h.name, b1, p, rot).transform;
+                    mount2Idx = Idx(NewNode(Prefix + "HandleMountB_" + h.name, b2, p, rot).transform);
+                    f2 = share[order[1]] / (share[order[0]] + share[order[1]]);
+                }
+                else if (twoBones)
                 {
                     // two bones share it: blend them (parent constraint over two anchor nodes at the handle's pose, zero offsets)
                     var b2 = Bone(h.skinBones[order[1]]);
@@ -722,8 +732,9 @@ namespace Basaultus.Pooltoy
                     var world = p + rot * new Vector3(lp.x, lp.y + surf * cm, lp.z);
                     V.Add(ht.InverseTransformPoint(world));
                     UV.Add(mb.U[i]);
-                    var bw = new BoneWeight { boneIndex0 = mountIdx, weight0 = 1f - wg };
-                    if (wg > 0f) { bw.boneIndex1 = grab; bw.weight1 = wg; }
+                    var bw = new BoneWeight { boneIndex0 = mountIdx, weight0 = (1f - wg) * (1f - f2) };
+                    if (mount2Idx >= 0) { bw.boneIndex1 = mount2Idx; bw.weight1 = (1f - wg) * f2; }
+                    if (wg > 0f) { if (mount2Idx >= 0) { bw.boneIndex2 = grab; bw.weight2 = wg; } else { bw.boneIndex1 = grab; bw.weight1 = wg; } }
                     BW.Add(bw);
                     DV.Add(ht.InverseTransformVector(rot * (dl * cm) - wg * pivotMove));
                 }

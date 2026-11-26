@@ -257,10 +257,11 @@ namespace Basaultus.Pooltoy
             if (o.hornsSpikes) foreach (var n in new[] { "BAS_HornL", "BAS_HornR" }) Add(n, horn);
             if (o.hornsSpikes) foreach (var n in new[] { "BAS_ElbowL", "BAS_ElbowR", "BAS_KneeL", "BAS_KneeR" }) Add(n, spur);
             Add("spine.006", new BoneFeel { inertia = 0.4f, force = 1f, damping = 0.2f, elasticity = 0.2f, stiffness = 0.5f, grab = true, what = "tail" });
-            foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { inertia = 0.4f, force = 1f, damping = 0.15f, elasticity = 0.2f, stiffness = 0.3f, grab = true, what = "pec" });
+            foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { inertia = 0.25f, force = 1f, damping = 0.12f, elasticity = 0.15f, stiffness = 0.12f, grab = true, what = "pec" });
             if (o.muscleJiggle)
             {
-                var jig = new BoneFeel { inertia = 0.6f, force = 1f, damping = 0.25f, elasticity = 0.3f, stiffness = 0.35f, grab = false, what = "muscle" };
+                // loose and wobbly: low stiffness and inertia, so the muscles swing and bounce with gravity
+                var jig = new BoneFeel { inertia = 0.2f, force = 1f, damping = 0.1f, elasticity = 0.12f, stiffness = 0.06f, grab = false, what = "muscle" };
                 foreach (var kv in byName)
                     if (kv.Key.StartsWith("BAS_Jiggle_") && !kv.Key.EndsWith("_Tip") && kv.Value[0].children.Any(c => c.name != null && c.name.EndsWith("_Tip")))
                         list.Add((kv.Value[0], jig));
@@ -284,7 +285,7 @@ namespace Basaultus.Pooltoy
                 F("CollideWithLeftHand", "bool", false); F("CollideWithRightHand", "bool", false);
                 F("BaseBoneRadius", "float", 0.01f);
             }
-            if (f.what != "tail" && def.HasMember("Gravity"))                  // buoyant vinyl: no sag
+            if (f.what == "horn" && def.HasMember("Gravity"))                  // the horns float; everything else keeps Resonite's gravity
             {
                 string gt = Str(Get(def.Members["Gravity"], "valueType"), "type") ?? "";
                 if (gt.Contains("float3")) m.Set("Gravity", J("$type", "float3", "value", J("x", 0f, "y", 0f, "z", 0f)));
