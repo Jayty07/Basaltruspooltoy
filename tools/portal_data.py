@@ -11,7 +11,7 @@ CHAINS = {
     'LegL': (['thigh.L', 'shin.L', 'foot.L', 'toe.L', 'heel.02.L'], 'thigh.L', 'shin.L', 0.82),
     'LegR': (['thigh.R', 'shin.R', 'foot.R', 'toe.R', 'heel.02.R'], 'thigh.R', 'shin.R', 0.82),
 }
-SHOULDER_F = float(dict(a.split('=') for a in sys.argv[1:] if '=' in a).get('shoulder', 0.22))
+SHOULDER_F = float(dict(a.split('=') for a in sys.argv[1:] if '=' in a).get('shoulder', 0.3))
 CHAINS['ShoulderL'] = (CHAINS['ArmL'][0], 'upper_arm.L', 'forearm.L', SHOULDER_F)
 CHAINS['ShoulderR'] = (CHAINS['ArmR'][0], 'upper_arm.L.001', 'forearm.L.001', SHOULDER_F)
 def cut(name, verts):
