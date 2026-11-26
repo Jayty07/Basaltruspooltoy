@@ -64,8 +64,26 @@ namespace Basaultus.Pooltoy
                 string an = EditorPrefs.GetString("Basaultus.ResoniteAvatarName", "");
                 string nn = EditorGUILayout.TextField(new GUIContent("Avatar name in Resonite", "The avatar's slot name in Resonite. Leave empty to use the name of the avatar in this scene."), an);
                 if (nn != an) EditorPrefs.SetString("Basaultus.ResoniteAvatarName", nn);
+                float h = EditorPrefs.GetFloat("Basaultus.ResoniteHeight", 5f);
+                float nh = EditorGUILayout.FloatField(new GUIContent("Height in Resonite (m)",
+                    "Resizes the avatar in Resonite to this height (top of the head), every time you click a Resonite button below. 0 = leave its size alone. " +
+                    "Basaultus is about 2.7 m at his own size; around 1.8 m is human height."), h);
+                if (!Mathf.Approximately(nh, h)) EditorPrefs.SetFloat("Basaultus.ResoniteHeight", Mathf.Max(0f, nh));
                 using (new EditorGUI.DisabledScope(np <= 0))
                 {
+                    using (new EditorGUI.DisabledScope(nh <= 0f))
+                        if (GUILayout.Button("Resize the avatar in Resonite only"))
+                        {
+                            try { ResizeInResonite(avatar, body, np, string.IsNullOrWhiteSpace(nn) ? defName : nn.Trim(), nh); }
+                            catch (Exception e)
+                            {
+                                RLog("FAILED: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace);
+                                Debug.LogException(e);
+                                EditorUtility.DisplayDialog("Basaultus", "Resizing in Resonite failed: " + e.Message + "\n\nSee " + ResoniteLogPath, "OK");
+                            }
+                            finally { EditorUtility.ClearProgressBar(); }
+                            GUIUtility.ExitGUI();
+                        }
                     if (GUILayout.Button("Resonite 3 - Add Basaultus systems in Resonite", GUILayout.Height(26)))
                     {
                         try { AddSystemsInResonite(avatar, body, np, string.IsNullOrWhiteSpace(nn) ? defName : nn.Trim(), opt); }
@@ -126,6 +144,7 @@ namespace Basaultus.Pooltoy
         class RNode
         {
             public string id, name, activeId; public RNode parent;
+            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity;
             public List<(string type, string id)> comps = new List<(string, string)>();
             public List<RNode> children = new List<RNode>();
         }
@@ -149,6 +168,8 @@ namespace Basaultus.Pooltoy
                 Index(av);
                 RNode Find(string n) => byName.TryGetValue(n, out var l) ? l[0] : null;
                 RLog($"avatar slot {avId}: {byName.Count} names in its hierarchy");
+                float target = EditorPrefs.GetFloat("Basaultus.ResoniteHeight", 5f);
+                if (target > 0f) Resize(link, av, desc, body, target);
 
                 // ---- remove what an earlier run added
                 Progress("removing the previous Basaultus systems", 0.1f);
@@ -175,6 +196,52 @@ namespace Basaultus.Pooltoy
             }
             EditorUtility.DisplayDialog("Basaultus", "Systems added in Resonite. Equip (or re-equip) the avatar there and open your context menu: " +
                 "there's a Basaultus item with the inflation levels and toggles.\n\nDetails: " + ResoniteLogPath, "OK");
+        }
+
+        // ---- size: measure the head's height in the avatar's own space (slot transforms from ResoniteLink), compare with
+        //      the same head in Unity to get the full height, and set the avatar root's scale so the top of the head is at the target
+        public static void ResizeInResonite(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, int port, string avatarName, float target)
+        {
+            File.WriteAllText(ResoniteLogPath, $"Basaultus -> Resonite resize {DateTime.Now:yyyy-MM-dd HH:mm:ss}  port {port}  avatar '{avatarName}'  height {target} m\n");
+            using (var link = new ResoLink())
+            {
+                Progress("connecting", 0.1f);
+                link.Connect(port);
+                Progress("finding the avatar", 0.3f);
+                string avId = FindSlot(link, avatarName);
+                if (avId == null) throw new Exception($"No slot named '{avatarName}' in the Resonite world.");
+                Resize(link, LoadTree(link, avId), desc, body, target);
+            }
+            EditorUtility.DisplayDialog("Basaultus", $"Resized to {target:0.##} m. If you're wearing the avatar, take it off and put it back on " +
+                "(or run the Avatar Creator again) so Resonite re-measures it.\n\nDetails: " + ResoniteLogPath, "OK");
+        }
+
+        static void Resize(ResoLink link, RNode av, VRCAvatarDescriptor desc, SkinnedMeshRenderer body, float target)
+        {
+            var anim = desc.GetComponent<Animator>();
+            var head = anim != null && anim.isHuman ? HumanBone(anim, HumanBodyBones.Head) : null;
+            if (head == null) { RLog("resize skipped: no humanoid head in Unity"); return; }
+            // Unity: head height and full height (top of the body mesh) in the avatar's own space
+            var root = desc.transform;
+            float hU = root.InverseTransformPoint(head.position).y;
+            float topU = body != null ? root.InverseTransformPoint(body.bounds.max).y : hU * 1.25f;
+            if (hU <= 1e-4f || topU <= 1e-4f) { RLog("resize skipped: couldn't measure the Unity avatar"); return; }
+            // Resonite: walk from the avatar root to the head slot multiplying local transforms
+            RNode FindN(RNode n, string name) { if (n.name == name) return n; foreach (var c in n.children) { var r = FindN(c, name); if (r != null) return r; } return null; }
+            var hn = FindN(av, head.name);
+            if (hn == null) { RLog($"resize skipped: no slot '{head.name}' under the avatar"); return; }
+            var chain = new List<RNode>();
+            for (var n = hn; n != null && n != av; n = n.parent) chain.Add(n);
+            chain.Reverse();
+            var m = Matrix4x4.identity;
+            foreach (var n in chain) m = m * Matrix4x4.TRS(n.pos, n.rot, n.scl);
+            float hR = m.MultiplyPoint3x4(Vector3.zero).y;
+            if (hR <= 1e-5f) { RLog($"resize skipped: head height in Resonite measured {hR}"); return; }
+            float fullR = hR * topU / hU;                       // full height at scale 1, in the avatar's own space
+            float k = target / fullR;
+            RLog($"size: head {hR:0.###} m in Resonite (Unity {hU:0.###}), full height {fullR * av.scl.y:0.##} m now -> {target:0.##} m, root scale {av.scl.y:0.####} -> {k:0.####}");
+            link.Op(J("$type", "updateSlot", "data", J("id", av.id, "scale", J("$type", "float3", "value", J("x", k, "y", k, "z", k)))), $"resize avatar to {target:0.##} m");
+            av.scl = Vector3.one * k;
         }
 
         // physics presets (Resonite DynamicBoneChain: lower Damping = longer wobble, higher Stiffness = less swing)
@@ -328,6 +395,11 @@ namespace Basaultus.Pooltoy
             RNode Make(Dictionary<string, object> s, RNode parent)
             {
                 var n = new RNode { id = Str(s, "id"), name = Str(Get(s, "name"), "value"), activeId = Str(Get(s, "isActive"), "id"), parent = parent };
+                float Num(object o, string k) => Get(o, k) is double dv ? (float)dv : 0f;
+                var pv = Get(s, "position", "value"); if (pv != null) n.pos = new Vector3(Num(pv, "x"), Num(pv, "y"), Num(pv, "z"));
+                var sv = Get(s, "scale", "value"); if (sv != null) n.scl = new Vector3(Num(sv, "x"), Num(sv, "y"), Num(sv, "z"));
+                var rv = Get(s, "rotation", "value"); if (rv != null) n.rot = new Quaternion(Num(rv, "x"), Num(rv, "y"), Num(rv, "z"), Num(rv, "w"));
+                if (n.rot.x == 0f && n.rot.y == 0f && n.rot.z == 0f && n.rot.w == 0f) n.rot = Quaternion.identity;
                 if (Get(s, "components") is List<object> cs)
                     foreach (var c in cs) n.comps.Add((Str(c, "componentType") ?? "", Str(c, "id")));
                 if (Get(s, "children") is List<object> ch)

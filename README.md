@@ -119,6 +119,8 @@ There are two ways to bring Basaultus to Resonite.
    - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*), spikes and muscle jiggle bones
    - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, horns and spikes, handles and gear blend shapes) and toggles for the horns and spikes, the breathing gear and the handles
 
+   It also resizes the avatar to *Height in Resonite (m)* (5 m by default; 0 leaves the size alone). *Resize the avatar in Resonite only* does just that. After a resize, take the avatar off and put it back on so Resonite re-measures it.
+
    Clicking it again replaces what it added. Every step is written to `Logs/BasaultusResonite.log`. Anything Resonite names differently from what the tool expects is skipped and logged, not guessed, so send that log along if something is missing.
 
 **By hand, from the port kit.** `Resonite/` holds `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
