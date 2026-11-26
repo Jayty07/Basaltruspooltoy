@@ -118,6 +118,11 @@ There are two ways to bring Basaultus to Resonite.
 4. Back in the Basaultus window, enter the port and click **Resonite 3 - Add Basaultus systems in Resonite**. This adds:
    - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*), spikes and muscle jiggle bones
    - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, horns and spikes, handles and gear blend shapes) and toggles for the horns and spikes, the breathing gear and the handles
+   - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
+   - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
+   - **Restriction ›** Free / 25–100%: keeps your hands in a shrinking box around a rest pose beside your hips and makes them heavier. Resonite doesn't let an avatar slow your walking, so there's no walking slowdown.
+   - **Nose squeak** when someone boops your snout
+   - Re-equip the avatar afterwards so the pose filters install.
 
    It also resizes the avatar to *Height in Resonite (m)* (5 m by default; 0 leaves the size alone). *Resize the avatar in Resonite only* does just that. After a resize, take the avatar off and put it back on so Resonite re-measures it.
 
@@ -125,7 +130,7 @@ There are two ways to bring Basaultus to Resonite.
 
 **By hand, from the port kit.** `Resonite/` holds `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
 
-Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump, valve, sounds, restraints and blindness are still to come for Resonite.
+Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump and valve, limb creaks and blindness are still to come for Resonite.
 
 **Before uploading to VRChat again,** click the normal *Build / Rebuild all systems*. The Resonite descriptor that *Build for Resonite* adds isn't a VRChat component, so the VRChat SDK will warn about it or strip it; you can remove it from the avatar root.
 

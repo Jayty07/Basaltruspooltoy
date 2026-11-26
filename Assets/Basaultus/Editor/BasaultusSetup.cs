@@ -903,7 +903,7 @@ namespace Basaultus.Pooltoy
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
             if (o.insideBlackout) BuildInsideBlackout(fx, root, body, o);
-            if (restraints != null) BuildRestraintLayers(fx, root, restraints, o, LockableParams(o));
+            if (restraints != null && !o.resoniteMode) BuildRestraintLayers(fx, root, restraints, o, LockableParams(o));
             if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
             if (o.smoothWalkAnim && o.slowWalking) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");

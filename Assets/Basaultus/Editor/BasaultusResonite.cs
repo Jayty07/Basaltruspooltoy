@@ -112,7 +112,7 @@ namespace Basaultus.Pooltoy
             r.restrictArms = r.restrictLegs = r.restrictHead = false;
             r.slowWalking = false; r.smoothWalkAnim = false; r.vinylVoice = false; r.visionLimiter = false;
             r.eyeView = false; r.blindness = false; r.insideBlackout = false; r.worldSquish = false; r.squish = false;
-            r.armBinder = false; r.ballMitts = false; r.mouthRing = false; r.drool = false; r.pump = false;
+            r.pump = false;                          // binder, mitts, mouth ring and drool meshes stay: Resonite drives them
             r.latexSkin = false; r.limbCreaks = false; r.noseSqueak = false; r.physBones = false; r.touchFollowsVisibleHands = false;
             r.handleGrab = false; r.uploadUpright = true; r.resoniteMode = true;
             Build(desc, body, r);
@@ -147,7 +147,7 @@ namespace Basaultus.Pooltoy
         class RNode
         {
             public string id, name, activeId; public RNode parent;
-            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity;
+            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity; public string scaleId;
             public List<(string type, string id)> comps = new List<(string, string)>();
             public List<RNode> children = new List<RNode>();
         }
@@ -195,7 +195,7 @@ namespace Basaultus.Pooltoy
 
                 // ---- context menu + drivers
                 Progress("context menu", 0.7f);
-                BuildResoniteMenu(link, av, Find, body, o);
+                BuildResoniteMenu(link, av, Find, desc, body, o);
                 RLog("DONE");
             }
             EditorUtility.DisplayDialog("Basaultus", "Systems added in Resonite. Equip (or re-equip) the avatar there and open your context menu: " +
@@ -322,7 +322,7 @@ namespace Basaultus.Pooltoy
             return true;
         }
 
-        static void BuildResoniteMenu(ResoLink link, RNode av, Func<string, RNode> find, SkinnedMeshRenderer body, Options o)
+        static void BuildResoniteMenu(ResoLink link, RNode av, Func<string, RNode> find, VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
         {
             string vfFloat = link.ResolveType("ValueField", "float"), vfBool = link.ResolveType("ValueField", "bool");
             string copyFloat = link.ResolveType("ValueCopy", "float"), copyBool = link.ResolveType("ValueCopy", "bool");
@@ -394,6 +394,10 @@ namespace Basaultus.Pooltoy
                 link.SetLabel(it, label, new Color(0.35f, 0.35f, 0.38f));
                 link.AddComponent(s, toggle, J("TargetValue", Ref(f)), "toggle " + label);
             }
+
+            // drone, restraints, restriction, nose squeak (BasaultusResoniteSystems.cs)
+            BuildResoniteExtras(new ResoMenu { link = link, av = av, find = find, sys = sys, state = state, menu = menu, cmis = cmis, sub = sub,
+                setFloat = setFloat, toggle = toggle, vfBool = vfBool, vfFloat = vfFloat, copyBool = copyBool }, desc, body, o);
         }
 
         static JObj Ref(string id) => J("$type", "reference", "targetId", id);
@@ -427,6 +431,7 @@ namespace Basaultus.Pooltoy
                 float Num(object o, string k) => Get(o, k) is double dv ? (float)dv : 0f;
                 var pv = Get(s, "position", "value"); if (pv != null) n.pos = new Vector3(Num(pv, "x"), Num(pv, "y"), Num(pv, "z"));
                 var sv = Get(s, "scale", "value"); if (sv != null) n.scl = new Vector3(Num(sv, "x"), Num(sv, "y"), Num(sv, "z"));
+                n.scaleId = Str(Get(s, "scale"), "id");
                 var rv = Get(s, "rotation", "value"); if (rv != null) n.rot = new Quaternion(Num(rv, "x"), Num(rv, "y"), Num(rv, "z"), Num(rv, "w"));
                 if (n.rot.x == 0f && n.rot.y == 0f && n.rot.z == 0f && n.rot.w == 0f) n.rot = Quaternion.identity;
                 if (Get(s, "components") is List<object> cs)
@@ -533,8 +538,13 @@ namespace Basaultus.Pooltoy
                 if (generic == null) tries.Add(FE + name);
                 else
                 {
-                    string sys = generic == "float" ? "System.Single" : generic == "bool" ? "System.Boolean" : generic;
-                    tries.Add($"{FE}{name}<{generic}>"); tries.Add($"{FE}{name}<[mscorlib]{sys}>"); tries.Add($"{FE}{name}<[System.Private.CoreLib]{sys}>");
+                    tries.Add($"{FE}{name}<{generic}>");
+                    if (generic == "float3" || generic == "colorX" || generic == "floatQ") tries.Add($"{FE}{name}<[Elements.Core]Elements.Core.{generic}>");
+                    else if (!generic.StartsWith("["))
+                    {
+                        string sys = generic == "float" ? "System.Single" : generic == "bool" ? "System.Boolean" : generic == "int" ? "System.Int32" : generic;
+                        tries.Add($"{FE}{name}<[mscorlib]{sys}>"); tries.Add($"{FE}{name}<[System.Private.CoreLib]{sys}>");
+                    }
                 }
                 foreach (var tr in tries)
                 {
@@ -547,6 +557,38 @@ namespace Basaultus.Pooltoy
                 }
                 RLog("type NOT FOUND: " + string.Join(" | ", tries));
                 return resolved[key] = null;
+            }
+
+            public string ResolveRaw(string full)
+            {
+                if (resolved.TryGetValue(full, out var t)) return t;
+                var d = Def(full);
+                RLog(d != null ? $"type {full}: members {string.Join(", ", d.Members.Keys.Where(k => !k.StartsWith("_")).Take(40))}" : "type NOT FOUND: " + full);
+                return resolved[full] = d != null ? full : null;
+            }
+
+            // imports a file from this PC into Resonite and wraps it in a static asset component; returns the component id
+            string ImportAsset(string slot, string message, string type, string path, string what)
+            {
+                if (!File.Exists(path)) { RLog($"  {what}: file not found {path}"); return null; }
+                var r = Send(J("$type", message, "filePath", path));
+                string url = Str(r, "assetURL");
+                if (url == null) { RLog($"FAIL  import {Path.GetFileName(path)} -> {Str(r, "errorInfo")}"); return null; }
+                RLog($"ok    imported {Path.GetFileName(path)}");
+                var def = Def(type);
+                string urlMember = def != null && def.HasMember("URL") ? "URL" : def?.Members.Keys.FirstOrDefault(k => k.ToLowerInvariant().Contains("url"));
+                if (urlMember == null) { RLog($"  {what}: {type} has no URL member"); return null; }
+                return AddComponent(slot, type, J(urlMember, J("$type", "Uri", "value", url)), what);
+            }
+            public string Texture(string slot, string type, string path) => ImportAsset(slot, "importTexture2DFile", type, path, "texture " + Path.GetFileName(path));
+            public string Clip(string slot, string type, string path) => ImportAsset(slot, "importAudioClipFile", type, path, "sound " + Path.GetFileName(path));
+
+            public List<(string type, string id)> SlotComponents(string slotId)
+            {
+                var r = Send(J("$type", "getSlot", "slotId", slotId, "depth", 0, "includeComponentData", false));
+                var l = new List<(string, string)>();
+                if (Get(r, "data", "components") is List<object> cs) foreach (var c in cs) l.Add((Str(c, "componentType") ?? "", Str(c, "id")));
+                return l;
             }
 
             public string AddSlot(string parent, string name)

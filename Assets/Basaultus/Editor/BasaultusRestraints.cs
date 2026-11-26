@@ -73,10 +73,12 @@ namespace Basaultus.Pooltoy
                 ArmSide Side(bool left)
                 {
                     string sfx = left ? "" : ".001";
-                    var a = new ArmSide { ua = Prox("upper_arm.L" + sfx), fa = Prox("forearm.L" + sfx), ha = Prox("hand.L" + sfx) };
+                    // Resonite: no proxies or constraints; the real arm (its IK puts the hands behind the back)
+                    var a = o.resoniteMode ? new ArmSide { ua = ProxOrReal("upper_arm.L" + sfx), fa = ProxOrReal("forearm.L" + sfx), ha = ProxOrReal("hand.L" + sfx) }
+                                           : new ArmSide { ua = Prox("upper_arm.L" + sfx), fa = Prox("forearm.L" + sfx), ha = Prox("hand.L" + sfx) };
                     if (a.ua == null || a.fa == null || a.ha == null) return null;
                     a.uaC = a.ua.GetComponent<VRCRotationConstraint>(); a.faC = a.fa.GetComponent<VRCRotationConstraint>(); a.haC = a.ha.GetComponent<VRCRotationConstraint>();
-                    if (a.uaC == null || a.faC == null) return null;
+                    if (!o.resoniteMode && (a.uaC == null || a.faC == null)) return null;
                     var dirM = left ? BinderUpperDirL : new Vector3(-BinderUpperDirL.x, BinderUpperDirL.y, BinderUpperDirL.z);
                     var aimM = left ? BinderHandAimL : new Vector3(-BinderHandAimL.x, BinderHandAimL.y, BinderHandAimL.z);
                     Vector3 p1 = a.ua.position, p2 = a.fa.position, p3 = a.ha.position;
@@ -86,7 +88,7 @@ namespace Basaultus.Pooltoy
                     var Rf = R2 * R1;
                     a.R = Rf; a.pivot = p2; a.elbow = e;
                     var uaPosed = R1 * a.ua.rotation; var faPosed = Rf * a.fa.rotation;
-                    a.uaRestNormal = a.uaC.RotationAtRest; a.faRestNormal = a.faC.RotationAtRest;
+                    a.uaRestNormal = a.uaC != null ? a.uaC.RotationAtRest : a.ua.localEulerAngles; a.faRestNormal = a.faC != null ? a.faC.RotationAtRest : a.fa.localEulerAngles;
                     a.uaRestBinder = Unwrap((Quaternion.Inverse(a.ua.parent.rotation) * uaPosed).eulerAngles, a.uaRestNormal);
                     a.faRestBinder = Unwrap((Quaternion.Inverse(uaPosed) * faPosed).eulerAngles, a.faRestNormal);
                     return a;
