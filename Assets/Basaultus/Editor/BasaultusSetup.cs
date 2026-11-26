@@ -266,6 +266,7 @@ namespace Basaultus.Pooltoy
                 if (GUILayout.Button("Remove systems"))
                     BasaultusBuilder.Clean(avatar, true);
             }
+            BasaultusBuilder.DrawResoniteGUI(avatar, body, opt);
             EditorGUILayout.EndScrollView();
         }
     }
@@ -274,6 +275,7 @@ namespace Basaultus.Pooltoy
     {
         public class Options
         {
+            public Options Clone() => (Options)MemberwiseClone();
             public bool restrictArms = true, restrictLegs = true, restrictHead = true;
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)

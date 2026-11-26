@@ -108,7 +108,24 @@ Limits:
 
 ## Resonite
 
-`Resonite/` holds a port kit: `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`). Custom shaders and the VRChat-only systems don't carry over; the guide lists what does.
+There are two ways to bring Basaultus to Resonite.
+
+**From Unity, with ResoniteLink (recommended).** This uses Resonite's official Unity SDK plus a Resonite section at the bottom of the Basaultus setup window.
+
+1. Install the Resonite Unity SDK: *Window › Package Manager › + › Add package from git URL…* and paste `https://github.com/Yellow-Dog-Man/Resonite.UnitySDK.git?path=/Packages/ResoniteSDK#upm`. It needs Git (Git Bash is fine; restart Unity after installing Git). It works in this Unity 2022.3 project; to be safe, try it on a copy of the project first.
+2. Click **Resonite 1 - Build for Resonite**. This runs the build without the VRChat-only systems (no restriction proxy skeleton, contacts, shader effects, pump or restraints). It also adds the SDK's `ResoniteBipedAvatarDescriptor` with its viewpoint on the printed eyes; check its hand references in the Scene view.
+3. In Resonite, open *Session › Settings › Enable ResoniteLink* and note the port. In Unity, open *Resonite SDK › Open Resonite SDK Manager*, connect, untick *Convert Skybox*, and click *Send Current Scene*. Equip the avatar in Resonite.
+4. Back in the Basaultus window, enter the port and click **Resonite 3 - Add Basaultus systems in Resonite**. This adds:
+   - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*), spikes and muscle jiggle bones
+   - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, horns and spikes, handles and gear blend shapes) and toggles for the horns and spikes, the breathing gear and the handles
+
+   Clicking it again replaces what it added. Every step is written to `Logs/BasaultusResonite.log`. Anything Resonite names differently from what the tool expects is skipped and logged, not guessed, so send that log along if something is missing.
+
+**By hand, from the port kit.** `Resonite/` holds `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
+
+Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump, valve, sounds, restraints and blindness are still to come for Resonite.
+
+**Before uploading to VRChat again,** click the normal *Build / Rebuild all systems*. The Resonite descriptor that *Build for Resonite* adds isn't a VRChat component, so the VRChat SDK will warn about it or strip it; you can remove it from the avatar root.
 
 ## Performance notes
 
