@@ -51,6 +51,12 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         _DepthSquishAOMin ("Ignore Crevices Below AO", Range(0, 1)) = 0.5
         [Header(Inside Blackout (set by the animator for your own view))]
         [Toggle] _InsideBlackout ("Black Inside the Body", Float) = 0
+        [HideInInspector] _PortalArmL ("Limb Portal ArmL", Float) = 0
+        [HideInInspector] _PortalArmR ("Limb Portal ArmR", Float) = 0
+        [HideInInspector] _PortalLegL ("Limb Portal LegL", Float) = 0
+        [HideInInspector] _PortalLegR ("Limb Portal LegR", Float) = 0
+        [HideInInspector] _PortalShoulderL ("Limb Portal ShoulderL", Float) = 0
+        [HideInInspector] _PortalShoulderR ("Limb Portal ShoulderR", Float) = 0
     }
 
     SubShader
@@ -78,6 +84,9 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 normal : NORMAL;
                 float4 tangent : TANGENT;
                 float2 uv : TEXCOORD0;
+                float2 uv2 : TEXCOORD2;                  // limb portals: distance past the arm cuts (L, R)
+                float2 uv3 : TEXCOORD3;                  // and past the leg cuts (L, R)
+                float2 uv4 : TEXCOORD4;                  // and past the shoulder cuts (L, R)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -93,6 +102,8 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 SHADOW_COORDS(6)
                 UNITY_FOG_COORDS(7)
                 float dsink : TEXCOORD8;
+                float4 portal : TEXCOORD9;
+                float2 portal2 : TEXCOORD10;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -110,6 +121,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.portal = float4(v.uv2, v.uv3); o.portal2 = v.uv4;
                 o.vlight = 0;
                 #ifdef VERTEXLIGHT_ON
                 o.vlight = Shade4PointLights(unity_4LightPosX0, unity_4LightPosY0, unity_4LightPosZ0,
@@ -123,6 +135,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
 
             float4 frag(v2f i) : SV_Target
             {
+                BAS_PORTAL_CLIP(i.portal, i.portal2)
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
                 float4 mask = tex2D(_MaskMap, i.uv);
@@ -199,8 +212,8 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
             #include "BasaultusPooltoyCore.cginc"
             float _InsideBlackout;
             uniform float _VRChatCameraMode;
-            struct appdataIn { float4 vertex : POSITION; float3 normal : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct v2fIn { float4 pos : SV_POSITION; UNITY_VERTEX_OUTPUT_STEREO };
+            struct appdataIn { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv2 : TEXCOORD2; float2 uv3 : TEXCOORD3; float2 uv4 : TEXCOORD4; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct v2fIn { float4 pos : SV_POSITION; float4 portal : TEXCOORD0; float2 portal2 : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             v2fIn vertIn(appdataIn v)
             {
                 v2fIn o;
@@ -214,9 +227,10 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 }
                 ApplySquish(v.vertex, v.normal);
                 o.pos = UnityObjectToClipPos(v.vertex);
+                o.portal = float4(v.uv2, v.uv3); o.portal2 = v.uv4;
                 return o;
             }
-            fixed4 fragIn(v2fIn i) : SV_Target { return fixed4(0, 0, 0, 1); }
+            fixed4 fragIn(v2fIn i) : SV_Target { BAS_PORTAL_CLIP(i.portal, i.portal2) return fixed4(0, 0, 0, 1); }
             ENDCG
         }
 
@@ -242,6 +256,9 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 normal : NORMAL;
                 float4 tangent : TANGENT;
                 float2 uv : TEXCOORD0;
+                float2 uv2 : TEXCOORD2;                  // limb portals: distance past the arm cuts (L, R)
+                float2 uv3 : TEXCOORD3;                  // and past the leg cuts (L, R)
+                float2 uv4 : TEXCOORD4;                  // and past the shoulder cuts (L, R)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -256,6 +273,8 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 SHADOW_COORDS(5)
                 UNITY_FOG_COORDS(6)
                 float dsink : TEXCOORD7;
+                float4 portal : TEXCOORD8;
+                float2 portal2 : TEXCOORD9;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -273,6 +292,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.portal = float4(v.uv2, v.uv3); o.portal2 = v.uv4;
                 TRANSFER_SHADOW(o);
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
@@ -280,6 +300,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
 
             float4 frag(v2f i) : SV_Target
             {
+                BAS_PORTAL_CLIP(i.portal, i.portal2)
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
                 float4 mask = tex2D(_MaskMap, i.uv);
@@ -324,12 +345,17 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
             {
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
+                float2 uv2 : TEXCOORD2;
+                float2 uv3 : TEXCOORD3;
+                float2 uv4 : TEXCOORD4;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct v2f
             {
                 V2F_SHADOW_CASTER;
+                float4 portal : TEXCOORD1;
+                float2 portal2 : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -340,12 +366,14 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 UNITY_INITIALIZE_OUTPUT(v2f, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 ApplySquish(v.vertex, v.normal);
+                o.portal = float4(v.uv2, v.uv3); o.portal2 = v.uv4;
                 TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
                 return o;
             }
 
             float4 frag(v2f i) : SV_Target
             {
+                BAS_PORTAL_CLIP(i.portal, i.portal2)
                 SHADOW_CASTER_FRAGMENT(i)
             }
             ENDCG

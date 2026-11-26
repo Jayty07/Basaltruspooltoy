@@ -142,6 +142,15 @@ DentAccum ComputeDents(float3 wpos, float3 wnrm)
 // drawn with the shadow-caster pass, which must not read it), never in mirrors (their depth isn't this camera's).
 // Crevices (low baked AO) are left out so the body's own folds and spikes don't dent it.
 // ---------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------
+// Limb portals: each vertex carries its signed distance (m, rest pose) past each limb's cut plane, baked into UV2 (arms L, R)
+// and UV3 (legs L, R) and UV4 (shoulders L, R) by the builder; everything else carries 0 or less. With a limb's portal on, whatever lies past its cut
+// is discarded per pixel, so the cut is a clean plane that follows the limb, inflated or not. Meshes without the data never clip.
+// ---------------------------------------------------------------------------------------------
+float _PortalArmL, _PortalArmR, _PortalLegL, _PortalLegR, _PortalShoulderL, _PortalShoulderR;
+#define BAS_PORTAL_CLIP(p, q) if ((_PortalArmL > 0.5 && (p).x > 1e-5) || (_PortalArmR > 0.5 && (p).y > 1e-5) || (_PortalLegL > 0.5 && (p).z > 1e-5) || \
+                                  (_PortalLegR > 0.5 && (p).w > 1e-5) || (_PortalShoulderL > 0.5 && (q).x > 1e-5) || (_PortalShoulderR > 0.5 && (q).y > 1e-5)) discard;
+
 UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
 
 float BasRawDepth(float2 uv, int eye)

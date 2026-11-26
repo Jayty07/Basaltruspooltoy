@@ -121,6 +121,7 @@ There are two ways to bring Basaultus to Resonite.
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
    - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
    - **Restriction ›** Free / 25–100%: keeps your hands in a shrinking box around a rest pose beside your hips and makes them heavier. Resonite doesn't let an avatar slow your walking, so there's no walking slowdown.
+   - **Limb portals ›** a toggle per elbow, knee and shoulder (see *Limb portals* below)
    - **Nose squeak** when someone boops your snout
    - Re-equip the avatar afterwards so the pose filters install.
 
@@ -133,6 +134,22 @@ There are two ways to bring Basaultus to Resonite.
 Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump and valve, limb creaks and blindness are still to come for Resonite.
 
 **Before uploading to VRChat again,** click the normal *Build / Rebuild all systems*. The Resonite descriptor that *Build for Resonite* adds isn't a VRChat component, so the VRChat SDK will warn about it or strip it; you can remove it from the avatar root.
+
+### Limb portals
+
+*Restraints › Portals* has a toggle for each elbow, knee and shoulder (six in all; on rejoin they're off). With one on:
+
+- a heavy steel clamp sits at that spot, shaped to the limb so it pinches the vinyl, with a hinge at the back and a bolted clasp at the front
+- the limb past the clamp is gone, and a slowly swirling purple-to-orange portal surface caps it
+- the clamps grow with the inflation
+- the elbow and knee spikes, handles, binder sleeves and mitts past the cut vanish with the limb
+
+How the cut works:
+
+- **VRChat:** the build bakes each vertex's distance past every cut into the mesh, and the vinyl shader hides everything past an active cut, pixel by pixel. The cut is a clean plane that follows the limb, inflated or not.
+- **Resonite:** the body and horns get Resonite's slicing material, with a slicer riding each upper arm and thigh. If a portal there hides the wrong side, tick *Flip limb portal cut* and add the systems again.
+
+The cut positions are measured on the model (`tools/portal_data.py`): the elbow cut is 80% of the way down the upper arm, the knee cut 82% down the thigh, and the shoulder cut 30% down the upper arm.
 
 ## Performance notes
 

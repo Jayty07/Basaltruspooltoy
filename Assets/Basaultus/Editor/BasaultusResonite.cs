@@ -64,6 +64,8 @@ namespace Basaultus.Pooltoy
                 string an = EditorPrefs.GetString("Basaultus.ResoniteAvatarName", "");
                 string nn = EditorGUILayout.TextField(new GUIContent("Avatar name in Resonite", "The avatar's slot name in Resonite. Leave empty to use the name of the avatar in this scene."), an);
                 if (nn != an) EditorPrefs.SetString("Basaultus.ResoniteAvatarName", nn);
+                opt.resonitePortalFlip = EditorGUILayout.Toggle(new GUIContent("Flip limb portal cut",
+                    "If a limb portal in Resonite hides the body instead of the limb past the ring, tick this and add the systems again."), opt.resonitePortalFlip);
                 opt.resoniteGravity = EditorGUILayout.Slider(new GUIContent("Jiggle gravity (m/s²)",
                     "How hard gravity pulls the muscles, pecs, tail and spikes in Resonite (9.81 = Earth). Higher feels heavier and floppier; " +
                     "the horns always float. Applied by 'Add Basaultus systems in Resonite'."), opt.resoniteGravity, 0f, 30f);
@@ -355,6 +357,7 @@ namespace Basaultus.Pooltoy
             {
                 var targets = new List<(string what, string slot)> { ("body", body != null ? body.gameObject.name : null), ("horns & spikes", "BAS_HornsSpikes"),
                                                                      ("handles", "BAS_Handles"), ("breathing gear", "BAS_DroneGear") };
+                foreach (var lp in LimbPortals) targets.Add(("portal ring " + lp.name, "BAS_Portal" + lp.name));
                 foreach (var (what, sn) in targets)
                 {
                     var n = sn != null ? find(sn) : null;

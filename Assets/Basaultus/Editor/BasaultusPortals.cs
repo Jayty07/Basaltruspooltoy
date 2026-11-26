@@ -1,0 +1,297 @@
+// Basaultus pooltoy - limb portals: a heavy steel clamp just above each knee and elbow, shaped to the limb and pinching it, with
+// a hinge at the back and a bolted clasp at the front; with a limb's portal on, the limb past the clamp is gone and the clamp's
+// swirling portal surface caps it. One menu toggle per limb (Restraints > Portals).
+//
+// VRChat: every vertex of the body (and of the horns / spikes mesh) carries its signed distance past each limb's cut plane,
+//         baked into UV2 (arms) and UV3 (legs) in the rest pose; the vinyl shader discards whatever lies past an active cut,
+//         per pixel, so the cut is a clean plane that follows the limb, inflated or not.
+// Resonite: the same rings; the cutting is done there by Resonite's own slicing material (BasaultusResoniteSystems.cs).
+// The rings follow the limb (skinned to the visible upper arm / thigh) and grow with the inflation ("Inflated" blend shape).
+// Cut planes measured on the model: tools/portal_data.py -> BasaultusPortalData.cs.
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace Basaultus.Pooltoy
+{
+    public static partial class BasaultusBuilder
+    {
+        static List<SkinnedMeshRenderer> portalRings;                         // this build's rings (they inflate with the body)
+        static string PortalParam(string limb) => "BAS_Portal" + limb;           // BAS_PortalArmL ...
+        static string PortalLabel(string limb) => (limb.EndsWith("L") ? "Left " : "Right ") +
+            (limb.StartsWith("Shoulder") ? "Shoulder" : limb.StartsWith("Arm") ? "Elbow" : "Knee");
+
+        static List<(string limb, SkinnedMeshRenderer smr)> BuildLimbPortals(Transform root, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
+        {
+            var list = new List<(string, SkinnedMeshRenderer)>();
+            var portalMat = HoleMaterial("BAS_LimbPortal", "Basaultus/Limb Portal");
+            var steel = SolidVinyl("BAS_PortalSteel", new Color(0.52f, 0.53f, 0.57f), 0.93f);
+            foreach (var p in LimbPortals)
+            {
+                var orig = FindDeep(root, p.bone);
+                if (orig == null) { Debug.LogWarning("[Basaultus] Limb portal: bone " + p.bone + " not found"); continue; }
+                var bone = proxies.TryGetValue(orig, out var px) ? px : orig;
+                var go = NewNode(Prefix + "Portal" + p.name, root, root.position, root.rotation);
+                var t = go.transform;
+                // everything is laid out in model cm (basis as in tools/portal_data.py), then mapped to the scene
+                Vector3 nM = p.normal.normalized;
+                Vector3 aM = Vector3.Cross(nM, Mathf.Abs(nM.z) < 0.9f ? Vector3.forward : Vector3.up).normalized, bM = Vector3.Cross(nM, aM);
+                int NO = p.outline.Length;
+                float Outline(float[] o, float th)
+                {
+                    float u = (th + Mathf.PI) / (2f * Mathf.PI) * NO - 0.5f;
+                    int i0 = Mathf.FloorToInt(u); float f = u - i0;
+                    return Mathf.Lerp(o[((i0 % NO) + NO) % NO], o[(((i0 + 1) % NO) + NO) % NO], f);
+                }
+                Vector3 Dir(float th) => Mathf.Cos(th) * aM + Mathf.Sin(th) * bM;
+                // a point on the clamp: angle round the limb, offset out from the limb's surface, height along the limb (cm)
+                Vector3 OnLimb(float th, float dr, float h, bool infl) =>
+                    (infl ? p.centreInflated : p.centre) + Dir(th) * (Outline(infl ? p.outlineInflated : p.outline, th) + dr) + nM * h;
+                // a point in a rigid frame riding the clamp at angle th (radial, tangential, axial cm from the limb surface)
+                Vector3 OnFrame(float th, Vector3 local, bool infl)
+                {
+                    var u = Dir(th); var tg = Vector3.Cross(nM, u);
+                    return (infl ? p.centreInflated : p.centre) + u * (Outline(infl ? p.outlineInflated : p.outline, th) + local.x) + tg * local.y + nM * local.z;
+                }
+
+                var V = new List<Vector3>(); var D = new List<Vector3>(); var UV = new List<Vector2>(); var metal = new List<int>(); var disc = new List<int>();
+                int Add(Vector3 restM, Vector3 inflM, Vector2 uv)
+                {
+                    var w = ModelPoint(root, right, up, fwd, s, xs, restM); var wi = ModelPoint(root, right, up, fwd, s, xs, inflM);
+                    V.Add(t.InverseTransformPoint(w)); D.Add(t.InverseTransformVector(wi - w)); UV.Add(uv);
+                    return V.Count - 1;
+                }
+                // flips a run of triangles if they face in (checked on the first one against a point that's inside)
+                void Orient(List<int> tris, int from, Vector3 insideM)
+                {
+                    if (from + 2 >= tris.Count) return;
+                    Vector3 w0 = t.TransformPoint(V[tris[from]]), w1 = t.TransformPoint(V[tris[from + 1]]), w2 = t.TransformPoint(V[tris[from + 2]]);
+                    var inside = ModelPoint(root, right, up, fwd, s, xs, insideM);
+                    if (Vector3.Dot(Vector3.Cross(w1 - w0, w2 - w0), (w0 + w1 + w2) / 3f - inside) < 0f)
+                        for (int q = from; q + 2 < tris.Count; q += 3) { int tmp = tris[q + 1]; tris[q + 1] = tris[q + 2]; tris[q + 2] = tmp; }
+                }
+
+                float H = Mathf.Clamp(0.4f * p.radius, 12f, 22f), T = 5f;
+                // ---- the band: a thick steel strap following the limb's outline, raised lips top and bottom, pinching the vinyl
+                var prof = new[] { new Vector2(-0.8f, -H / 2), new Vector2(T + 1.4f, -H / 2), new Vector2(T + 1.4f, -H / 2 + 2f), new Vector2(T, -H / 2 + 2.8f),
+                                   new Vector2(T, H / 2 - 2.8f), new Vector2(T + 1.4f, H / 2 - 2f), new Vector2(T + 1.4f, H / 2), new Vector2(-0.8f, H / 2) };
+                const int NA = 96; int NP = prof.Length, b0 = V.Count, t0 = metal.Count;
+                for (int i = 0; i < NA; i++)
+                {
+                    float th = -Mathf.PI + 2f * Mathf.PI * i / NA;
+                    foreach (var pr in prof) Add(OnLimb(th, pr.x, pr.y, false), OnLimb(th, pr.x, pr.y, true), new Vector2(i / (float)NA, pr.y / H + 0.5f));
+                }
+                for (int i = 0; i < NA; i++)
+                    for (int j = 0; j < NP; j++)
+                    {
+                        int p0 = b0 + i * NP + j, p1 = b0 + ((i + 1) % NA) * NP + j, p2 = b0 + ((i + 1) % NA) * NP + (j + 1) % NP, p3 = b0 + i * NP + (j + 1) % NP;
+                        metal.AddRange(new[] { p0, p1, p2, p0, p2, p3 });
+                    }
+                // orient on an outer-face triangle (profile segment 3 -> 4 is the strap's outside)
+                {
+                    int tri = t0 + 3 * 6;                                       // i = 0, j = 3
+                    var tmp = metal.GetRange(tri, 3); metal.RemoveRange(tri, 3); metal.InsertRange(t0, tmp);
+                    Orient(metal, t0, p.centre);
+                }
+
+                // ---- the hinge at the back: a fat knuckled pin standing proud of the strap
+                float thH = Mathf.PI / 2f, thC = -Mathf.PI / 2f;
+                {
+                    const int CS = 18, CH = 9; int h0 = V.Count, ht0 = metal.Count;
+                    for (int k = 0; k <= CH; k++)
+                    {
+                        float z = -H * 0.52f + H * 1.04f * k / CH;
+                        float rr = 1.9f + ((k % 3 == 0) ? 0.35f : 0f);           // knuckles
+                        for (int j = 0; j < CS; j++)
+                        {
+                            float a = 2f * Mathf.PI * j / CS;
+                            var loc = new Vector3(T + 1.9f + rr * Mathf.Cos(a), rr * Mathf.Sin(a), z);
+                            Add(OnFrame(thH, loc, false), OnFrame(thH, loc, true), new Vector2(j / (float)CS, k / (float)CH));
+                        }
+                    }
+                    for (int k = 0; k < CH; k++)
+                        for (int j = 0; j < CS; j++)
+                        {
+                            int q0 = h0 + k * CS + j, q1 = h0 + k * CS + (j + 1) % CS, q2 = h0 + (k + 1) * CS + (j + 1) % CS, q3 = h0 + (k + 1) * CS + j;
+                            metal.AddRange(new[] { q0, q1, q2, q0, q2, q3 });
+                        }
+                    for (int e = 0; e < 2; e++)                                   // end caps
+                    {
+                        int ring = h0 + (e == 0 ? 0 : CH * CS);
+                        var cz = new Vector3(T + 1.9f, 0f, e == 0 ? -H * 0.52f : H * 0.52f);
+                        int cc = Add(OnFrame(thH, cz, false), OnFrame(thH, cz, true), new Vector2(0.5f, 0.5f));
+                        int capStart = metal.Count;
+                        for (int j = 0; j < CS; j++) metal.AddRange(new[] { cc, ring + j, ring + (j + 1) % CS });
+                        Orient(metal, capStart, OnFrame(thH, new Vector3(T + 1.9f, 0f, 0f), false));
+                    }
+                    Orient(metal, ht0, OnFrame(thH, new Vector3(T + 1.9f, 0f, -H * 0.52f + H * 1.04f * 0.5f / CH), false));
+                }
+
+                // ---- the clasp at the front: a heavy latch block with two bolt heads
+                {
+                    float w = 8f, dep = 4.2f, hh = H * 0.8f;
+                    var c0 = new Vector3(T + dep / 2f, 0f, 0f);
+                    void Box(Vector3 centre, Vector3 size)
+                    {
+                        var corners = new Vector3[8];
+                        for (int k = 0; k < 8; k++)
+                            corners[k] = centre + new Vector3(((k & 1) != 0 ? 0.5f : -0.5f) * size.x, ((k & 2) != 0 ? 0.5f : -0.5f) * size.y, ((k & 4) != 0 ? 0.5f : -0.5f) * size.z);
+                        int[][] faces = { new[] { 0, 2, 3, 1 }, new[] { 4, 5, 7, 6 }, new[] { 0, 1, 5, 4 }, new[] { 2, 6, 7, 3 }, new[] { 0, 4, 6, 2 }, new[] { 1, 3, 7, 5 } };
+                        foreach (var f in faces)
+                        {
+                            int s0 = V.Count;
+                            foreach (int k in f) Add(OnFrame(thC, corners[k], false), OnFrame(thC, corners[k], true), new Vector2((k & 1), (k & 4) >> 2));
+                            int start = metal.Count;
+                            metal.AddRange(new[] { s0, s0 + 1, s0 + 2, s0, s0 + 2, s0 + 3 });
+                            Orient(metal, start, OnFrame(thC, centre, false));
+                        }
+                    }
+                    Box(c0, new Vector3(dep, w, hh));                                       // the latch block
+                    Box(new Vector3(T + dep + 0.7f, 0f, hh * 0.25f), new Vector3(1.4f, 2.6f, 2.6f));     // bolt heads
+                    Box(new Vector3(T + dep + 0.7f, 0f, -hh * 0.25f), new Vector3(1.4f, 2.6f, 2.6f));
+                    Box(new Vector3(T + dep * 0.5f, 0f, 0f), new Vector3(dep * 0.7f, w + 2.4f, 1.6f));  // the seam bar across it
+                }
+
+                // ---- the portal surface across the cut, inside the strap
+                {
+                    int cc = Add(p.centre, p.centreInflated, new Vector2(0.5f, 0.5f));
+                    const int DS = 64;
+                    for (int i = 0; i < DS; i++)
+                    {
+                        float th = -Mathf.PI + 2f * Mathf.PI * i / DS;
+                        Add(OnLimb(th, 0.2f, 0f, false), OnLimb(th, 0.2f, 0f, true), new Vector2(0.5f + 0.5f * Mathf.Cos(th), 0.5f + 0.5f * Mathf.Sin(th)));
+                    }
+                    for (int i = 0; i < DS; i++) disc.AddRange(new[] { cc, cc + 1 + i, cc + 1 + (i + 1) % DS });
+                }
+
+                var mesh = new Mesh { name = "BAS_Portal" + p.name + "Mesh" };
+                mesh.SetVertices(V); mesh.SetUVs(0, UV);
+                mesh.subMeshCount = 2; mesh.SetTriangles(metal, 0); mesh.SetTriangles(disc, 1);
+                mesh.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 0, weight0 = 1f }, V.Count).ToArray();
+                mesh.bindposes = new[] { bone.worldToLocalMatrix * t.localToWorldMatrix };
+                mesh.RecalculateNormals(); mesh.RecalculateBounds();
+                mesh.AddBlendShapeFrame("Inflated", 100f, D.ToArray(), null, null);
+                var saved = SaveMesh(mesh, mesh.name);
+                var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
+                smr.rootBone = bone; smr.bones = new[] { bone };                 // bones first, then the mesh that uses them
+                smr.sharedMesh = saved;
+                smr.sharedMaterials = new[] { steel, portalMat };
+                smr.updateWhenOffscreen = false;
+                float big = p.radiusInflated * 0.03f * s / Mathf.Max(bone.lossyScale.x, 1e-6f);
+                smr.localBounds = new Bounds(Vector3.zero, Vector3.one * big);
+                go.SetActive(false);                                           // shown by its toggle
+                list.Add((p.name, smr));
+            }
+            Step($"limb portals: {list.Count} rings");
+            return list;
+        }
+
+        // signed distance (m, rest pose) past each limb's cut into UV2 (elbows L, R), UV3 (knees L, R), UV4 (shoulders L, R); -1 off the limb
+        static void BakePortalUVs(SkinnedMeshRenderer smr, Transform root, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
+        {
+            if (smr == null || smr.sharedMesh == null) return;
+            var mesh = smr.sharedMesh;
+            var bw = mesh.boneWeights;
+            if (bw == null || bw.Length != mesh.vertexCount) return;
+            var verts = mesh.vertices; var bones = smr.bones; var l2w = smr.transform.localToWorldMatrix;
+            int nl = LimbPortals.Length;
+            var cut = new Vector3[nl]; var nrm = new Vector3[nl]; var member = new bool[nl][];
+            for (int k = 0; k < nl; k++)
+            {
+                var p = LimbPortals[k];
+                var orig = FindDeep(root, p.bone);
+                var vis = orig != null && proxies.TryGetValue(orig, out var px) ? px : orig;
+                cut[k] = ModelPoint(root, right, up, fwd, s, xs, p.centre); nrm[k] = ModelDir(right, up, fwd, xs, p.normal);
+                member[k] = bones.Select(bn => bn != null && vis != null && (bn == vis || bn.IsChildOf(vis) || (orig != null && (bn == orig || bn.IsChildOf(orig))))).ToArray();
+            }
+            float Wt(BoneWeight b, bool[] m) =>
+                (b.boneIndex0 < m.Length && m[b.boneIndex0] ? b.weight0 : 0f) + (b.boneIndex1 < m.Length && m[b.boneIndex1] ? b.weight1 : 0f) +
+                (b.boneIndex2 < m.Length && m[b.boneIndex2] ? b.weight2 : 0f) + (b.boneIndex3 < m.Length && m[b.boneIndex3] ? b.weight3 : 0f);
+            var uv2 = new List<Vector2>(verts.Length); var uv3 = new List<Vector2>(verts.Length); var uv4 = new List<Vector2>(verts.Length);
+            var d = new float[nl];
+            int past = 0;
+            for (int v = 0; v < verts.Length; v++)
+            {
+                var w = l2w.MultiplyPoint3x4(verts[v]);
+                for (int k = 0; k < nl; k++) { d[k] = Wt(bw[v], member[k]) > 0.5f ? Vector3.Dot(w - cut[k], nrm[k]) : -1f; if (d[k] > 0f) past++; }
+                uv2.Add(new Vector2(d[0], nl > 1 ? d[1] : -1f)); uv3.Add(new Vector2(nl > 2 ? d[2] : -1f, nl > 3 ? d[3] : -1f));
+                uv4.Add(new Vector2(nl > 4 ? d[4] : -1f, nl > 5 ? d[5] : -1f));
+            }
+            mesh.SetUVs(2, uv2); mesh.SetUVs(3, uv3); mesh.SetUVs(4, uv4);
+            EditorUtility.SetDirty(mesh);
+            Step($"limb portal cuts baked into {mesh.name}: {past} vertex-limb pairs past a cut");
+        }
+
+        // the same for an unskinned mesh riding a bone (the ball mitts): every vertex belongs to its parent bone
+        static void BakePortalUVsRigid(MeshFilter mf, Transform root, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
+        {
+            if (mf == null || mf.sharedMesh == null) return;
+            var mesh = mf.sharedMesh; var verts = mesh.vertices; var l2w = mf.transform.localToWorldMatrix;
+            int nl = LimbPortals.Length;
+            var d = new float[6];
+            var cut = new Vector3[nl]; var nrm = new Vector3[nl]; var on = new bool[nl];
+            for (int k = 0; k < nl; k++)
+            {
+                var p = LimbPortals[k];
+                var orig = FindDeep(root, p.bone);
+                var vis = orig != null && proxies.TryGetValue(orig, out var px) ? px : orig;
+                on[k] = (vis != null && mf.transform.IsChildOf(vis)) || (orig != null && mf.transform.IsChildOf(orig));
+                cut[k] = ModelPoint(root, right, up, fwd, s, xs, p.centre); nrm[k] = ModelDir(right, up, fwd, xs, p.normal);
+            }
+            var uv2 = new List<Vector2>(); var uv3 = new List<Vector2>(); var uv4 = new List<Vector2>();
+            foreach (var v in verts)
+            {
+                var w = l2w.MultiplyPoint3x4(v);
+                for (int k = 0; k < 6; k++) d[k] = k < nl && on[k] ? Vector3.Dot(w - cut[k], nrm[k]) : -1f;
+                uv2.Add(new Vector2(d[0], d[1])); uv3.Add(new Vector2(d[2], d[3])); uv4.Add(new Vector2(d[4], d[5]));
+            }
+            mesh.SetUVs(2, uv2); mesh.SetUVs(3, uv3); mesh.SetUVs(4, uv4);
+            EditorUtility.SetDirty(mesh);
+        }
+
+        // the body needs its own mesh copy for the baked cuts (the same copy muscle jiggle uses; Clean restores the original)
+        static void EnsureBodyMeshCopy(SkinnedMeshRenderer body)
+        {
+            if (body == null || body.sharedMesh == null || body.sharedMesh.name.StartsWith(JiggleMeshPrefix)) return;
+            var src = body.sharedMesh;
+            var mesh = Object.Instantiate(src);
+            mesh.name = JiggleMeshPrefix + src.name;
+            string path = Folder("Generated") + "/BAS_BodyJiggle.asset";
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(path) != null) AssetDatabase.DeleteAsset(path);
+            AssetDatabase.CreateAsset(mesh, path);
+            Undo.RecordObject(body, "Body mesh copy");
+            body.sharedMesh = mesh;
+        }
+
+        // FX: one layer per limb: the ring shows and the cut turns on (body + horns/spikes materials)
+        static void BuildPortalLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, SkinnedMeshRenderer inflatables,
+                                      List<(string limb, SkinnedMeshRenderer smr)> portals)
+        {
+            Step("FX: limb portal layers");
+            foreach (var (limb, smr) in portals)
+            {
+                string param = PortalParam(limb);
+                Param(fx, param, AnimatorControllerParameterType.Bool);
+                var k0 = new List<(string, System.Type, string, float)>(); var k1 = new List<(string, System.Type, string, float)>();
+                string rp = AnimationUtility.CalculateTransformPath(smr.transform, root);
+                k0.Add((rp, typeof(GameObject), "m_IsActive", 0f)); k1.Add((rp, typeof(GameObject), "m_IsActive", 1f));
+                foreach (var r in new[] { body, inflatables })
+                {
+                    if (r == null) continue;
+                    string path = AnimationUtility.CalculateTransformPath(r.transform, root);
+                    k0.Add((path, typeof(SkinnedMeshRenderer), "material._Portal" + limb, 0f)); k1.Add((path, typeof(SkinnedMeshRenderer), "material._Portal" + limb, 1f));
+                }
+                var off = Clip("BAS_Portal" + limb + "_Off", k0.ToArray());
+                var on = Clip("BAS_Portal" + limb + "_On", k1.ToArray());
+                var sm = NewLayer(fx, "BAS Portal " + limb);
+                var sOff = St(sm, "Off", off, 300, 0);
+                var sOn = St(sm, "On", on, 300, 120);
+                sm.defaultState = sOff;
+                Tr(sOff, sOn).AddCondition(AnimatorConditionMode.If, 0f, param);
+                Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, param);
+            }
+        }
+    }
+}
