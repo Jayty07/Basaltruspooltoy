@@ -64,6 +64,9 @@ namespace Basaultus.Pooltoy
                 string an = EditorPrefs.GetString("Basaultus.ResoniteAvatarName", "");
                 string nn = EditorGUILayout.TextField(new GUIContent("Avatar name in Resonite", "The avatar's slot name in Resonite. Leave empty to use the name of the avatar in this scene."), an);
                 if (nn != an) EditorPrefs.SetString("Basaultus.ResoniteAvatarName", nn);
+                opt.resoniteGravity = EditorGUILayout.Slider(new GUIContent("Jiggle gravity (m/s²)",
+                    "How hard gravity pulls the muscles, pecs, tail and spikes in Resonite (9.81 = Earth). Higher feels heavier and floppier; " +
+                    "the horns always float. Applied by 'Add Basaultus systems in Resonite'."), opt.resoniteGravity, 0f, 30f);
                 float h = EditorPrefs.GetFloat("Basaultus.ResoniteHeight", 5f);
                 float nh = EditorGUILayout.FloatField(new GUIContent("Height in Resonite (m)",
                     "Resizes the avatar in Resonite to this height (top of the head), every time you click a Resonite button below. 0 = leave its size alone. " +
@@ -181,11 +184,12 @@ namespace Basaultus.Pooltoy
 
                 // ---- physics
                 int made = 0, i = 0;
+                reportedChains.Clear();
                 string dbcType = link.ResolveType("DynamicBoneChain");
                 foreach (var (node, p) in chains)
                 {
                     Progress("Dynamic Bone Chain on " + node.name, 0.15f + 0.5f * (i++ / (float)Math.Max(1, chains.Count)));
-                    if (dbcType != null && AddBoneChain(link, dbcType, node, p)) made++;
+                    if (dbcType != null && AddBoneChain(link, dbcType, node, p, o.resoniteGravity)) made++;
                 }
                 RLog($"Dynamic Bone Chains: {made} of {chains.Count}");
 
@@ -261,7 +265,7 @@ namespace Basaultus.Pooltoy
             if (o.muscleJiggle)
             {
                 // loose and wobbly: low stiffness and inertia, so the muscles swing and bounce with gravity
-                var jig = new BoneFeel { inertia = 0.2f, force = 1f, damping = 0.1f, elasticity = 0.12f, stiffness = 0.06f, grab = false, what = "muscle" };
+                var jig = new BoneFeel { inertia = 0.3f, force = 1f, damping = 0.2f, elasticity = 0.3f, stiffness = 0.1f, grab = false, what = "muscle" };
                 foreach (var kv in byName)
                     if (kv.Key.StartsWith("BAS_Jiggle_") && !kv.Key.EndsWith("_Tip") && kv.Value[0].children.Any(c => c.name != null && c.name.EndsWith("_Tip")))
                         list.Add((kv.Value[0], jig));
@@ -269,7 +273,8 @@ namespace Basaultus.Pooltoy
             return list;
         }
 
-        static bool AddBoneChain(ResoLink link, string dbcType, RNode node, BoneFeel f)
+        static readonly HashSet<string> reportedChains = new HashSet<string>();
+        static bool AddBoneChain(ResoLink link, string dbcType, RNode node, BoneFeel f, float gravity)
         {
             var def = link.Def(dbcType);
             var m = new JObj();
@@ -285,11 +290,12 @@ namespace Basaultus.Pooltoy
                 F("CollideWithLeftHand", "bool", false); F("CollideWithRightHand", "bool", false);
                 F("BaseBoneRadius", "float", 0.01f);
             }
-            if (f.what == "horn" && def.HasMember("Gravity"))                  // the horns float; everything else keeps Resonite's gravity
+            if (def.HasMember("Gravity"))                                     // Resonite's default is (nearly) none: set it, down
             {
+                float g = f.what == "horn" ? 0f : gravity;                     // the horns float
                 string gt = Str(Get(def.Members["Gravity"], "valueType"), "type") ?? "";
-                if (gt.Contains("float3")) m.Set("Gravity", J("$type", "float3", "value", J("x", 0f, "y", 0f, "z", 0f)));
-                else if (gt.Contains("float") || gt.Contains("Single")) m.Set("Gravity", J("$type", "float", "value", 0f));
+                if (gt.Contains("float3")) m.Set("Gravity", J("$type", "float3", "value", J("x", 0f, "y", -g, "z", 0f)));
+                else if (gt.Contains("float") || gt.Contains("Single")) m.Set("Gravity", J("$type", "float", "value", g));
                 else RLog($"  Gravity member type {gt}: left at default");
             }
             string cid = link.NewId("dbc");
@@ -306,6 +312,13 @@ namespace Basaultus.Pooltoy
                 else RLog($"  SetupFromChildren parameter {pname}: {ptype} (left out)");
             }
             link.Op(J("$type", "callSyncMethod", "targetID", cid, "methodName", "SetupFromChildren", "arguments", args), "  Setup From Children");
+            if (reportedChains.Add(f.what))                                    // once per kind: what Resonite ended up with
+            {
+                var cm = Get(link.Component(cid), "members");
+                string Show(string k) { var v = Get(cm, k); return v == null ? "-" : ToJson(Get(v, "value") ?? Get(v, "elements") ?? v); }
+                RLog($"  {f.what} chain now: Gravity {Show("Gravity")}, GravitySpace {Show("GravitySpace")}, UseUserGravityDirection {Show("UseUserGravityDirection")}, " +
+                     $"SimulationSpace {Show("SimulationSpace")}, Inertia {Show("Inertia")}, Elasticity {Show("Elasticity")}, Stiffness {Show("Stiffness")}");
+            }
             return true;
         }
 

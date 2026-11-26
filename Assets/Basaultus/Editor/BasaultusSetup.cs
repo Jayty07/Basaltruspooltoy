@@ -276,7 +276,8 @@ namespace Basaultus.Pooltoy
         public class Options
         {
             public Options Clone() => (Options)MemberwiseClone();
-            public bool resoniteMode;                // set by Build for Resonite: nothing that needs VRChat components to work
+            public bool resoniteMode;
+            public float resoniteGravity = 9.81f;    // gravity on the Resonite jiggle bones, tail, pecs and spikes (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
             public bool restrictArms = true, restrictLegs = true, restrictHead = true;
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
