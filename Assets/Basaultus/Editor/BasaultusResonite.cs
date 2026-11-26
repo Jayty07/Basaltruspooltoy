@@ -111,7 +111,7 @@ namespace Basaultus.Pooltoy
             r.eyeView = false; r.blindness = false; r.insideBlackout = false; r.worldSquish = false; r.squish = false;
             r.armBinder = false; r.ballMitts = false; r.mouthRing = false; r.drool = false; r.pump = false;
             r.latexSkin = false; r.limbCreaks = false; r.noseSqueak = false; r.physBones = false; r.touchFollowsVisibleHands = false;
-            r.handleGrab = false; r.uploadUpright = true;
+            r.handleGrab = false; r.uploadUpright = true; r.resoniteMode = true;
             Build(desc, body, r);
             AddResoniteDescriptor(desc);
             Debug.Log("[Basaultus] Built for Resonite. Send it with the Resonite SDK, then click 'Add Basaultus systems in Resonite'.");
@@ -260,7 +260,7 @@ namespace Basaultus.Pooltoy
             foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { inertia = 0.4f, force = 1f, damping = 0.15f, elasticity = 0.2f, stiffness = 0.3f, grab = true, what = "pec" });
             if (o.muscleJiggle)
             {
-                var jig = new BoneFeel { inertia = 0.5f, force = 1f, damping = 0.2f, elasticity = 0.25f, stiffness = 0.25f, grab = false, what = "muscle" };
+                var jig = new BoneFeel { inertia = 0.6f, force = 1f, damping = 0.25f, elasticity = 0.3f, stiffness = 0.35f, grab = false, what = "muscle" };
                 foreach (var kv in byName)
                     if (kv.Key.StartsWith("BAS_Jiggle_") && !kv.Key.EndsWith("_Tip") && kv.Value[0].children.Any(c => c.name != null && c.name.EndsWith("_Tip")))
                         list.Add((kv.Value[0], jig));
@@ -275,7 +275,22 @@ namespace Basaultus.Pooltoy
             void F(string name, string kind, object v) { if (def.HasMember(name)) m.Set(name, J("$type", kind, "value", v)); }
             F("Inertia", "float", f.inertia); F("InertiaForce", "float", f.force); F("Damping", "float", f.damping);
             F("Elasticity", "float", f.elasticity); F("Stiffness", "float", f.stiffness); F("IsGrabbable", "bool", f.grab);
-            if (f.what == "muscle") F("SimulateTerminalBones", "bool", true);
+            // these bones sit inside (or right against) the body: colliding with your own body/head shoves them around
+            F("CollideWithOwnBody", "bool", false); F("CollideWithHead", "bool", false); F("CollideWithBody", "bool", false);
+            if (f.what == "muscle" || f.what == "pec")
+            {
+                F("SimulateTerminalBones", "bool", true);
+                F("DynamicPlayerCollision", "bool", false);
+                F("CollideWithLeftHand", "bool", false); F("CollideWithRightHand", "bool", false);
+                F("BaseBoneRadius", "float", 0.01f);
+            }
+            if (f.what != "tail" && def.HasMember("Gravity"))                  // buoyant vinyl: no sag
+            {
+                string gt = Str(Get(def.Members["Gravity"], "valueType"), "type") ?? "";
+                if (gt.Contains("float3")) m.Set("Gravity", J("$type", "float3", "value", J("x", 0f, "y", 0f, "z", 0f)));
+                else if (gt.Contains("float") || gt.Contains("Single")) m.Set("Gravity", J("$type", "float", "value", 0f));
+                else RLog($"  Gravity member type {gt}: left at default");
+            }
             string cid = link.NewId("dbc");
             if (!link.Op(J("$type", "addComponent", "containerSlotId", node.id, "data", J("id", cid, "componentType", dbcType, "members", m)), $"Dynamic Bone Chain ({f.what}) on {node.name}"))
                 return false;

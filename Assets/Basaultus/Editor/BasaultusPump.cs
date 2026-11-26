@@ -647,7 +647,8 @@ namespace Basaultus.Pooltoy
                 float total = order.Sum(k => share[k]);
                 Transform mount;
                 var b1 = Bone(h.skinBones[order[0]]);
-                if (order.Count > 1 && share[order[1]] >= 0.25f * total)
+                // (Resonite: no VRChat constraints there, so the handle rides its main bone)
+                if (!o.resoniteMode && order.Count > 1 && share[order[1]] >= 0.25f * total)
                 {
                     // two bones share it: blend them (parent constraint over two anchor nodes at the handle's pose, zero offsets)
                     var b2 = Bone(h.skinBones[order[1]]);
