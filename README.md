@@ -137,12 +137,21 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 
 ### Limb portals
 
-*Restraints › Portals* has a toggle for each elbow, knee and shoulder (six in all; on rejoin they're off). With one on:
+*Restraints › Portals* has a toggle for each elbow, knee and shoulder (six in all, plus the robot limbs below; on rejoin they're off). With one on:
 
 - a heavy steel clamp sits at that spot, shaped to the limb so it pinches the vinyl, with a hinge at the back and a bolted clasp at the front
 - the limb past the clamp is gone, and a steel end plate with a big raised brass padlock emblem (dark keyhole) caps it. The shackle points up on the arms and forward on the legs.
 - the clamps grow with the inflation
-- the elbow and knee spikes, handles, binder sleeves and mitts past the cut vanish with the limb
+- the elbow and knee spikes, handles, binder sleeves and mitts past the cut vanish with the limb (in VRChat)
+
+**Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) turn on both knee or both elbow clamps, and from under each plate hang an articulated robot limb:
+
+- the parts above the joint ride the thigh or upper arm bone, and the parts below ride the shin or forearm, so it bends exactly where your limb does
+- above the joint: a heavy mount under the plate and side brackets down to an axle with orange bolt caps
+- below the joint: an armoured strut with an orange band, and a hydraulic piston across the joint (in front of the knee, behind the elbow)
+- a crossguard and a diamond-section sword replace the foot or hand. The leg swords' points touch the ground under your ankle; the arm swords ride your hand, so turning your wrist aims them.
+
+They're separate toggles from the single-limb portals. In Resonite, they're *on* / *off* items that set the clamps too.
 
 How the cut works:
 

@@ -306,9 +306,33 @@ namespace Basaultus.Pooltoy
             body.sharedMesh = mesh;
         }
 
+        // FX: robot limbs: on, the robot shows, those limbs' clamps show and their cuts turn on (a later layer, so it wins over the
+        // per-limb toggles while on; off, it lets them through again)
+        static void BuildRobotLayer(AnimatorController fx, Transform root, SkinnedMeshRenderer robot, string param, string[] limbs,
+                                    List<Renderer> renderers, List<(string limb, SkinnedMeshRenderer smr)> portals)
+        {
+            Param(fx, param, AnimatorControllerParameterType.Bool);
+            string rp = AnimationUtility.CalculateTransformPath(robot.transform, root);
+            var k1 = new List<(string, System.Type, string, float)> { (rp, typeof(GameObject), "m_IsActive", 1f) };
+            foreach (var limb in limbs)
+            {
+                var ring = portals.FirstOrDefault(x => x.limb == limb).smr;
+                if (ring != null) k1.Add((AnimationUtility.CalculateTransformPath(ring.transform, root), typeof(GameObject), "m_IsActive", 1f));
+                foreach (var r in renderers)
+                    if (r != null) k1.Add((AnimationUtility.CalculateTransformPath(r.transform, root), r.GetType(), "material._Portal" + limb, 1f));
+            }
+            var off = Clip(param + "_Off", (rp, typeof(GameObject), "m_IsActive", 0f));
+            var on = Clip(param + "_On", k1.ToArray());
+            var sm = NewLayer(fx, "BAS " + param.Replace("BAS_", ""));
+            var sOff = St(sm, "Off", off, 300, 0);
+            var sOn = St(sm, "On", on, 300, 120);
+            sm.defaultState = sOff;
+            Tr(sOff, sOn).AddCondition(AnimatorConditionMode.If, 0f, param);
+            Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, param);
+        }
+
         // FX: one layer per limb: the ring shows and the cut turns on (body + horns/spikes materials)
-        static void BuildPortalLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, SkinnedMeshRenderer inflatables,
-                                      List<(string limb, SkinnedMeshRenderer smr)> portals)
+        static void BuildPortalLayers(AnimatorController fx, Transform root, List<Renderer> renderers, List<(string limb, SkinnedMeshRenderer smr)> portals)
         {
             Step("FX: limb portal layers");
             foreach (var (limb, smr) in portals)
@@ -318,11 +342,11 @@ namespace Basaultus.Pooltoy
                 var k0 = new List<(string, System.Type, string, float)>(); var k1 = new List<(string, System.Type, string, float)>();
                 string rp = AnimationUtility.CalculateTransformPath(smr.transform, root);
                 k0.Add((rp, typeof(GameObject), "m_IsActive", 0f)); k1.Add((rp, typeof(GameObject), "m_IsActive", 1f));
-                foreach (var r in new[] { body, inflatables })
+                foreach (var r in renderers)                                   // everything carrying the baked cuts
                 {
                     if (r == null) continue;
                     string path = AnimationUtility.CalculateTransformPath(r.transform, root);
-                    k0.Add((path, typeof(SkinnedMeshRenderer), "material._Portal" + limb, 0f)); k1.Add((path, typeof(SkinnedMeshRenderer), "material._Portal" + limb, 1f));
+                    k0.Add((path, r.GetType(), "material._Portal" + limb, 0f)); k1.Add((path, r.GetType(), "material._Portal" + limb, 1f));
                 }
                 var off = Clip("BAS_Portal" + limb + "_Off", k0.ToArray());
                 var on = Clip("BAS_Portal" + limb + "_On", k1.ToArray());

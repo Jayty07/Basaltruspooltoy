@@ -153,6 +153,7 @@ namespace Basaultus.Pooltoy
             var planes = sliced.Select(id => Get(link.Component(id), "members", "Slicers", "elements") as List<object> ?? new List<object>()).ToList();
 
             string pmenu = m.Submenu(m.menu, "Limb portals", new Color(0.52f, 0.53f, 0.57f));
+            var limbOn = new Dictionary<string, string>();
             foreach (var (p, node, go) in rings)
             {
                 int i = Array.IndexOf(LimbPortals, p);
@@ -184,6 +185,7 @@ namespace Basaultus.Pooltoy
                 }
                 link.AddComponent(sl, slicerType, J("Targets", J("$type", "list", "elements", drives)), $"portal {p.name} slices {drives.Count} materials");
                 string on = m.Bool("Portal " + p.name, false);
+                limbOn[p.name] = on;
                 // on: the plane at the cut; off: far down the limb
                 string posField = Str(Get(Get(link.Send(J("$type", "getSlot", "slotId", sl, "depth", 0, "includeComponentData", false)), "data"), "position"), "id");
                 if (drv3 != null && posField != null)
@@ -196,6 +198,23 @@ namespace Basaultus.Pooltoy
                 m.Copy(on, node.activeId, $"portal {p.name} toggle -> ring");
                 string it = m.Item(pmenu, PortalLabel(p.name), new Color(0.52f, 0.53f, 0.57f));
                 link.AddComponent(it, m.toggle, J("TargetValue", Ref(on)), "toggle portal " + p.name);
+            }
+
+            // robot sword legs / arms: on sets both clamps on and shows the robot limbs; off takes all three off
+            foreach (var (slot, label, pair) in new[] { (Prefix + "RobotLegs", "Robot sword legs", new[] { "LegL", "LegR" }), (Prefix + "RobotArms", "Robot sword arms", new[] { "ArmL", "ArmR" }) })
+            {
+                var rn = m.find(slot);
+                if (rn == null) { RLog($"{label}: not in the avatar (tick it and Build for Resonite again)"); continue; }
+                string rb = m.Bool(label, false);
+                m.Copy(rb, rn.activeId, label + " shows");
+                foreach (var (suffix, val) in new[] { (" on", true), (" off", false) })
+                {
+                    string it = m.Item(pmenu, label + suffix, val ? ResoOrange : ResoGrey);
+                    link.AddComponent(it, m.setBool, J("TargetValue", Ref(rb), "SetValue", J("$type", "bool", "value", val)), label + suffix);
+                    foreach (var l in pair)
+                        if (limbOn.TryGetValue(l, out var f))
+                            link.AddComponent(it, m.setBool, J("TargetValue", Ref(f), "SetValue", J("$type", "bool", "value", val)), $"{label}{suffix}: {l} clamp");
+                }
             }
         }
 

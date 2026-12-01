@@ -166,6 +166,15 @@ namespace Basaultus.Pooltoy
             opt.limbPortals = EditorGUILayout.Toggle(new GUIContent("Limb portals",
                 "Restraints > Portals: a toggle per spot (each elbow, knee and shoulder). On, a heavy steel clamp shaped to the limb sits there and " +
                 "the limb past it is gone, the clamp's swirling portal surface capping it. The clamps grow with the inflation. Not saved (off when you rejoin)."), opt.limbPortals);
+            using (new EditorGUI.DisabledScope(!opt.limbPortals))
+            {
+                opt.robotLegs = EditorGUILayout.Toggle(new GUIContent("Robot sword legs",
+                    "Portals > Robot Sword Legs: both knee clamps on, and from under each plate an articulated robot leg that bends at the knee and " +
+                    "ends in a sword, its point on the ground under your ankle."), opt.robotLegs);
+                opt.robotArms = EditorGUILayout.Toggle(new GUIContent("Robot sword arms",
+                    "Portals > Robot Sword Arms: both elbow clamps on, and from under each plate an articulated robot forearm that bends at the elbow " +
+                    "and ends in a sword where the hand was (it follows your wrist)."), opt.robotArms);
+            }
             opt.hornsSpikes = EditorGUILayout.Toggle(new GUIContent("Inflated horns + spikes",
                 "Big inflated dragon horns on the head and curved spikes on the elbows and knees: seamed vinyl tubes with round tips, " +
                 "rooted inside the body. Each has its own PhysBone: they bounce, can be grabbed, and ride out with the inflation."), opt.hornsSpikes);
@@ -282,7 +291,8 @@ namespace Basaultus.Pooltoy
             public bool resoniteMode;
             public float resoniteGravity = 9.81f;
             public bool resonitePortalFlip;          // Resonite slices the other side of the plane than expected
-            public bool limbPortals = true;          // Restraints > Portals: a portal ring above each knee and elbow, limb hidden past it    // gravity on the Resonite jiggle bones, tail, pecs and spikes (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
+            public bool limbPortals = true;
+            public bool robotLegs = true, robotArms = true;   // Portals > Robot Sword Legs / Arms (needs limb portals)          // Restraints > Portals: a portal ring above each knee and elbow, limb hidden past it    // gravity on the Resonite jiggle bones, tail, pecs and spikes (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
             public bool restrictArms = true, restrictLegs = true, restrictHead = true;
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
@@ -860,6 +870,8 @@ namespace Basaultus.Pooltoy
             if (o.hornsSpikes) { Step("inflated horns and spikes"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
             List<(string limb, SkinnedMeshRenderer smr)> portals = null;
             portalRings = null;
+            var portalRenderers = new List<Renderer>();
+            SkinnedMeshRenderer robotLegs = null, robotArms = null;
             if (o.limbPortals)
             {
                 Step("limb portals");
@@ -869,12 +881,23 @@ namespace Basaultus.Pooltoy
                 BakePortalUVs(body, root, proxies, right, up, fwd, s, xs);
                 if (inflatables != null) BakePortalUVs(inflatables, root, proxies, right, up, fwd, s, xs);
                 if (handles != null) BakePortalUVs(handles, root, proxies, right, up, fwd, s, xs);
+                portalRenderers.Add(body);
+                if (inflatables != null) portalRenderers.Add(inflatables);
+                if (handles != null) portalRenderers.Add(handles);
                 if (restraints != null)                                     // binder sleeves and mitts vanish with the limb too
                 {
-                    if (restraints.binder != null) foreach (var r in restraints.binder.GetComponentsInChildren<SkinnedMeshRenderer>(true)) BakePortalUVs(r, root, proxies, right, up, fwd, s, xs);
+                    if (restraints.binder != null)
+                        foreach (var r in restraints.binder.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { BakePortalUVs(r, root, proxies, right, up, fwd, s, xs); portalRenderers.Add(r); }
                     foreach (var g in new[] { restraints.binder, restraints.mittL, restraints.mittR })
-                        if (g != null) foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true)) BakePortalUVsRigid(mf, root, proxies, right, up, fwd, s, xs);
+                        if (g != null)
+                            foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true))
+                            {
+                                BakePortalUVsRigid(mf, root, proxies, right, up, fwd, s, xs);
+                                var mr = mf.GetComponent<MeshRenderer>(); if (mr != null) portalRenderers.Add(mr);
+                            }
                 }
+                if (o.robotLegs) { Step("robot sword legs"); robotLegs = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, false); if (robotLegs != null) portalRings.Add(robotLegs); }
+                if (o.robotArms) { Step("robot sword arms"); robotArms = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, true); if (robotArms != null) portalRings.Add(robotArms); }
             }
 
             // ---- vision limiter (first person only)
@@ -922,7 +945,12 @@ namespace Basaultus.Pooltoy
             var fx = GetOrCreateFX(desc);
             BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles, gear, inflatables);
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
-            if (portals != null && portals.Count > 0) BuildPortalLayers(fx, root, body, inflatables, portals);
+            if (portals != null && portals.Count > 0)
+            {
+                BuildPortalLayers(fx, root, portalRenderers, portals);
+                if (robotLegs != null) BuildRobotLayer(fx, root, robotLegs, P_RobotLegs, new[] { "LegL", "LegR" }, portalRenderers, portals);
+                if (robotArms != null) BuildRobotLayer(fx, root, robotArms, P_RobotArms, new[] { "ArmL", "ArmR" }, portalRenderers, portals);
+            }
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
@@ -1438,6 +1466,8 @@ namespace Basaultus.Pooltoy
             if (o.eyeView) { l.Add((P_EyeView, false)); l.Add((P_EyeViewTest, false)); }
             if (o.blindness) l.Add((P_Blind, false));
             if (o.limbPortals) foreach (var p in LimbPortals) l.Add((PortalParam(p.name), false));
+            if (o.limbPortals && o.robotLegs) l.Add((P_RobotLegs, false));
+            if (o.limbPortals && o.robotArms) l.Add((P_RobotArms, false));
             return l;
         }
 
@@ -2023,8 +2053,12 @@ namespace Basaultus.Pooltoy
             if (o.ballMitts)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Mitts, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.limbPortals)
+            {
                 foreach (var p in LimbPortals)
                     list.Add(new VRCExpressionParameters.Parameter { name = PortalParam(p.name), valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+                if (o.robotLegs) list.Add(new VRCExpressionParameters.Parameter { name = P_RobotLegs, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+                if (o.robotArms) list.Add(new VRCExpressionParameters.Parameter { name = P_RobotArms, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            }
             if (o.slowWalking && o.smoothWalkAnim)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_SlowWalk, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.squish && o.worldSquish)
@@ -2102,7 +2136,13 @@ namespace Basaultus.Pooltoy
             var restraintsMenu = new List<VRCExpressionsMenu.Control>();
             if (o.armBinder && o.restrictArms) restraintsMenu.Add(Toggle("Arm Binder", P_Binder));
             if (o.ballMitts) restraintsMenu.Add(Toggle("Ball Mitts", P_Mitts));
-            if (o.limbPortals) restraintsMenu.Add(Sub("Portals", "BAS_Menu_Portals", LimbPortals.Select(p => Toggle(PortalLabel(p.name), PortalParam(p.name))).ToList()));
+            if (o.limbPortals)
+            {
+                var pm = LimbPortals.Select(p => Toggle(PortalLabel(p.name), PortalParam(p.name))).ToList();
+                if (o.robotLegs) pm.Add(Toggle("Robot Sword Legs", P_RobotLegs));
+                if (o.robotArms) pm.Add(Toggle("Robot Sword Arms", P_RobotArms));
+                restraintsMenu.Add(Sub("Portals", "BAS_Menu_Portals", pm));
+            }
             if (restraintsMenu.Count > 0) sub.controls.Add(Sub("Restraints", "BAS_Menu_Restraints", restraintsMenu));
             if (sub.controls.Count > 8) Debug.LogWarning("[Basaultus] The Basaultus menu has more than 8 controls; VRChat only shows 8.");
             EditorUtility.SetDirty(sub);
