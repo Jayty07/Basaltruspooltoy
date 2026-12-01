@@ -1,6 +1,6 @@
 // Basaultus pooltoy - limb portals: a heavy steel clamp just above each knee and elbow, shaped to the limb and pinching it, with
-// a hinge at the back and a bolted clasp at the front; with a limb's portal on, the limb past the clamp is gone and the clamp's
-// swirling portal surface caps it. One menu toggle per limb (Restraints > Portals).
+// a hinge at the back and a bolted clasp at the front; with a limb's portal on, the limb past the clamp is gone and a steel end
+// plate with a big brass padlock emblem caps it. One menu toggle per limb (Restraints > Portals).
 //
 // VRChat: every vertex of the body (and of the horns / spikes mesh) carries its signed distance past each limb's cut plane,
 //         baked into UV2 (arms) and UV3 (legs) in the rest pose; the vinyl shader discards whatever lies past an active cut,
@@ -26,7 +26,8 @@ namespace Basaultus.Pooltoy
         static List<(string limb, SkinnedMeshRenderer smr)> BuildLimbPortals(Transform root, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
         {
             var list = new List<(string, SkinnedMeshRenderer)>();
-            var portalMat = HoleMaterial("BAS_LimbPortal", "Basaultus/Limb Portal");
+            var brass = SolidVinyl("BAS_RestraintLock", new Color(0.82f, 0.68f, 0.32f), 0.9f);
+            var keyDark = SolidVinyl("BAS_RestraintLatex", new Color(0.03f, 0.03f, 0.035f), 0.96f);
             var steel = SolidVinyl("BAS_PortalSteel", new Color(0.52f, 0.53f, 0.57f), 0.93f);
             foreach (var p in LimbPortals)
             {
@@ -56,7 +57,7 @@ namespace Basaultus.Pooltoy
                     return (infl ? p.centreInflated : p.centre) + u * (Outline(infl ? p.outlineInflated : p.outline, th) + local.x) + tg * local.y + nM * local.z;
                 }
 
-                var V = new List<Vector3>(); var D = new List<Vector3>(); var UV = new List<Vector2>(); var metal = new List<int>(); var disc = new List<int>();
+                var V = new List<Vector3>(); var D = new List<Vector3>(); var UV = new List<Vector2>(); var metal = new List<int>(); var lockT = new List<int>(); var keyT = new List<int>();
                 int Add(Vector3 restM, Vector3 inflM, Vector2 uv)
                 {
                     var w = ModelPoint(root, right, up, fwd, s, xs, restM); var wi = ModelPoint(root, right, up, fwd, s, xs, inflM);
@@ -154,21 +155,61 @@ namespace Basaultus.Pooltoy
                     Box(new Vector3(T + dep * 0.5f, 0f, 0f), new Vector3(dep * 0.7f, w + 2.4f, 1.6f));  // the seam bar across it
                 }
 
-                // ---- the portal surface across the cut, inside the strap
+                // ---- the end plate: steel across the cut, inside the strap, facing out of the stump
                 {
-                    int cc = Add(p.centre, p.centreInflated, new Vector2(0.5f, 0.5f));
-                    const int DS = 64;
+                    int cc = Add(p.centre + nM * 0.3f, p.centreInflated + nM * 0.3f, new Vector2(0.5f, 0.5f));
+                    const int DS = 64; int pt0 = metal.Count;
                     for (int i = 0; i < DS; i++)
                     {
                         float th = -Mathf.PI + 2f * Mathf.PI * i / DS;
-                        Add(OnLimb(th, 0.2f, 0f, false), OnLimb(th, 0.2f, 0f, true), new Vector2(0.5f + 0.5f * Mathf.Cos(th), 0.5f + 0.5f * Mathf.Sin(th)));
+                        Add(OnLimb(th, 0.2f, 0.3f, false), OnLimb(th, 0.2f, 0.3f, true), new Vector2(0.5f + 0.5f * Mathf.Cos(th), 0.5f + 0.5f * Mathf.Sin(th)));
                     }
-                    for (int i = 0; i < DS; i++) disc.AddRange(new[] { cc, cc + 1 + i, cc + 1 + (i + 1) % DS });
+                    for (int i = 0; i < DS; i++) metal.AddRange(new[] { cc, cc + 1 + i, cc + 1 + (i + 1) % DS });
+                    Orient(metal, pt0, p.centre - nM * 10f);                    // seen from outside the stump
+                }
+
+                // ---- the lock emblem in the middle of the plate: a big raised brass padlock with a dark keyhole
+                {
+                    float kL = Mathf.Clamp(p.radius * 0.09f, 2.5f, 4.5f);                 // padlock size: 5 cm wide x kL
+                    Vector3 wC = ModelPoint(root, right, up, fwd, s, xs, p.centre), wCi = ModelPoint(root, right, up, fwd, s, xs, p.centreInflated);
+                    Vector3 wN = ModelDir(right, up, fwd, xs, nM);
+                    Vector3 refUp = Mathf.Abs(Vector3.Dot(wN, up)) < 0.8f ? up : fwd;      // shackle up on the arms, forward on the legs
+                    Vector3 lockUp = (refUp - wN * Vector3.Dot(refUp, wN)).normalized;
+                    float cmW = 0.01f * s * kL;
+                    var lockC = wC + wN * (0.3f * 0.01f * s + 1.2f * cmW) - lockUp * (0.8f * cmW);  // sits on the plate, centred with its shackle
+                    var tmpV = new List<Vector3>(); var tmpN = new List<Vector3>(); var tmpT = new List<int>();
+                    Padlock(tmpV, tmpN, tmpT, null, lockC, lockUp, wN, cmW);
+                    var move = t.InverseTransformVector(wCi - wC);                         // rides the plate's centre as it inflates
+                    int l0 = V.Count;
+                    foreach (var w in tmpV) { V.Add(t.InverseTransformPoint(w)); D.Add(move); UV.Add(Vector2.zero); }
+                    foreach (int ti in tmpT) lockT.Add(l0 + ti);
+                    // keyhole: a round hole over a tapering slot, just proud of the padlock's face
+                    var side = Vector3.Cross(lockUp, wN);
+                    var kc = lockC + wN * (1.2f * cmW + 0.02f * cmW) + lockUp * (0.35f * cmW);
+                    int k0 = V.Count; V.Add(t.InverseTransformPoint(kc)); D.Add(move); UV.Add(Vector2.zero);
+                    const int KS = 14;
+                    for (int i = 0; i < KS; i++)
+                    {
+                        float ang = 2f * Mathf.PI * i / KS;
+                        V.Add(t.InverseTransformPoint(kc + (side * Mathf.Cos(ang) + lockUp * Mathf.Sin(ang)) * (0.5f * cmW))); D.Add(move); UV.Add(Vector2.zero);
+                    }
+                    int kt0 = keyT.Count;
+                    for (int i = 0; i < KS; i++) keyT.AddRange(new[] { k0, k0 + 1 + i, k0 + 1 + (i + 1) % KS });
+                    int q0 = V.Count;
+                    foreach (var off in new[] { side * 0.22f - lockUp * 0.1f, -side * 0.22f - lockUp * 0.1f, -side * 0.38f - lockUp * 1.35f, side * 0.38f - lockUp * 1.35f })
+                    { V.Add(t.InverseTransformPoint(kc + off * cmW)); D.Add(move); UV.Add(Vector2.zero); }
+                    keyT.AddRange(new[] { q0, q0 + 1, q0 + 2, q0, q0 + 2, q0 + 3 });
+                    // face out of the plate
+                    for (int q = kt0; q + 2 < keyT.Count; q += 3)
+                    {
+                        Vector3 w0 = t.TransformPoint(V[keyT[q]]), w1 = t.TransformPoint(V[keyT[q + 1]]), w2 = t.TransformPoint(V[keyT[q + 2]]);
+                        if (Vector3.Dot(Vector3.Cross(w1 - w0, w2 - w0), wN) < 0f) { int tmp = keyT[q + 1]; keyT[q + 1] = keyT[q + 2]; keyT[q + 2] = tmp; }
+                    }
                 }
 
                 var mesh = new Mesh { name = "BAS_Portal" + p.name + "Mesh" };
                 mesh.SetVertices(V); mesh.SetUVs(0, UV);
-                mesh.subMeshCount = 2; mesh.SetTriangles(metal, 0); mesh.SetTriangles(disc, 1);
+                mesh.subMeshCount = 3; mesh.SetTriangles(metal, 0); mesh.SetTriangles(lockT, 1); mesh.SetTriangles(keyT, 2);
                 mesh.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 0, weight0 = 1f }, V.Count).ToArray();
                 mesh.bindposes = new[] { bone.worldToLocalMatrix * t.localToWorldMatrix };
                 mesh.RecalculateNormals(); mesh.RecalculateBounds();
@@ -177,7 +218,7 @@ namespace Basaultus.Pooltoy
                 var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
                 smr.rootBone = bone; smr.bones = new[] { bone };                 // bones first, then the mesh that uses them
                 smr.sharedMesh = saved;
-                smr.sharedMaterials = new[] { steel, portalMat };
+                smr.sharedMaterials = new[] { steel, brass, keyDark };
                 smr.updateWhenOffscreen = false;
                 float big = p.radiusInflated * 0.03f * s / Mathf.Max(bone.lossyScale.x, 1e-6f);
                 smr.localBounds = new Bounds(Vector3.zero, Vector3.one * big);

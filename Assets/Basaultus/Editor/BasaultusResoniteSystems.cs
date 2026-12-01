@@ -132,8 +132,9 @@ namespace Basaultus.Pooltoy
                     slicers.Add(J("$type", "syncObject", "members", J("Position", J("$type", "float3", "value", J("x", 0f, "y", -100000f, "z", 0f)),
                                                                      "Normal", J("$type", "float3", "value", J("x", 0f, "y", -1f, "z", 0f)))));
                 mem.Set("Slicers", J("$type", "list", "elements", slicers));
-                if (def.HasMember("EdgeEmissiveColor")) mem.Set("EdgeEmissiveColor", J("$type", "colorX", "value", J("r", 0.5f, "g", 0.15f, "b", 1f, "a", 1f, "profile", "sRGB")));
-                if (def.HasMember("EdgeColor")) mem.Set("EdgeColor", J("$type", "colorX", "value", J("r", 0.25f, "g", 0.05f, "b", 0.5f, "a", 1f, "profile", "sRGB")));
+                // the cut edge hides under the steel end plate: dark, no glow
+                if (def.HasMember("EdgeEmissiveColor")) mem.Set("EdgeEmissiveColor", J("$type", "colorX", "value", J("r", 0f, "g", 0f, "b", 0f, "a", 1f, "profile", "sRGB")));
+                if (def.HasMember("EdgeColor")) mem.Set("EdgeColor", J("$type", "colorX", "value", J("r", 0.2f, "g", 0.2f, "b", 0.22f, "a", 1f, "profile", "sRGB")));
                 string sm = link.AddComponent(home, sliceType, mem, what + " slicing material");
                 if (sm == null) return null;
                 var els = new List<object>();
@@ -151,7 +152,7 @@ namespace Basaultus.Pooltoy
             // the slice planes' field ids, per material
             var planes = sliced.Select(id => Get(link.Component(id), "members", "Slicers", "elements") as List<object> ?? new List<object>()).ToList();
 
-            string pmenu = m.Submenu(m.menu, "Limb portals", new Color(0.45f, 0.12f, 0.95f));
+            string pmenu = m.Submenu(m.menu, "Limb portals", new Color(0.52f, 0.53f, 0.57f));
             foreach (var (p, node, go) in rings)
             {
                 int i = Array.IndexOf(LimbPortals, p);
@@ -193,7 +194,7 @@ namespace Basaultus.Pooltoy
                     m.Copy(on, link.MemberId(d, "State"), $"portal {p.name} toggle -> cut");
                 }
                 m.Copy(on, node.activeId, $"portal {p.name} toggle -> ring");
-                string it = m.Item(pmenu, PortalLabel(p.name), new Color(0.45f, 0.12f, 0.95f));
+                string it = m.Item(pmenu, PortalLabel(p.name), new Color(0.52f, 0.53f, 0.57f));
                 link.AddComponent(it, m.toggle, J("TargetValue", Ref(on)), "toggle portal " + p.name);
             }
         }
