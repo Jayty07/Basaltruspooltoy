@@ -144,12 +144,11 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 - the clamps grow with the inflation
 - the elbow and knee spikes, handles, binder sleeves and mitts past the cut vanish with the limb (in VRChat)
 
-**Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) turn on both knee or both elbow clamps, and from under each plate hang an articulated robot limb:
+**Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) turn on both knee or both elbow clamps, and from under each plate hang a robot joint and a blade:
 
-- the parts above the joint ride the thigh or upper arm bone, and the parts below ride the shin or forearm, so it bends exactly where your limb does
-- above the joint: a heavy mount under the plate and side brackets down to an axle with orange bolt caps
-- below the joint: an armoured strut with an orange band, and a hydraulic piston across the joint (in front of the knee, behind the elbow)
-- a crossguard and a diamond-section sword replace the foot or hand. The leg swords' points touch the ground under your ankle; the arm swords ride your hand, so turning your wrist aims them.
+- a heavy mount under the plate and side brackets (riding the thigh or upper arm) run down to the joint's axle with orange bolt caps
+- from the axle, past an orange collar, a diamond-section blade replaces the whole shin and foot, or forearm and hand. It's widest at the joint and ends in a sharp point: on the ground under your ankle for the legs, just past where the fingertips were for the arms.
+- the blade rides the shin or forearm bone, so it swings at the knee or elbow exactly like the real limb
 
 They're separate toggles from the single-limb portals. In Resonite, they're *on* / *off* items that set the clamps too.
 

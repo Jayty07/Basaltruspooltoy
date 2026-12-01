@@ -169,11 +169,11 @@ namespace Basaultus.Pooltoy
             using (new EditorGUI.DisabledScope(!opt.limbPortals))
             {
                 opt.robotLegs = EditorGUILayout.Toggle(new GUIContent("Robot sword legs",
-                    "Portals > Robot Sword Legs: both knee clamps on, and from under each plate an articulated robot leg that bends at the knee and " +
-                    "ends in a sword, its point on the ground under your ankle."), opt.robotLegs);
+                    "Portals > Robot Sword Legs: both knee clamps on, and from under each plate a robot knee joint with a blade running from the " +
+                    "knee to a sharp point on the ground under your ankle, replacing shin and foot."), opt.robotLegs);
                 opt.robotArms = EditorGUILayout.Toggle(new GUIContent("Robot sword arms",
-                    "Portals > Robot Sword Arms: both elbow clamps on, and from under each plate an articulated robot forearm that bends at the elbow " +
-                    "and ends in a sword where the hand was (it follows your wrist)."), opt.robotArms);
+                    "Portals > Robot Sword Arms: both elbow clamps on, and from under each plate a robot elbow joint with a blade running from the " +
+                    "elbow to a sharp point, replacing forearm and hand."), opt.robotArms);
             }
             opt.hornsSpikes = EditorGUILayout.Toggle(new GUIContent("Inflated horns + spikes",
                 "Big inflated dragon horns on the head and curved spikes on the elbows and knees: seamed vinyl tubes with round tips, " +
