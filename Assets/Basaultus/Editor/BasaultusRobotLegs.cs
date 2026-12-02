@@ -1,7 +1,7 @@
 // Basaultus pooltoy - robot sword legs (and arms): with both leg (or elbow) clamps on, an articulated mechanical limb hangs from
 // under each steel end plate and ends in a sword instead of a foot (or hand). The parts above the knee ride the thigh bone and the parts below ride the shin bone,
-// so it bends exactly where the real limb does (walking, sitting, IK). Mount -> side brackets -> joint axle with bolt caps ->
-// orange collar -> a diamond-section blade starting at the joint and ending in a sharp point (on the ground under the ankle /
+// so it bends exactly where the real limb does (walking, sitting, IK). A heavy joint housing swallows the whole clamp, big
+// hinge knuckles on its sides at the knee / elbow, a short socket with an orange band -> a diamond-section blade starting at the joint and ending in a sharp point (on the ground under the ankle /
 // past where the fingertips were). The hands and feet are gone. Grows with the inflation where it meets the plate.
 using System.Collections.Generic;
 using System.Linq;
@@ -49,8 +49,8 @@ namespace Basaultus.Pooltoy
                     into.Add(tri[q]); into.Add(flip ? tri[q + 2] : tri[q + 1]); into.Add(flip ? tri[q + 1] : tri[q + 2]);
                 }
             }
-            // a capped tube from a to b; the top end (a) can move by dTop when inflated
-            void Tube(int mat, Vector3 a, Vector3 b, float ra, float rb, int bone, Vector3 dTop, int segs = 20)
+            // a capped tube from a to b; the ends can move by dTop / dBot when inflated
+            void Tube(int mat, Vector3 a, Vector3 b, float ra, float rb, int bone, Vector3 dTop, int segs = 20, Vector3 dBot = default)
             {
                 var ax = (b - a).normalized;
                 var p = Vector3.Cross(ax, Mathf.Abs(ax.y) < 0.9f ? Vector3.up : Vector3.right).normalized; var q = Vector3.Cross(ax, p);
@@ -59,9 +59,9 @@ namespace Basaultus.Pooltoy
                     for (int i = 0; i < segs; i++)
                     {
                         float ang = 2f * Mathf.PI * i / segs;
-                        Add((e == 0 ? a : b) + (Mathf.Cos(ang) * p + Mathf.Sin(ang) * q) * (e == 0 ? ra : rb), e == 0 ? dTop : Vector3.zero, bone);
+                        Add((e == 0 ? a : b) + (Mathf.Cos(ang) * p + Mathf.Sin(ang) * q) * (e == 0 ? ra : rb), e == 0 ? dTop : dBot, bone);
                     }
-                int ca = Add(a, dTop, bone), cb = Add(b, Vector3.zero, bone);
+                int ca = Add(a, dTop, bone), cb = Add(b, dBot, bone);
                 var tri = new List<int>();
                 for (int i = 0; i < segs; i++)
                 {
@@ -103,40 +103,96 @@ namespace Basaultus.Pooltoy
                 // the piston side: in front of the knee, behind the elbow (where the extensor muscle would be)
                 Vector3 Z = Vector3.Cross(X, down); if ((arms ? -Z.z : Z.z) < 0f) Z = -Z;
                 Vector3 G = arms ? K + down * (2.1f * L) : new Vector3(A.x, 0.3f, A.z);   // the point: past the fingertips / on the ground under the ankle
-                float k = Mathf.Clamp(p.radius / 48f, 0.55f, 1.2f);                  // part size from the limb's size
+                float R = p.outline.Average();                                       // every part is sized from the limb's own thickness at the cut
+                Vector3 nM = p.normal.normalized;                                    // the clamp's own frame (same as BuildLimbPortals)
+                Vector3 aM = Vector3.Cross(nM, Mathf.Abs(nM.z) < 0.9f ? Vector3.forward : Vector3.up).normalized, bM = Vector3.Cross(nM, aM);
+                int NO = p.outline.Length;
+                float H = Mathf.Clamp(0.4f * p.radius, 12f, 22f);                   // the clamp's band height
+                Vector3 OD(int i) { float th = -Mathf.PI + 2f * Mathf.PI * (i + 0.5f) / NO; return Mathf.Cos(th) * aM + Mathf.Sin(th) * bM; }
 
-                // above the knee (thigh): mount from under the plate, side brackets down to the axle, the piston's cylinder
-                Tube(0, c + p.normal * 0.5f, K, 22f * k, 14f * k, bT, dc, 24);
-                var mid = Vector3.Lerp(c, K, 0.45f); var bracketDir = (c - K).normalized; float bl = Vector3.Distance(c, K) * 0.55f + 6f * k;
-                foreach (float sd in new[] { -1f, 1f })
-                    Box(0, mid + X * (sd * 15f * k), X, Z, bracketDir, new Vector3(1.4f * k, 8f * k, bl), bT, dc * 0.5f);
-                // the joint (lower bone): axle, bolt caps
-                Tube(1, K - X * (14f * k), K + X * (14f * k), 12f * k, 12f * k, bS, Vector3.zero, 24);
-                foreach (float sd in new[] { -1f, 1f }) Tube(2, K + X * (sd * 14f * k), K + X * (sd * 16.5f * k), 7f * k, 6f * k, bS, Vector3.zero, 16);
-                // an orange collar where the blade leaves the axle
-                Tube(2, K + down * (8f * k), K + down * (13f * k), 9.5f * k, 8.5f * k, bS, Vector3.zero, 20);
+                // the joint housing (thigh / upper arm): a heavy shell following the limb's outline that swallows the whole clamp
+                // (strap, hinge, latch, end plate) and swells with it; bevelled top and bottom, capped across the stump
+                const float Mg = 12f;                                                // past the latch block (10.6 cm out)
+                var rings = new[] { (-H / 2f - 4f, Mg - 4f), (-H / 2f - 1.5f, Mg), (H / 2f + 2f, Mg), (H / 2f + 4.5f, Mg - 3f) };
+                {
+                    int h0 = V.Count; var ht = new List<int>();
+                    foreach (var (hh, e) in rings)
+                        for (int i = 0; i < NO; i++)
+                        {
+                            Vector3 pm = c + OD(i) * (p.outline[i] + e) + nM * hh, pi = p.centreInflated + OD(i) * (p.outlineInflated[i] + e) + nM * hh;
+                            Add(pm, pi - pm, bT);
+                        }
+                    int cTop = Add(c + nM * rings[0].Item1, dc, bT), cBot = Add(c + nM * rings[rings.Length - 1].Item1, dc, bT);
+                    for (int r = 0; r + 1 < rings.Length; r++)
+                        for (int i = 0; i < NO; i++)
+                        {
+                            int i1 = (i + 1) % NO, q0 = h0 + r * NO + i, q1 = h0 + r * NO + i1, q2 = h0 + (r + 1) * NO + i1, q3 = h0 + (r + 1) * NO + i;
+                            ht.AddRange(new[] { q0, q1, q2, q0, q2, q3 });
+                        }
+                    for (int i = 0; i < NO; i++)
+                    {
+                        int i1 = (i + 1) % NO;
+                        ht.AddRange(new[] { cTop, h0 + i1, h0 + i, cBot, h0 + (rings.Length - 1) * NO + i, h0 + (rings.Length - 1) * NO + i1 });
+                    }
+                    Tris(sub[0], ht, c - nM * (0.625f * H), c + nM * (0.625f * H));
+                    // an orange stripe round the housing's waist
+                    int sr0 = V.Count; var st = new List<int>();
+                    foreach (float hh in new[] { -1.6f, 1.6f })
+                        for (int i = 0; i < NO; i++)
+                        {
+                            Vector3 pm = c + OD(i) * (p.outline[i] + Mg + 0.4f) + nM * hh, pi = p.centreInflated + OD(i) * (p.outlineInflated[i] + Mg + 0.4f) + nM * hh;
+                            Add(pm, pi - pm, bT);
+                        }
+                    for (int i = 0; i < NO; i++) { int i1 = (i + 1) % NO; st.AddRange(new[] { sr0 + i, sr0 + i1, sr0 + NO + i1, sr0 + i, sr0 + NO + i1, sr0 + NO + i }); }
+                    Tris(sub[2], st, c - nM * H, c + nM * H);
+                }
 
-                // the sword: diamond section, edges front and back, tapering to a sharp point on the ground
-                var B0 = K + down * (6f * k); var axis = G - B0;              // the blade starts at the joint float len = axis.magnitude; var dv = axis / len;
-                var zb = (Z - dv * Vector3.Dot(Z, dv)).normalized; var xb = Vector3.Cross(dv, zb);
+                // the hinge: big knuckles on the housing's sides, centred on the knee / elbow, with an axle through them
+                float Ext(float sd, bool infl)                                       // how far the housing reaches along +-X from the joint
+                {
+                    float m = 0f;
+                    for (int i = 0; i < NO; i++)
+                        m = Mathf.Max(m, Vector3.Dot((infl ? p.centreInflated : c) + OD(i) * ((infl ? p.outlineInflated[i] : p.outline[i]) + Mg) - K, X * sd));
+                    return m;
+                }
+                float ePos = Ext(1f, false), eNeg = Ext(-1f, false), dPos = Ext(1f, true) - ePos, dNeg = Ext(-1f, true) - eNeg;
+                Tube(1, K - X * (eNeg + 0.05f * R), K + X * (ePos + 0.05f * R), 0.42f * R, 0.42f * R, bS, -X * dNeg, 28, X * dPos);
+                foreach (var (sd, ex, dx) in new[] { (1f, ePos, dPos), (-1f, eNeg, dNeg) })
+                {
+                    if (Vector3.Dot(X * sd, new Vector3(-Mathf.Sign(K.x), 0f, 0f)) > 0.5f) continue;   // no knuckle between the legs (they'd collide)
+                    var mv = X * (sd * dx);
+                    Tube(1, K + X * (sd * (ex - 0.1f * R)), K + X * (sd * (ex + 0.16f * R)), 0.66f * R, 0.62f * R, bT, mv, 32, mv);   // knuckle
+                    Tube(0, K + X * (sd * (ex + 0.16f * R)), K + X * (sd * (ex + 0.24f * R)), 0.44f * R, 0.38f * R, bT, mv, 28, mv);  // its steel cap
+                    Tube(2, K + X * (sd * (ex + 0.24f * R)), K + X * (sd * (ex + 0.32f * R)), 0.2f * R, 0.16f * R, bT, mv, 20, mv);   // orange bolt
+                }
+
+                // below the joint (shin / forearm): a short armoured socket with an orange band, then the blade
+                var S = K + down * (0.75f * R);
+                Tube(0, K, S, 0.74f * R, 0.68f * R, bS, Vector3.zero, 28);
+                Tube(2, S - down * (0.16f * R), S, 0.72f * R, 0.7f * R, bS, Vector3.zero, 28);
+
+                // the sword: diamond section, as broad as the old forearm / shin, tapering to a sharp point
+                var B0 = S - down * (0.08f * R); var axis = G - B0;              // the blade starts at the joint
+                float len = axis.magnitude; var dv = axis / len;
+                var zb = (X - dv * Vector3.Dot(X, dv)).normalized; var xb = Vector3.Cross(dv, zb);   // broad side across the hinge, like the limb it replaces
                 const int NS = 22; int s0 = V.Count;
                 for (int i = 0; i < NS; i++)
                 {
                     float u = i / (float)NS;
-                    float w = 9f * k * Mathf.Pow(1f - u, 0.45f) * (u > 0.8f ? Mathf.Lerp(1f, 0.1f, (u - 0.8f) / 0.2f) : 1f);
-                    float h = 2.2f * k * Mathf.Pow(1f - u, 0.5f);
+                    float w = 1.05f * R * Mathf.Pow(1f - u, 0.2f) * (u > 0.7f ? Mathf.Lerp(1f, 0.04f, (u - 0.7f) / 0.3f) : 1f);   // as wide as the forearm / shin was
+                    float h = 0.36f * R * Mathf.Pow(1f - u, 0.35f);
                     var cpt = B0 + dv * (len * u);
                     Add(cpt + zb * w, Vector3.zero, bS); Add(cpt + xb * h, Vector3.zero, bS); Add(cpt - zb * w, Vector3.zero, bS); Add(cpt - xb * h, Vector3.zero, bS);
                 }
                 int tip = Add(G, Vector3.zero, bS), top = Add(B0, Vector3.zero, bS);
                 var bt = new List<int>();
                 for (int i = 0; i < NS - 1; i++)
-                    for (int k = 0; k < 4; k++)
+                    for (int e = 0; e < 4; e++)
                     {
-                        int a0 = s0 + i * 4 + k, a1 = s0 + i * 4 + (k + 1) % 4, b0 = a0 + 4, b1 = a1 + 4;
+                        int a0 = s0 + i * 4 + e, a1 = s0 + i * 4 + (e + 1) % 4, b0 = a0 + 4, b1 = a1 + 4;
                         bt.AddRange(new[] { a0, b0, b1, a0, b1, a1 });
                     }
-                for (int k = 0; k < 4; k++) { bt.AddRange(new[] { s0 + (NS - 1) * 4 + k, tip, s0 + (NS - 1) * 4 + (k + 1) % 4 }); bt.AddRange(new[] { top, s0 + k, s0 + (k + 1) % 4 }); }
+                for (int e = 0; e < 4; e++) { bt.AddRange(new[] { s0 + (NS - 1) * 4 + e, tip, s0 + (NS - 1) * 4 + (e + 1) % 4 }); bt.AddRange(new[] { top, s0 + e, s0 + (e + 1) % 4 }); }
                 Tris(sub[3], bt, B0, G);
                 made++;
             }
