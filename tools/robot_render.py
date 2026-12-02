@@ -79,16 +79,27 @@ def build(bend):
         S = K + down * 0.75 * R
         tube(m, K, S, 0.74 * R, 0.68 * R, STEEL, lw, 28); tube(m, S - down * 0.16 * R, S, 0.72 * R, 0.7 * R, ORANGE, lw, 28)
         B0 = S - down * 0.08 * R; ax = G - B0; ln = np.linalg.norm(ax); dv = ax / ln
-        bro = X if arms else Z; zb = nrm(bro - dv * (bro @ dv)); xb = np.cross(dv, zb); NS = 22; vs = []
+        bro = X if arms else Z; zb = nrm(bro - dv * (bro @ dv)); xb = np.cross(dv, zb); NS = 64; NC = 12; vs = []
+        ful = lambda u: 0.06 < u < 0.62
         for i in range(NS):
             u = i / NS; w = 0.7 * R * (1 - u) ** 0.2 * (np.interp(u, [0.7, 1], [1, 0.04]) if u > 0.7 else 1); h = 0.25 * R * (1 - u) ** 0.35
-            cp = B0 + dv * ln * u; vs += [cp + zb * w, cp + xb * h, cp - zb * w, cp - xb * h]
-        vs += [G, B0]; tip, top = 4 * NS, 4 * NS + 1; tr = []
+            wb = w * (1 - 0.075 * (i % 4)) if 0.06 < u < 0.42 else w; hc = h * (0.55 if ful(u) else 1)
+            cp = B0 + dv * ln * u
+            ring = [zb * w, zb * 0.72 * w + xb * 0.5 * h, zb * 0.28 * w + xb * 0.9 * h, xb * hc, -zb * 0.28 * w + xb * 0.9 * h, -zb * 0.72 * w + xb * 0.5 * h, -zb * wb,
+                    -zb * 0.72 * w - xb * 0.5 * h, -zb * 0.28 * w - xb * 0.9 * h, -xb * hc, zb * 0.28 * w - xb * 0.9 * h, zb * 0.72 * w - xb * 0.5 * h]
+            vs += [cp + r_ for r_ in ring]
+        vs += [G, B0]; tip, top = NC * NS, NC * NS + 1
+        HONED = [0.97, 0.98, 1.0]; tb, te, tf = [], [], []
         for i in range(NS - 1):
-            for e in range(4):
-                a0 = i * 4 + e; a1 = i * 4 + (e + 1) % 4; tr += [[a0, a0 + 4, a1 + 4], [a0, a1 + 4, a1]]
-        for e in range(4): tr += [[(NS - 1) * 4 + e, tip, (NS - 1) * 4 + (e + 1) % 4], [top, e, (e + 1) % 4]]
-        m.add(vs, tr, BLADE, lw)
+            fu = ful(i / NS) and ful((i + 1) / NS)
+            for e in range(NC):
+                a0 = i * NC + e; a1 = i * NC + (e + 1) % NC; q = [[a0, a0 + NC, a1 + NC], [a0, a1 + NC, a1]]
+                (te if e in (0, 5, 6, 11) else tf if fu and e in (2, 3, 8, 9) else tb).extend(q)
+        for e in range(NC):
+            (te if e in (0, 5, 6, 11) else tb).append([(NS - 1) * NC + e, tip, (NS - 1) * NC + (e + 1) % NC]); tb.append([top, e, (e + 1) % NC])
+        o = len(m.V); m.add(vs, tb, BLADE, lw)
+        for tl, col in ((te, HONED), (tf, DARK)):
+            m.T += [[x + o for x in t_] for t_ in tl]; m.C += [col] * len(tl)
     RV = np.array(m.V)
     if bend:   # bend knees back / elbows forward round each axle
         for i, lw in enumerate(m.lower):

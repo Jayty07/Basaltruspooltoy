@@ -23,10 +23,11 @@ namespace Basaultus.Pooltoy
             var dark = SolidVinyl("BAS_RobotJoint", new Color(0.09f, 0.09f, 0.1f), 0.8f);
             var orange = SolidVinyl("BAS_DroneOrange", new Color(0.94f, 0.41f, 0.055f), 0.86f);
             var blade = SolidVinyl("BAS_BladeSteel", new Color(0.8f, 0.82f, 0.86f), 0.98f);
+            var honed = SolidVinyl("BAS_BladeEdge", new Color(0.97f, 0.98f, 1f), 1f);   // the polished bevels
 
             var bones = new List<Transform>();
             var V = new List<Vector3>(); var D = new List<Vector3>(); var BW = new List<BoneWeight>();
-            var sub = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>() };   // steel, dark, orange, blade
+            var sub = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>(), new List<int>() };   // steel, dark, orange, blade, honed edge
             Vector3 ToModel(Vector3 w) { var d = (w - root.position) / (0.01f * s); return new Vector3(xs * Vector3.Dot(d, right), Vector3.Dot(d, up), Vector3.Dot(d, fwd)); }
             int Bone(Transform b) { int k = bones.IndexOf(b); if (k < 0) { bones.Add(b); k = bones.Count - 1; } return k; }
             int Add(Vector3 m, Vector3 dm, int bone)
@@ -176,32 +177,49 @@ namespace Basaultus.Pooltoy
                 float len = axis.magnitude; var dv = axis / len;
                 var bro = arms ? X : Z;                                               // arms: broad side across the hinge; legs: turned 90 deg, broad side front-to-back
                 var zb = (bro - dv * Vector3.Dot(bro, dv)).normalized; var xb = Vector3.Cross(dv, zb);
-                const int NS = 22; int s0 = V.Count;
+                // cross-section (12 corners): honed edge, bevel line, fuller lip, centre (sunk into a fuller near the base), mirrored.
+                // Bright polished bevels along both edges, a dark fuller groove down each face, serrated teeth on the back edge
+                const int NS = 64, NC = 12; int s0 = V.Count;
+                bool Fuller(float u) => u > 0.06f && u < 0.62f;
                 for (int i = 0; i < NS; i++)
                 {
                     float u = i / (float)NS;
                     float w = 0.7f * R * Mathf.Pow(1f - u, 0.2f) * (u > 0.7f ? Mathf.Lerp(1f, 0.04f, (u - 0.7f) / 0.3f) : 1f);   // a little narrower than the forearm / shin was
                     float h = 0.25f * R * Mathf.Pow(1f - u, 0.35f);
+                    float wb = u > 0.06f && u < 0.42f ? w * (1f - 0.075f * (i % 4)) : w;    // the serrations: saw teeth raked toward the point
+                    float hc = h * (Fuller(u) ? 0.55f : 1f);
                     var cpt = B0 + dv * (len * u);
-                    Add(cpt + zb * w, Vector3.zero, bS); Add(cpt + xb * h, Vector3.zero, bS); Add(cpt - zb * w, Vector3.zero, bS); Add(cpt - xb * h, Vector3.zero, bS);
+                    var ring = new[] { zb * w, zb * (0.72f * w) + xb * (0.5f * h), zb * (0.28f * w) + xb * (0.9f * h), xb * hc, -zb * (0.28f * w) + xb * (0.9f * h),
+                                       -zb * (0.72f * w) + xb * (0.5f * h), -zb * wb, -zb * (0.72f * w) - xb * (0.5f * h), -zb * (0.28f * w) - xb * (0.9f * h), -xb * hc,
+                                       zb * (0.28f * w) - xb * (0.9f * h), zb * (0.72f * w) - xb * (0.5f * h) };
+                    foreach (var r in ring) Add(cpt + r, Vector3.zero, bS);
                 }
                 int tip = Add(G, Vector3.zero, bS), top = Add(B0, Vector3.zero, bS);
-                var bt = new List<int>();
+                var bt = new List<int>(); var be = new List<int>(); var bf = new List<int>();
                 for (int i = 0; i < NS - 1; i++)
-                    for (int e = 0; e < 4; e++)
+                {
+                    bool fu = Fuller(i / (float)NS) && Fuller((i + 1) / (float)NS);
+                    for (int e = 0; e < NC; e++)
                     {
-                        int a0 = s0 + i * 4 + e, a1 = s0 + i * 4 + (e + 1) % 4, b0 = a0 + 4, b1 = a1 + 4;
-                        bt.AddRange(new[] { a0, b0, b1, a0, b1, a1 });
+                        int a0 = s0 + i * NC + e, a1 = s0 + i * NC + (e + 1) % NC, b0 = a0 + NC, b1 = a1 + NC;
+                        bool edge = e == 0 || e == 5 || e == 6 || e == 11, groove = fu && (e == 2 || e == 3 || e == 8 || e == 9);
+                        (edge ? be : groove ? bf : bt).AddRange(new[] { a0, b0, b1, a0, b1, a1 });
                     }
-                for (int e = 0; e < 4; e++) { bt.AddRange(new[] { s0 + (NS - 1) * 4 + e, tip, s0 + (NS - 1) * 4 + (e + 1) % 4 }); bt.AddRange(new[] { top, s0 + e, s0 + (e + 1) % 4 }); }
-                Tris(sub[3], bt, B0, G);
+                }
+                for (int e = 0; e < NC; e++)
+                {
+                    bool edge = e == 0 || e == 5 || e == 6 || e == 11;
+                    (edge ? be : bt).AddRange(new[] { s0 + (NS - 1) * NC + e, tip, s0 + (NS - 1) * NC + (e + 1) % NC });
+                    bt.AddRange(new[] { top, s0 + e, s0 + (e + 1) % NC });
+                }
+                Tris(sub[3], bt, B0, G); Tris(sub[4], be, B0, G); Tris(sub[1], bf, B0, G);
                 made++;
             }
             if (made == 0) { Object.DestroyImmediate(go); return null; }
 
             var mesh = new Mesh { name = "BAS_RobotLegsMesh" };
             mesh.SetVertices(V);
-            mesh.subMeshCount = 4; for (int k = 0; k < 4; k++) mesh.SetTriangles(sub[k], k);
+            mesh.subMeshCount = 5; for (int k = 0; k < 5; k++) mesh.SetTriangles(sub[k], k);
             mesh.boneWeights = BW.ToArray();
             mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * t.localToWorldMatrix).ToArray();
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
@@ -210,7 +228,7 @@ namespace Basaultus.Pooltoy
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
             smr.rootBone = bones[0]; smr.bones = bones.ToArray();               // bones first, then the mesh that uses them
             smr.sharedMesh = saved;
-            smr.sharedMaterials = new[] { steel, dark, orange, blade };
+            smr.sharedMaterials = new[] { steel, dark, orange, blade, honed };
             smr.updateWhenOffscreen = false;
             smr.localBounds = new Bounds(Vector3.zero, Vector3.one * (3f * s / Mathf.Max(bones[0].lossyScale.x, 1e-6f)));
             go.SetActive(false);                                               // shown by its toggle
