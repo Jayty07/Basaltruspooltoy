@@ -146,9 +146,12 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 
 **Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) turn on both knee or both elbow clamps, and replace the lower limbs with robot joints and blades:
 
-- a heavy steel joint housing, with an orange stripe, swallows each whole clamp and swells with it when inflated
+- glossy black latex **thigh-high boots** and **upper-arm gloves** run from the joint up to just short of the hip or shoulder, with a rolled cuff and an orange trim stripe. They're lifted off the body's own surface and use its skinning and muscle inflation, so they hug the limb in every pose.
+- a slim steel joint housing, with an orange stripe, encloses each clamp and swells with it when inflated
 - big hinge knuckles with orange bolts sit on its sides at the knee or elbow (outer side only on the legs, so they don't collide)
-- below the joint, a short socket with an orange band holds a diamond-section blade as broad as the shin or forearm it replaces, ending in a sharp point: on the ground under your ankle for the legs, just past where the fingertips were for the arms
+- below the joint, a short socket with an orange band holds a diamond-section blade as broad as the shin or forearm it replaces, ending in a sharp point:
+  - **legs:** the point is on the ground under your ankle, and the broad side faces front and back
+  - **arms:** the point is just past where the fingertips were, and the broad side spans across the elbow hinge
 - the hands and feet are gone. The blade rides the shin or forearm bone, so it swings at the knee or elbow exactly like the real limb.
 
 They're separate toggles from the single-limb portals. In Resonite, they're *on* / *off* items that set the clamps too.

@@ -896,8 +896,16 @@ namespace Basaultus.Pooltoy
                                 var mr = mf.GetComponent<MeshRenderer>(); if (mr != null) portalRenderers.Add(mr);
                             }
                 }
-                if (o.robotLegs) { Step("robot sword legs"); robotLegs = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, false); if (robotLegs != null) portalRings.Add(robotLegs); }
-                if (o.robotArms) { Step("robot sword arms"); robotArms = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, true); if (robotArms != null) portalRings.Add(robotArms); }
+                if (o.robotLegs)
+                {
+                    Step("robot sword legs"); robotLegs = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, false);
+                    if (robotLegs != null) { portalRings.Add(robotLegs); var sl = BuildRobotSleeves(robotLegs, body, root, proxies, right, up, fwd, s, xs, false); if (sl != null) portalRings.Add(sl); }
+                }
+                if (o.robotArms)
+                {
+                    Step("robot sword arms"); robotArms = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, true);
+                    if (robotArms != null) { portalRings.Add(robotArms); var sl = BuildRobotSleeves(robotArms, body, root, proxies, right, up, fwd, s, xs, true); if (sl != null) portalRings.Add(sl); }
+                }
             }
 
             // ---- vision limiter (first person only)

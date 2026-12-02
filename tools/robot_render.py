@@ -3,6 +3,7 @@ import sys, numpy as np, cv2
 src = open('/home/claude/tools/portal_data.py').read().split("def v3")[0]
 exec(src)
 import raster
+TOPF = 0.9
 tex = cv2.imread('/home/claude/pkg/Assets/Basaultus/Textures/Basaultus_BaseColor.png')[..., ::-1] / 255.0
 TUV = M['tri_uv'][(M['tris'] < NB).all(1)]; UV = True
 STEEL, DARK, ORANGE, BLADE, BRASS = [0.52, 0.53, 0.57], [0.12, 0.12, 0.13], [0.94, 0.41, 0.055], [0.82, 0.84, 0.9], [0.8, 0.62, 0.2]
@@ -33,8 +34,8 @@ def build(bend):
         hidden |= (((v - c) @ n) > 0) & mem
         # clamp band + steel end plate + brass lock emblem
         a = np.cross(n, [0, 0, 1.0] if abs(n[2]) < 0.9 else [0, 1.0, 0]); a /= np.linalg.norm(a); b = np.cross(n, a)
-        H = 0.4 * r; Tt = 5.0; NA = len(prof)
-        PRO = [(-0.6, -H / 2), (Tt + 1.2, -H / 2), (Tt + 1.2, -H / 2 + 2), (Tt, -H / 2 + 2.6), (Tt, H / 2 - 2.6), (Tt + 1.2, H / 2 - 2), (Tt + 1.2, H / 2), (-0.6, H / 2)]
+        H = np.clip(0.4 * r, 12, 22); Tt = 2.4; NA = len(prof)
+        PRO = [(-0.6, -H / 2), (Tt + 0.9, -H / 2), (Tt + 0.9, -H / 2 + 1.6), (Tt, -H / 2 + 2.2), (Tt, H / 2 - 2.2), (Tt + 0.9, H / 2 - 1.6), (Tt + 0.9, H / 2), (-0.6, H / 2)]
         ring = []; tris = []; NP = len(PRO)
         for i in range(NA):
             t = -np.pi + 2 * np.pi * (i + 0.5) / NA; d = np.cos(t) * a + np.sin(t) * b
@@ -54,9 +55,9 @@ def build(bend):
         if (-Z[2] if arms else Z[2]) < 0: Z = -Z
         G = K + down * (2.1 * L) if arms else np.array([A[0], 0.3, A[2]])
         R = float(np.mean(prof)); lw = (nm, K, X, arms)
-        ci_ = OUT[nm][4]; profi_ = OUT[nm][7]; Hc = np.clip(0.4 * r, 12, 22); Mg = 12.0
+        ci_ = OUT[nm][4]; profi_ = OUT[nm][7]; Hc = np.clip(0.4 * r, 12, 22); Mg = 7.5
         OD = [np.cos(t) * a + np.sin(t) * b for t in -np.pi + 2 * np.pi * (np.arange(NA) + 0.5) / NA]
-        rings = [(-Hc / 2 - 4, Mg - 4), (-Hc / 2 - 1.5, Mg), (Hc / 2 + 2, Mg), (Hc / 2 + 4.5, Mg - 3)]
+        rings = [(-Hc / 2 - 3, Mg - 4.5), (-Hc / 2 - 1, Mg), (Hc / 2 + 1.5, Mg), (Hc / 2 + 3.5, Mg - 2.5)]
         vs = [c + OD[i] * (prof[i] + e) + n * hh for hh, e in rings for i in range(NA)]; vs += [c + n * rings[0][0], c + n * rings[-1][0]]
         ct, cb_ = len(vs) - 2, len(vs) - 1; tr = []
         for rr in range(len(rings) - 1):
@@ -78,7 +79,7 @@ def build(bend):
         S = K + down * 0.75 * R
         tube(m, K, S, 0.74 * R, 0.68 * R, STEEL, lw, 28); tube(m, S - down * 0.16 * R, S, 0.72 * R, 0.7 * R, ORANGE, lw, 28)
         B0 = S - down * 0.08 * R; ax = G - B0; ln = np.linalg.norm(ax); dv = ax / ln
-        zb = nrm(X - dv * (X @ dv)); xb = np.cross(dv, zb); NS = 22; vs = []
+        bro = X if arms else Z; zb = nrm(bro - dv * (bro @ dv)); xb = np.cross(dv, zb); NS = 22; vs = []
         for i in range(NS):
             u = i / NS; w = 1.05 * R * (1 - u) ** 0.2 * (np.interp(u, [0.7, 1], [1, 0.04]) if u > 0.7 else 1); h = 0.36 * R * (1 - u) ** 0.35
             cp = B0 + dv * ln * u; vs += [cp + zb * w, cp + xb * h, cp - zb * w, cp - xb * h]
@@ -101,12 +102,66 @@ def build(bend):
             if (test[2] > 0) != arms: an = -ang
             else: an = ang
             RV[i] = K + rotv(p, an)
+    # boots / gloves: latex shell lifted off the body from the housing up to near the hip / shoulder, rolled cuff + orange trim
+    shellV = []; shellT = []; shellC = []
+    for nm in LIMBS:
+        bone, c, n, r, ci, ri, prof, profi = OUT[nm]
+        chain = CHAINS[nm][0]; idx = [BN.index(x) for x in chain if x in BN]; wc = W[:, idx].sum(1)
+        head = np.array(BP[bone]); d = (v - c) @ n; dTop = TOPF * ((head - c) @ n)
+        rad = np.linalg.norm((v - c) - np.outer(d, n), axis=1)
+        ok = (wc > 0.05) & (rad < 1.4 * max(prof)) & (d <= 2.0)
+        SV = []; ST = []; TT = []; SC = []; cache = {}
+        LV = [0.0, 1.6, 4.4, 1e9]                                  # slabs: cuff above the trim, orange trim, rest of the boot
+        def mk(i, j, lev):
+            key = (min(i, j), max(i, j), lev) if j is not None else (i,)
+            if key not in cache:
+                if j is None: P, N, tt = v[i], VN[i], d[i] - dTop
+                else:
+                    f = (dTop + lev - d[i]) / (d[j] - d[i]); P = v[i] + (v[j] - v[i]) * f; N = VN[i] + (VN[j] - VN[i]) * f; tt = lev
+                N = N / np.linalg.norm(N); SV.append(P + N * np.interp(tt, [6, 8.5], [2.6, 1.1])); TT.append(tt); cache[key] = len(SV) - 1
+            return cache[key]
+        for tri in F:
+            if not ok[tri].all(): continue
+            tts = d[tri] - dTop
+            if (tts < 0).all(): continue
+            for sl in range(3):
+                lo, hi = LV[sl], LV[sl + 1]
+                if (tts < lo).all() or (tts >= hi).all(): continue
+                poly = [(int(t), None, 0.0, tv) for t, tv in zip(tri, tts)]   # (i, j, lev, tt)
+                for lev, keep_above in ((lo, True), (hi, False)):
+                    out = []
+                    for k in range(len(poly)):
+                        A, B = poly[k], poly[(k + 1) % len(poly)]
+                        ina = A[3] >= lev if keep_above else A[3] < lev; inb = B[3] >= lev if keep_above else B[3] < lev
+                        if ina: out.append(A)
+                        if ina != inb:
+                            # the crossing point lies on an original body edge: find it from the two original endpoints
+                            out.append(('x', A, B, lev))
+                    poly = []
+                    for q in out:
+                        if q[0] == 'x':
+                            _, A, B, lv = q
+                            # resolve to an original edge (i0, i1): both A and B lie on the triangle's boundary
+                            ea = [A[0]] if A[1] is None else [A[0], A[1]]; eb = [B[0]] if B[1] is None else [B[0], B[1]]
+                            common = [x for x in ea if x in eb]
+                            e = (ea + eb) if not common else ([common[0]] + [x for x in ea + eb if x != common[0]][:1])
+                            i0, i1 = e[0], e[1] if len(e) > 1 else e[0]
+                            poly.append((i0, i1, lv, lv))
+                        else: poly.append(q)
+                    if len(poly) < 3: break
+                if len(poly) < 3: continue
+                ids = [mk(q[0], q[1], q[2]) if q[1] is not None else mk(q[0], None, 0) for q in poly]
+                for k in range(1, len(ids) - 1): ST.append([ids[0], ids[k], ids[k + 1]]); SC.append(ORANGE if sl == 1 else [0.06, 0.06, 0.075])
+        o = len(v) + len(m.V) + sum(len(x) for x in shellV)
+        SV = np.array(SV); ST = np.array(ST); TT = np.array(TT)
+        shellV.append(SV); shellT.append(ST + o)
+        shellC.append(np.array(SC))
     keep = ~hidden[F].any(1); bt = F[keep]
     if UV is not None:
         uvc = TUV[keep].mean(1); px = np.clip((uvc[:, 0] % 1) * (tex.shape[1] - 1), 0, tex.shape[1] - 1).astype(int); py = np.clip((1 - uvc[:, 1] % 1) * (tex.shape[0] - 1), 0, tex.shape[0] - 1).astype(int)
         bc = tex[py, px]
     else: bc = np.tile([0.72, 0.72, 0.74], (len(bt), 1))
-    Vall = np.concatenate([v, RV]); Tall = np.concatenate([bt, np.array(m.T) + len(v)]); Call = np.concatenate([bc, np.array(m.C)])
+    Vall = np.concatenate([v, RV] + shellV); Tall = np.concatenate([bt, np.array(m.T) + len(v)] + shellT); Call = np.concatenate([bc, np.array(m.C)] + shellC)
     return Vall, Tall, Call
 tiles = []
 for bend, R_, ctr, sc, lab in ((0, rot(-30, 8), np.array([10, 125, 0]), 1.55, 'front 3/4'), (0, rot(-90, 4), np.array([10, 125, 0]), 1.55, 'side'),

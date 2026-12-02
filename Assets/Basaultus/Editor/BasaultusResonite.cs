@@ -358,7 +358,7 @@ namespace Basaultus.Pooltoy
                 var targets = new List<(string what, string slot)> { ("body", body != null ? body.gameObject.name : null), ("horns & spikes", "BAS_HornsSpikes"),
                                                                      ("handles", "BAS_Handles"), ("breathing gear", "BAS_DroneGear") };
                 foreach (var lp in LimbPortals) targets.Add(("portal ring " + lp.name, "BAS_Portal" + lp.name));
-                targets.Add(("robot legs", "BAS_RobotLegs")); targets.Add(("robot arms", "BAS_RobotArms"));
+                targets.Add(("robot legs", "BAS_RobotLegs")); targets.Add(("robot arms", "BAS_RobotArms")); targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
                 foreach (var (what, sn) in targets)
                 {
                     var n = sn != null ? find(sn) : null;

@@ -74,10 +74,10 @@ namespace Basaultus.Pooltoy
                         for (int q = from; q + 2 < tris.Count; q += 3) { int tmp = tris[q + 1]; tris[q + 1] = tris[q + 2]; tris[q + 2] = tmp; }
                 }
 
-                float H = Mathf.Clamp(0.4f * p.radius, 12f, 22f), T = 5f;
+                float H = Mathf.Clamp(0.4f * p.radius, 12f, 22f), T = 2.4f;   // a slim strap hugging the limb
                 // ---- the band: a thick steel strap following the limb's outline, raised lips top and bottom, pinching the vinyl
-                var prof = new[] { new Vector2(-0.8f, -H / 2), new Vector2(T + 1.4f, -H / 2), new Vector2(T + 1.4f, -H / 2 + 2f), new Vector2(T, -H / 2 + 2.8f),
-                                   new Vector2(T, H / 2 - 2.8f), new Vector2(T + 1.4f, H / 2 - 2f), new Vector2(T + 1.4f, H / 2), new Vector2(-0.8f, H / 2) };
+                var prof = new[] { new Vector2(-0.8f, -H / 2), new Vector2(T + 0.9f, -H / 2), new Vector2(T + 0.9f, -H / 2 + 1.6f), new Vector2(T, -H / 2 + 2.2f),
+                                   new Vector2(T, H / 2 - 2.2f), new Vector2(T + 0.9f, H / 2 - 1.6f), new Vector2(T + 0.9f, H / 2), new Vector2(-0.8f, H / 2) };
                 const int NA = 96; int NP = prof.Length, b0 = V.Count, t0 = metal.Count;
                 for (int i = 0; i < NA; i++)
                 {
@@ -104,11 +104,11 @@ namespace Basaultus.Pooltoy
                     for (int k = 0; k <= CH; k++)
                     {
                         float z = -H * 0.52f + H * 1.04f * k / CH;
-                        float rr = 1.9f + ((k % 3 == 0) ? 0.35f : 0f);           // knuckles
+                        float rr = 1.4f + ((k % 3 == 0) ? 0.25f : 0f);           // knuckles
                         for (int j = 0; j < CS; j++)
                         {
                             float a = 2f * Mathf.PI * j / CS;
-                            var loc = new Vector3(T + 1.9f + rr * Mathf.Cos(a), rr * Mathf.Sin(a), z);
+                            var loc = new Vector3(T + 1.4f + rr * Mathf.Cos(a), rr * Mathf.Sin(a), z);
                             Add(OnFrame(thH, loc, false), OnFrame(thH, loc, true), new Vector2(j / (float)CS, k / (float)CH));
                         }
                     }
@@ -121,18 +121,18 @@ namespace Basaultus.Pooltoy
                     for (int e = 0; e < 2; e++)                                   // end caps
                     {
                         int ring = h0 + (e == 0 ? 0 : CH * CS);
-                        var cz = new Vector3(T + 1.9f, 0f, e == 0 ? -H * 0.52f : H * 0.52f);
+                        var cz = new Vector3(T + 1.4f, 0f, e == 0 ? -H * 0.52f : H * 0.52f);
                         int cc = Add(OnFrame(thH, cz, false), OnFrame(thH, cz, true), new Vector2(0.5f, 0.5f));
                         int capStart = metal.Count;
                         for (int j = 0; j < CS; j++) metal.AddRange(new[] { cc, ring + j, ring + (j + 1) % CS });
-                        Orient(metal, capStart, OnFrame(thH, new Vector3(T + 1.9f, 0f, 0f), false));
+                        Orient(metal, capStart, OnFrame(thH, new Vector3(T + 1.4f, 0f, 0f), false));
                     }
-                    Orient(metal, ht0, OnFrame(thH, new Vector3(T + 1.9f, 0f, -H * 0.52f + H * 1.04f * 0.5f / CH), false));
+                    Orient(metal, ht0, OnFrame(thH, new Vector3(T + 1.4f, 0f, -H * 0.52f + H * 1.04f * 0.5f / CH), false));
                 }
 
                 // ---- the clasp at the front: a heavy latch block with two bolt heads
                 {
-                    float w = 8f, dep = 4.2f, hh = H * 0.8f;
+                    float w = 6.5f, dep = 2.8f, hh = H * 0.8f;
                     var c0 = new Vector3(T + dep / 2f, 0f, 0f);
                     void Box(Vector3 centre, Vector3 size)
                     {
@@ -150,8 +150,8 @@ namespace Basaultus.Pooltoy
                         }
                     }
                     Box(c0, new Vector3(dep, w, hh));                                       // the latch block
-                    Box(new Vector3(T + dep + 0.7f, 0f, hh * 0.25f), new Vector3(1.4f, 2.6f, 2.6f));     // bolt heads
-                    Box(new Vector3(T + dep + 0.7f, 0f, -hh * 0.25f), new Vector3(1.4f, 2.6f, 2.6f));
+                    Box(new Vector3(T + dep + 0.5f, 0f, hh * 0.25f), new Vector3(1.0f, 2.2f, 2.2f));     // bolt heads
+                    Box(new Vector3(T + dep + 0.5f, 0f, -hh * 0.25f), new Vector3(1.0f, 2.2f, 2.2f));
                     Box(new Vector3(T + dep * 0.5f, 0f, 0f), new Vector3(dep * 0.7f, w + 2.4f, 1.6f));  // the seam bar across it
                 }
 
