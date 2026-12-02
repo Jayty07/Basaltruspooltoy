@@ -53,7 +53,7 @@ def build(bend):
         href = np.array([0, 1.0, 0]) if arms else np.array([1.0, 0, 0]); X = nrm(href - down * (href @ down))
         Z = np.cross(X, down)
         if (-Z[2] if arms else Z[2]) < 0: Z = -Z
-        G = K + down * (2.1 * L) if arms else np.array([A[0], 0.3, A[2]])
+        G = K + down * (2.8 * L) if arms else np.array([A[0], 0.3, A[2]])
         R = float(np.mean(prof)); lw = (nm, K, X, arms)
         ci_ = OUT[nm][4]; profi_ = OUT[nm][7]; Hc = np.clip(0.4 * r, 12, 22); Mg = 7.5
         OD = [np.cos(t) * a + np.sin(t) * b for t in -np.pi + 2 * np.pi * (np.arange(NA) + 0.5) / NA]
@@ -175,8 +175,8 @@ def build(bend):
     Vall = np.concatenate([v, RV] + shellV); Tall = np.concatenate([bt, np.array(m.T) + len(v)] + shellT); Call = np.concatenate([bc, np.array(m.C)] + shellC)
     return Vall, Tall, Call
 tiles = []
-for bend, R_, ctr, sc, lab in ((0, rot(-30, 8), np.array([10, 125, 0]), 1.55, 'front 3/4'), (0, rot(-90, 4), np.array([10, 125, 0]), 1.55, 'side'),
-                               (55, rot(-40, 10), np.array([10, 125, 0]), 1.55, 'knees + elbows bent'), (0, rot(-150, 8), np.array([10, 125, 0]), 1.55, 'back 3/4')):
+for bend, R_, ctr, sc, lab in ((0, rot(-30, 8), np.array([0, 125, 0]), 1.3, 'front 3/4'), (0, rot(-90, 4), np.array([0, 125, 0]), 1.3, 'side'),
+                               (55, rot(-40, 10), np.array([0, 125, 0]), 1.3, 'knees + elbows bent'), (0, rot(-150, 8), np.array([0, 125, 0]), 1.3, 'back 3/4')):
     V_, T_, C_ = build(bend); tn = vertex_normals(V_, T_)[T_]
     img, _ = raster.render_view(V_, T_, 560, 760, R_, sc, ctr, colors=C_, tri_n=tn)
     im = (img[..., ::-1] * 255).astype(np.uint8); cv2.putText(im, lab, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (40, 40, 40), 2, cv2.LINE_AA); tiles.append(im)

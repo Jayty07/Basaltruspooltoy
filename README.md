@@ -151,7 +151,7 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 - big hinge knuckles with orange bolts sit on its sides at the knee or elbow (outer side only on the legs, so they don't collide)
 - below the joint, a short socket with an orange band holds a diamond-section blade somewhat narrower than the shin or forearm it replaces, ending in a sharp point:
   - **legs:** the point is on the ground under your ankle, and the broad side faces front and back
-  - **arms:** the point is just past where the fingertips were, and the broad side spans across the elbow hinge
+  - **arms:** the point is well past where the fingertips were (about a third longer than the old forearm and hand), and the broad side spans across the elbow hinge
 - the blades are detailed: bright mirror-polished bevels along both edges, a dark fuller groove down each face near the base, and saw-tooth serrations on the back edge
 - the hands and feet are gone. The blade rides the shin or forearm bone, so it swings at the knee or elbow exactly like the real limb.
 

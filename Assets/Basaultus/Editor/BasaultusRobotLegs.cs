@@ -103,7 +103,7 @@ namespace Basaultus.Pooltoy
                 Vector3 X = (hingeRef - down * Vector3.Dot(hingeRef, down)).normalized;
                 // the piston side: in front of the knee, behind the elbow (where the extensor muscle would be)
                 Vector3 Z = Vector3.Cross(X, down); if ((arms ? -Z.z : Z.z) < 0f) Z = -Z;
-                Vector3 G = arms ? K + down * (2.1f * L) : new Vector3(A.x, 0.3f, A.z);   // the point: past the fingertips / on the ground under the ankle
+                Vector3 G = arms ? K + down * (2.8f * L) : new Vector3(A.x, 0.3f, A.z);   // the point: well past where the fingertips were / on the ground under the ankle
                 float R = p.outline.Average();                                       // every part is sized from the limb's own thickness at the cut
                 Vector3 nM = p.normal.normalized;                                    // the clamp's own frame (same as BuildLimbPortals)
                 Vector3 aM = Vector3.Cross(nM, Mathf.Abs(nM.z) < 0.9f ? Vector3.forward : Vector3.up).normalized, bM = Vector3.Cross(nM, aM);
