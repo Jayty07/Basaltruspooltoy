@@ -81,7 +81,7 @@ def build(bend):
         B0 = S - down * 0.08 * R; ax = G - B0; ln = np.linalg.norm(ax); dv = ax / ln
         bro = X if arms else Z; zb = nrm(bro - dv * (bro @ dv)); xb = np.cross(dv, zb); NS = 22; vs = []
         for i in range(NS):
-            u = i / NS; w = 0.86 * R * (1 - u) ** 0.2 * (np.interp(u, [0.7, 1], [1, 0.04]) if u > 0.7 else 1); h = 0.3 * R * (1 - u) ** 0.35
+            u = i / NS; w = 0.7 * R * (1 - u) ** 0.2 * (np.interp(u, [0.7, 1], [1, 0.04]) if u > 0.7 else 1); h = 0.25 * R * (1 - u) ** 0.35
             cp = B0 + dv * ln * u; vs += [cp + zb * w, cp + xb * h, cp - zb * w, cp - xb * h]
         vs += [G, B0]; tip, top = 4 * NS, 4 * NS + 1; tr = []
         for i in range(NS - 1):

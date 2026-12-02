@@ -180,8 +180,8 @@ namespace Basaultus.Pooltoy
                 for (int i = 0; i < NS; i++)
                 {
                     float u = i / (float)NS;
-                    float w = 0.86f * R * Mathf.Pow(1f - u, 0.2f) * (u > 0.7f ? Mathf.Lerp(1f, 0.04f, (u - 0.7f) / 0.3f) : 1f);   // a little narrower than the forearm / shin was
-                    float h = 0.3f * R * Mathf.Pow(1f - u, 0.35f);
+                    float w = 0.7f * R * Mathf.Pow(1f - u, 0.2f) * (u > 0.7f ? Mathf.Lerp(1f, 0.04f, (u - 0.7f) / 0.3f) : 1f);   // a little narrower than the forearm / shin was
+                    float h = 0.25f * R * Mathf.Pow(1f - u, 0.35f);
                     var cpt = B0 + dv * (len * u);
                     Add(cpt + zb * w, Vector3.zero, bS); Add(cpt + xb * h, Vector3.zero, bS); Add(cpt - zb * w, Vector3.zero, bS); Add(cpt - xb * h, Vector3.zero, bS);
                 }
