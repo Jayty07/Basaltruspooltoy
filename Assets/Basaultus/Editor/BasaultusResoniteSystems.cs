@@ -91,6 +91,8 @@ namespace Basaultus.Pooltoy
             try { ResoDrone(m, desc, body, o); } catch (Exception e) { RLog("drone FAILED: " + e.Message); }
             Progress("restraints and restriction", 0.85f);
             try { ResoRestraints(m, desc, anim, o, right, up, fwd, s, xs); } catch (Exception e) { RLog("restraints FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("control panel", 0.92f);
+            if (o.restrainite) try { ResoControlPanel(m); } catch (Exception e) { RLog("control panel FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("nose squeak", 0.95f);
             try { ResoNose(m, desc, anim, up, fwd, s); } catch (Exception e) { RLog("nose squeak FAILED: " + e.Message); }
         }
@@ -605,13 +607,9 @@ namespace Basaultus.Pooltoy
             var link = m.link;
             var n = m.find(slotName);
             if (n == null) { RLog($"  {what}: no slot {slotName}"); return; }
-            string collider = link.ResolveType("SphereCollider"), button = link.ResolveType("PhysicalButton");
-            if (collider == null || button == null) return;
             float g = 1f; for (var x = n; x != null; x = x.parent) g *= x.scl.y;
-            link.AddComponent(n.id, collider, J("Radius", J("$type", "float", "value", 0.06f / Mathf.Max(g, 1e-6f)),
-                "Type", J("$type", "enum", "value", "Trigger", "enumType", "[FrooxEngine]FrooxEngine.ColliderType")), what + " collider");
-            link.AddComponent(n.id, button, J("AcceptPhysicalTouch", J("$type", "bool", "value", true), "AcceptRemoteTouch", J("$type", "bool", "value", true),
-                "ActiveUserFilter", J("$type", "enum", "value", "ExcludeActiveUser", "enumType", "[FrooxEngine]FrooxEngine.ActiveUserHandling")), what + " button (others only)");
+            // a hand's width around the padlock; lasers reach it too. (It must not be a Trigger collider: touches pass through those.)
+            if (TouchArea(m, n, Vector3.zero, 0.1f / Mathf.Max(g, 1e-6f), true, false, what) == null) return;
             link.AddComponent(n.id, m.setBool, J("TargetValue", Ref(lockField), "SetValue", J("$type", "bool", "value", false)), what + " unlocks");
         }
 
@@ -623,8 +621,7 @@ namespace Basaultus.Pooltoy
             var hn = head != null ? m.find(head.name) : null;
             if (hn == null) { RLog("nose squeak: no head slot"); return; }
             string clipType = link.ResolveType("StaticAudioClip"), player = link.ResolveType("ButtonAudioClipPlayer");
-            string collider = link.ResolveType("SphereCollider"), button = link.ResolveType("PhysicalButton");
-            if (clipType == null || player == null || collider == null || button == null) return;
+            if (clipType == null || player == null) return;
             var files = Directory.Exists(Root + "/Sounds") ? Directory.GetFiles(Root + "/Sounds", "nose_squeak*.wav", SearchOption.AllDirectories).Take(6).ToArray() : new string[0];
             if (files.Length == 0) { RLog("nose squeak: no nose_squeak*.wav in " + Root + "/Sounds"); return; }
             string assets = link.AddSlot(m.sys, "Sounds");
@@ -636,9 +633,8 @@ namespace Basaultus.Pooltoy
             string nose = link.NewId("nose");
             link.Op(J("$type", "addSlot", "data", J("id", nose, "parent", Ref(hn.id), "name", J("$type", "string", "value", "BAS_Nose"),
                 "position", J("$type", "float3", "value", J("x", lp.x, "y", lp.y, "z", lp.z)))), "nose");
-            link.AddComponent(nose, collider, J("Radius", J("$type", "float", "value", 0.07f * s / Mathf.Max(g, 1e-6f)),
-                "Type", J("$type", "enum", "value", "Trigger", "enumType", "[FrooxEngine]FrooxEngine.ColliderType")), "nose collider");
-            link.AddComponent(nose, button, J("AcceptPhysicalTouch", J("$type", "bool", "value", true), "AcceptRemoteTouch", J("$type", "bool", "value", false)), "nose button");
+            // the nose's radius in the head's own units (g is world scale: take the avatar's own size back out)
+            TouchArea(m, new RNode { id = nose }, Vector3.zero, 0.07f * s * m.av.scl.y / Mathf.Max(g, 1e-6f), false, true, "nose");
             var list = new List<object>();
             foreach (var c in clips)
                 list.Add(J("$type", "syncObject", "members", J("Clip", Ref(c), "Weight", J("$type", "float", "value", 1f),

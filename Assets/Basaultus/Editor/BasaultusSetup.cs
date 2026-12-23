@@ -890,6 +890,7 @@ namespace Basaultus.Pooltoy
             if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o, movers); }
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
             SkinnedMeshRenderer inflatables = null;
+            if (o.resoniteMode && o.restrainite) BuildControlPanel(root, HumanBone(anim, HumanBodyBones.Hips), right, up, fwd, s, xs);
             if (o.hornsSpikes) { Step("inflated horns"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
             List<(string limb, SkinnedMeshRenderer smr)> portals = null;
             portalRings = null;

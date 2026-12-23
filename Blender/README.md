@@ -12,3 +12,15 @@ The scripts rebuild everything; model space is cm (x = character's left, y up, z
 | Unity data | `pack.py` -> `Assets/Basaultus/Model/Basaultus_Restraints.bytes` |
 
 If the binder pose changes, change `BinderUpperDirL` / `BinderHandAimL` in `BasaultusRestraintData.cs` too.
+
+## Feet and slits (2026-12-22)
+
+Run in this order from the `bl` working folder (paths in the scripts point at the workspace they were made in):
+
+1. `foot_shape.py`: the target foot as a smooth shape (three plump toes, curved claws, rounded heel), resting and inflated.
+2. `foot_wrap.py`: fits both feet of the model onto it. Vertices, UVs and weights stay; each claw is mapped from its painted edge, the black and
+   orange cuffs become rings around it, everything else follows and settles onto the surface.
+3. `feet_fbx.py`: writes the new feet into the FBX.
+4. `slits.py`: lists every open edge loop on the model (real openings and hairline slits).
+5. `repair.py`: fills the slits with new triangles between the points that were already there, and sinks the open spike bases into the body.
+6. `ids.py` (Blender) and `twins.py`: finds triangles that show their back from outside in 34 views, resting and inflated, and gives each an outward twin.
