@@ -247,6 +247,8 @@ The optional ZapSplat squeak pack (`Basaultus_ZapSplat_Sounds.unitypackage`, imp
 
 **The avatar leans forward in game.** Unity builds humanoid animation on a reference T-pose. The model's bind pose isn't a T-pose: the hips tilt 14° forward, the neck 13°, the knees are bent 21° and the feet tip down. Unity copies every one of those bends into each animation. *Configure imports* now gives Unity a straightened T-pose as the reference (spine and neck vertical, legs straight, feet flat, arms level) without changing the model, and *Build* redoes that import step automatically if it's out of date. To check before uploading, enter Play mode with Gesture Manager or Av3Emulator: the avatar should stand upright.
 
+**The tail points straight up after a build.** Fixed: standing the skeleton upright used the tail's rotation from the model's armature, but the build hangs the tail on the hips. Update and build again; that also straightens a tail an older build left up.
+
 **The legs or feet get pulled back when standing still (in VRChat, not in Unity).** The model's own pose leans forward: hips tilted 14°, neck 13°, knees bent 21°. In game the avatar stands in the straightened humanoid pose instead. VRChat measures the offset from your head bone to the camera on the pose the avatar is *uploaded* in. With the leaning pose uploaded, the head IK kept pulling the head toward where it sat in that pose (forward and down), dragging the body forward over the planted feet. You see this on desktop too, because the head still follows the camera. The build now:
 
 - measures everything on the model's own pose

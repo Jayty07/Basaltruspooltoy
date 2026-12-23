@@ -574,15 +574,24 @@ namespace Basaultus.Pooltoy
             {
                 if (t == root || t.name.StartsWith(Prefix)) continue;
                 if (!src.TryGetValue(t.name, out var m)) continue;
-                bool sameParent = (t.parent == root && m.parent == model.transform) || (t.parent != null && m.parent != null && t.parent.name == m.parent.name);
-                if (!sameParent) continue;                                  // e.g. the tail root after the tail-parent fix
-                if (t.localPosition == m.localPosition && t.localRotation == m.localRotation && t.localScale == m.localScale) continue;
+                Vector3 lp = m.localPosition, ls = m.localScale; var lr = m.localRotation;
+                if (!SameParent(t, m, root, model.transform))                // the tail root after the tail-parent fix
+                {
+                    // the model's own place for it, measured from the parent it has now
+                    if (t.parent == null || !src.TryGetValue(t.parent.name, out var mp)) continue;
+                    lp = mp.InverseTransformPoint(m.position); lr = Quaternion.Inverse(mp.rotation) * m.rotation;
+                    ls = m.lossyScale * (1f / mp.lossyScale.x);
+                }
+                if (t.localPosition == lp && t.localRotation == lr && t.localScale == ls) continue;
                 Undo.RecordObject(t, "Bind pose");
-                t.localPosition = m.localPosition; t.localRotation = m.localRotation; t.localScale = m.localScale;
+                t.localPosition = lp; t.localRotation = lr; t.localScale = ls;
                 n++;
             }
             if (n > 0) Step($"restored the model's own pose on {n} transforms");
         }
+
+        static bool SameParent(Transform t, Transform m, Transform root, Transform modelRoot) =>
+            (t.parent == root && m.parent == modelRoot) || (t.parent != null && m.parent != null && t.parent.name == m.parent.name);
 
         static void PoseUpright(Transform root, Animator anim)
         {
@@ -593,16 +602,29 @@ namespace Basaultus.Pooltoy
             float FootY() => Mathf.Min(root.InverseTransformPoint(footL.position).y, root.InverseTransformPoint(footR.position).y);
             float before = footL != null && footR != null ? FootY() : 0f;
             int n = 0;
+            // the stored rotations are relative to each bone's parent in the model. The tail root hangs on the hips here instead of the
+            // armature, so its stored one would turn the tail straight up: it keeps pointing the way the model has it.
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Model/Basaultus_Pooltoy_v3.fbx");
+            var moved = new List<(Transform t, Quaternion world)>();
+            if (model != null)
+            {
+                var src = new Dictionary<string, Transform>();
+                foreach (var m in model.GetComponentsInChildren<Transform>(true)) if (m != model.transform && !src.ContainsKey(m.name)) src[m.name] = m;
+                foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                    if (t != root && !t.name.StartsWith(Prefix) && !t.name.StartsWith(ProxyPrefix) && src.TryGetValue(t.name, out var m) && !SameParent(t, m, root, model.transform))
+                        moved.Add((t, t.rotation));
+            }
             foreach (var t in root.GetComponentsInChildren<Transform>(true))
             {
                 if (t == root) continue;
                 string name = t.name.StartsWith(ProxyPrefix) ? t.name.Substring(ProxyPrefix.Length) : t.name;
                 if (t.name.StartsWith(Prefix) && !t.name.StartsWith(ProxyPrefix)) continue;
-                if (!rest.TryGetValue(name, out var q) || Quaternion.Angle(t.localRotation, q) < 0.01f) continue;
+                if (moved.Any(x => x.t == t) || !rest.TryGetValue(name, out var q) || Quaternion.Angle(t.localRotation, q) < 0.01f) continue;
                 Undo.RecordObject(t, "Upright pose");
                 t.localRotation = q;
                 n++;
             }
+            foreach (var (t, world) in moved) { Undo.RecordObject(t, "Upright pose"); t.rotation = world; }
             // straight legs reach lower than bent ones: lift the hips so the feet stand where they did
             if (hips != null && footL != null && footR != null)
             {
