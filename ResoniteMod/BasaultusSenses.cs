@@ -1,4 +1,5 @@
-// BasaultusSenses - a ResoniteModLoader mod for whoever wears the Basaultus pooltoy. Two first-person effects, switched in his own menu
+// BasaultusSenses - a ResoniteModLoader mod for whoever wears the Basaultus pooltoy. His valve, mouth, pin, leash and touch are in BasaultusGear.cs;
+// here are the mod itself and two first-person effects, switched in his own menu
 // (Basaultus > Vision), that Resonite can't do with an avatar alone:
 //
 //  Blindness         everything is black, except rings that race outwards from every sound another player makes: their voice, and anything
@@ -8,7 +9,7 @@
 //                    shown to one eye each (the Projection360 material takes a separate half of the picture per eye). On desktop you
 //                    get the left eye.
 //
-// Everything is drawn in local slots: nobody else sees it, nothing is sent over the network, and nothing is saved with the avatar.
+// The two effects are drawn in local slots: nobody else sees it, nothing is sent over the network, and nothing is saved with the avatar.
 // The avatar only carries switches and markers (made by BasaultusResoniteSenses.cs in the Unity kit):
 //   BAS_Senses / Blind, EyeView, OwnVoice   an active slot = that switch is on
 //   BAS_EyeL, BAS_EyeR                      the printed eyes, on the head bone
@@ -29,7 +30,7 @@ public class SensesMod : ResoniteMod
 {
     public override string Name => "BasaultusSenses";
     public override string Author => "Jayty07 and Claude";
-    public override string Version => "1.0.0";
+    public override string Version => "1.1.0";
     public override string Link => "https://github.com/Jayty07/Basaltruspooltoy";
 
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> Enabled = new("enabled", "The mod's effects may run", () => true);
@@ -40,6 +41,8 @@ public class SensesMod : ResoniteMod
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> EyeFov = new("eye_fov", "Printed eye view in VR: field of view (degrees)", () => 110f);
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> EyeFovDesktop = new("eye_fov_desktop", "Printed eye view on desktop: field of view, top to bottom (degrees)", () => 90f);
 
+    [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> GearOn = new("gear", "Valve, blowing up by mouth, pin, towing and touch buzz may run", () => true);
+
     static ModConfiguration? config;
     internal static T Get<T>(ModConfigurationKey<T> key, T fallback) => config != null && config.TryGetValue(key, out var v) && v != null ? v : fallback;
 
@@ -48,7 +51,7 @@ public class SensesMod : ResoniteMod
         config = GetConfiguration();
         config?.Save(true);
         new Harmony("com.jayty07.basaultussenses").PatchAll(typeof(SensesMod).Assembly);
-        Msg("ready: Basaultus > Vision in his menu");
+        Msg("ready: Basaultus > Air and Vision in his menu");
     }
 
     // once per frame for every user in the world: ours runs the effects
@@ -77,14 +80,18 @@ class Senses
     readonly World world;
     Slot? switches, eyeL, eyeR;                       // on the avatar
     double nextLook;
-    int errors;
+    int errors, gearErrors;
+    readonly Gear gear;
     Blindness? blind;
     EyeView? eyes;
 
-    public Senses(World w) { world = w; }
+    public Senses(World w) { world = w; gear = new Gear(w); }
 
     public void Update(UserRoot root)
     {
+        if (gearErrors < 3 && SensesMod.Get(SensesMod.Enabled, true) && SensesMod.Get(SensesMod.GearOn, true))
+            try { gear.Update(root); }                     // also while you look at another world: he's still being held there
+            catch (Exception e) { gearErrors++; ResoniteMod.Error($"BasaultusSenses: valve, leash and touch skipped ({gearErrors}/3): {e}"); }
         if (errors >= 3) return;
         try
         {

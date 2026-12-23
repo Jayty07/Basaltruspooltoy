@@ -142,7 +142,7 @@ namespace Basaultus.Pooltoy
             r.restrictArms = r.restrictLegs = r.restrictHead = false;
             r.slowWalking = false; r.smoothWalkAnim = false; r.vinylVoice = false; r.visionLimiter = false;
             r.eyeView = false; r.blindness = false; r.insideBlackout = false; r.worldSquish = false; r.squish = false;
-            r.pump = false;                          // binder, mitts, mouth ring and drool meshes stay: Resonite drives them
+            r.wallPress = r.slosh = r.touchSignals = false;   // the pump, binder, mitts, collar... stay: Resonite drives them (BasaultusResoniteGear.cs)
             r.latexSkin = false; r.limbCreaks = false; r.noseSqueak = false; r.physBones = false; r.touchFollowsVisibleHands = false;
             r.handleGrab = false; r.uploadUpright = true; r.resoniteMode = true;
             Build(desc, body, r);
@@ -184,7 +184,7 @@ namespace Basaultus.Pooltoy
         class RNode
         {
             public string id, name, activeId; public RNode parent;
-            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity; public string scaleId;
+            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity; public string scaleId, posId;
             public List<(string type, string id)> comps = new List<(string, string)>();
             public List<RNode> children = new List<RNode>();
         }
@@ -372,7 +372,7 @@ namespace Basaultus.Pooltoy
         // this run's chains, for the in-game Jiggle menu
         static readonly List<(string id, BoneFeel feel)> madeChains = new List<(string, BoneFeel)>();
         static readonly HashSet<string> reportedChains = new HashSet<string>();
-        static bool AddBoneChain(ResoLink link, string dbcType, RNode node, BoneFeel f, float gravity)
+        static bool AddBoneChain(ResoLink link, string dbcType, RNode node, BoneFeel f, float gravity, JObj extra = null)
         {
             var def = link.Def(dbcType);
             var m = new JObj();
@@ -396,6 +396,7 @@ namespace Basaultus.Pooltoy
                 else if (gt.Contains("float") || gt.Contains("Single")) m.Set("Gravity", J("$type", "float", "value", g));
                 else RLog($"  Gravity member type {gt}: left at default");
             }
+            if (extra != null) foreach (var kv in extra) if (def.HasMember(kv.Key)) m.Set(kv.Key, kv.Value);
             for (var b = node; b.children.Count > 0; b = b.children[0])
                 if (b.children.Count > 1) RLog($"  note: {b.name} has {b.children.Count} children ({string.Join(", ", b.children.Select(c => c.name))}); Resonite only turns a bone that has one");
             string cid = link.NewId("dbc");
@@ -437,7 +438,9 @@ namespace Basaultus.Pooltoy
 
             // ---- state fields
             string inflate = link.AddComponent(state, vfFloat, new JObj(), "Inflate value");
-            string inflateField = link.MemberId(inflate, "Value");
+            string inflateField = link.MemberId(inflate, "Value"), flatField = null;
+            var m = new ResoMenu { link = link, av = av, find = find, sys = sys, state = state, cmis = cmis, sub = sub, setFloat = setFloat, toggle = toggle, vfBool = vfBool, vfFloat = vfFloat, copyBool = copyBool };
+            if (inflateField != null && !ResoAirValue(m, inflateField, out flatField)) RLog("air: a component type is missing, so he inflates but can't go flat or be pumped");
             var toggles = new List<(string label, string slotName)>();
             if (o.hornsSpikes) toggles.Add(("Horns", "BAS_HornsSpikes"));
             if (o.breathingGear) toggles.Add(("Breathing gear", "BAS_DroneGear"));
@@ -459,6 +462,7 @@ namespace Basaultus.Pooltoy
                 foreach (var lp in LimbPortals) targets.Add(("portal ring " + lp.name, "BAS_Portal" + lp.name));
                 foreach (var limb in SplitOrder) foreach (var kind in new[] { "Body", "Handles" }) targets.Add(($"{kind.ToLowerInvariant()} past {limb}", SplitName(limb, kind)));
                 targets.Add(("arm binder", "BAS_ArmBinder")); targets.Add(("left ball mitt", "BAS_BallMittL")); targets.Add(("right ball mitt", "BAS_BallMittR"));
+                targets.Add(("posture collar", "BAS_PostureCollar")); targets.Add(("hobble", "BAS_Hobble")); targets.Add(("visor", "BAS_Visor")); targets.Add(("visor screen", "BAS_VisorScreen"));
                 targets.Add(("robot legs", "BAS_RobotLegs")); targets.Add(("robot arms", "BAS_RobotArms")); targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
                 foreach (var (what, sn) in targets)
                 {
@@ -469,6 +473,8 @@ namespace Basaultus.Pooltoy
                     string w = link.BlendShapeWeightId(smr.id, 0);
                     if (w == null) { RLog($"  {what}: no blend shape weight on {sn}"); continue; }
                     link.AddComponent(state, copyFloat, J("Source", Ref(inflateField), "Target", Ref(w)), $"inflation drives {what}");
+                    int fk = flatField == null ? -1 : desc.GetComponentsInChildren<SkinnedMeshRenderer>(true).FirstOrDefault(r => r.name == sn)?.sharedMesh?.GetBlendShapeIndex("Flat") ?? -1;
+                    if (fk > 0 && link.BlendShapeWeightId(smr.id, fk) is string fw) link.AddComponent(state, copyFloat, J("Source", Ref(flatField), "Target", Ref(fw)), $"going flat drives {what}");
                 }
             }
             foreach (var (label, f, sn) in boolFields)
@@ -484,7 +490,8 @@ namespace Basaultus.Pooltoy
             link.SetLabel(menuItem, "Basaultus", new Color(0.94f, 0.41f, 0.06f));
             link.AddComponent(menu, sub, J("ItemsRoot", Ref(menu)), "submenu");
             link.AddComponent(menu, rootItem, J("Item", Ref(menuItem)), "root context menu item");
-            if (inflateField != null)
+            m.menu = menu;
+            if (inflateField != null && m.air == null)
                 foreach (var pct in new[] { 0, 25, 50, 75, 100 })
                 {
                     string s = link.AddSlot(menu, $"Inflate {pct}%");
@@ -501,8 +508,7 @@ namespace Basaultus.Pooltoy
             }
 
             // drone, restraints, restriction, nose squeak (BasaultusResoniteSystems.cs)
-            BuildResoniteExtras(new ResoMenu { link = link, av = av, find = find, sys = sys, state = state, menu = menu, cmis = cmis, sub = sub,
-                setFloat = setFloat, toggle = toggle, vfBool = vfBool, vfFloat = vfFloat, copyBool = copyBool }, desc, body, o);
+            BuildResoniteExtras(m, desc, body, o);
         }
 
         static JObj Ref(string id) => J("$type", "reference", "targetId", id);
@@ -536,7 +542,7 @@ namespace Basaultus.Pooltoy
                 float Num(object o, string k) => Get(o, k) is double dv ? (float)dv : 0f;
                 var pv = Get(s, "position", "value"); if (pv != null) n.pos = new Vector3(Num(pv, "x"), Num(pv, "y"), Num(pv, "z"));
                 var sv = Get(s, "scale", "value"); if (sv != null) n.scl = new Vector3(Num(sv, "x"), Num(sv, "y"), Num(sv, "z"));
-                n.scaleId = Str(Get(s, "scale"), "id");
+                n.scaleId = Str(Get(s, "scale"), "id"); n.posId = Str(Get(s, "position"), "id");
                 var rv = Get(s, "rotation", "value"); if (rv != null) n.rot = new Quaternion(Num(rv, "x"), Num(rv, "y"), Num(rv, "z"), Num(rv, "w"));
                 if (n.rot.x == 0f && n.rot.y == 0f && n.rot.z == 0f && n.rot.w == 0f) n.rot = Quaternion.identity;
                 if (Get(s, "components") is List<object> cs)

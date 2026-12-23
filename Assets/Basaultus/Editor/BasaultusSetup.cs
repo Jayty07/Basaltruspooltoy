@@ -940,7 +940,7 @@ namespace Basaultus.Pooltoy
             if (o.tablet && !o.resoniteMode) tablet = BuildTablet(root, HumanBone(anim, HumanBodyBones.Hips), visHead, right, up, fwd, s, xs, o);
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
             SkinnedMeshRenderer inflatables = null;
-            if (o.resoniteMode && o.restrainite) BuildControlPanel(root, HumanBone(anim, HumanBodyBones.Hips), right, up, fwd, s, xs);
+            if (o.resoniteMode && (o.restrainite || o.tablet)) BuildControlPanel(root, HumanBone(anim, HumanBodyBones.Hips), right, up, fwd, s, xs, o);
             if (o.hornsSpikes) { Step("inflated horns"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
             List<(string limb, SkinnedMeshRenderer smr)> portals = null;
             portalRings = null;
@@ -1033,7 +1033,8 @@ namespace Basaultus.Pooltoy
             if (o.touchSignals && !o.resoniteMode) { Step("touch signals"); BuildTouch(root, proxies, right, up, fwd, s, xs); }
             Step("FX controller");
             var fx = GetOrCreateFX(desc);
-            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles, gear, inflatables);
+            if (o.resoniteMode) SaveResoniteMovers(root, movers);
+            BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, o.resoniteMode ? null : rig, movers, handles, gear, inflatables);
             if (air != null)
             {
                 var airWait = WaitClip("BAS_Wait1s", AnimationUtility.CalculateTransformPath(sys, root), 1f);

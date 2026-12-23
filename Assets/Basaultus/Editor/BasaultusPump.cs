@@ -308,9 +308,35 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ pump + valve + hose
+        // the pump's body and its T-handle, standing on pt
+        static void PumpMeshes(Transform pt, float s, Material orange, Material dark, out Transform rod, out Transform handle, out float travel, out float topY, out float capY)
+        {
+            var mb = new MeshBuilder();
+            mb.UseSubmesh(0);                                                                              // orange barrel
+            mb.Cylinder(new Vector3(0f, 0.024f, 0f) * s, Vector3.up, 0.065f * s, 0.70f * s, 28);
+            mb.UseSubmesh(1);                                                                              // dark plastic
+            mb.Box(new Vector3(0f, 0.012f, 0f) * s, new Vector3(0.36f, 0.024f, 0.15f) * s);               // foot plate
+            mb.Cylinder(new Vector3(0f, 0.724f, 0f) * s, Vector3.up, 0.052f * s, 0.03f * s, 24);          // top cap
+            mb.Cylinder(new Vector3(-0.06f, 0.07f, 0f) * s, Vector3.left, 0.017f * s, 0.06f * s, 14);     // outlet spout (towards the body)
+            var bodyGo = NewNode(Prefix + "PumpBody", pt, pt.position, pt.rotation);
+            Undo.AddComponent<MeshFilter>(bodyGo).sharedMesh = SaveMesh(mb.ToMesh("BAS_PumpMesh"), "BAS_PumpMesh");
+            Undo.AddComponent<MeshRenderer>(bodyGo).sharedMaterials = new[] { orange, dark };
+
+            // T-handle on its rod
+            travel = 0.34f * s; topY = 1.12f * s; capY = 0.74f * s;
+            rod = NewNode(Prefix + "PumpRod", pt, pt.TransformPoint(new Vector3(0f, capY, 0f)), pt.rotation).transform;
+            handle = NewNode(Prefix + "PumpHandle", rod, pt.TransformPoint(new Vector3(0f, topY, 0f)), pt.rotation).transform;
+            var hb = new MeshBuilder();
+            hb.Cylinder(new Vector3(-0.17f, 0f, 0f) * s, Vector3.right, 0.022f * s, 0.34f * s, 18);       // T-bar
+            hb.Cylinder(new Vector3(0f, -0.44f, 0f) * s, Vector3.up, 0.011f * s, 0.44f * s, 12);           // piston rod
+            Undo.AddComponent<MeshFilter>(handle.gameObject).sharedMesh = SaveMesh(hb.ToMesh("BAS_PumpHandleMesh"), "BAS_PumpHandleMesh");
+            Undo.AddComponent<MeshRenderer>(handle.gameObject).sharedMaterial = dark;
+        }
+
         static PumpRig BuildPump(Animator anim, Transform root, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, Options o,
                                  List<(Transform t, Vector3 l0, Vector3 l1)> movers)
         {
+            if (o.resoniteMode) return BuildPumpResonite(anim, root, right, up, fwd, s, xs, o, movers);
             var rig = new PumpRig();
             var frameRot = Quaternion.LookRotation(fwd, up);
             var orange = SolidVinyl("BAS_PropOrange", new Color(0.965f, 0.42f, 0.06f), 0.85f);
@@ -340,31 +366,13 @@ namespace Basaultus.Pooltoy
             rig.pump = pump;
             var pt = pump.transform;
             rig.pumpScale = pt.localScale;
-            var mb = new MeshBuilder();
-            mb.UseSubmesh(0);                                                                              // orange barrel
-            mb.Cylinder(new Vector3(0f, 0.024f, 0f) * s, Vector3.up, 0.065f * s, 0.70f * s, 28);
-            mb.UseSubmesh(1);                                                                              // dark plastic
-            mb.Box(new Vector3(0f, 0.012f, 0f) * s, new Vector3(0.36f, 0.024f, 0.15f) * s);               // foot plate
-            mb.Cylinder(new Vector3(0f, 0.724f, 0f) * s, Vector3.up, 0.052f * s, 0.03f * s, 24);          // top cap
-            mb.Cylinder(new Vector3(-0.06f, 0.07f, 0f) * s, Vector3.left, 0.017f * s, 0.06f * s, 14);     // outlet spout (towards the body)
-            var bodyGo = NewNode(Prefix + "PumpBody", pt, pt.position, pt.rotation);
-            Undo.AddComponent<MeshFilter>(bodyGo).sharedMesh = SaveMesh(mb.ToMesh("BAS_PumpMesh"), "BAS_PumpMesh");
-            Undo.AddComponent<MeshRenderer>(bodyGo).sharedMaterials = new[] { orange, dark };
-
-            // T-handle: a one-bone PhysBone (rod root at the barrel cap -> handle) that others can grab or push down; it slides
-            // down into the barrel (squish) and springs back up. Its _Squish parameter is the stroke.
-            float travel = 0.34f * s, topY = 1.12f * s, capY = 0.74f * s;
-            var rod = NewNode(Prefix + "PumpRod", pt, pt.TransformPoint(new Vector3(0f, capY, 0f)), pt.rotation).transform;
-            var handle = NewNode(Prefix + "PumpHandle", rod, pt.TransformPoint(new Vector3(0f, topY, 0f)), pt.rotation).transform;
-            var hb = new MeshBuilder();
-            hb.Cylinder(new Vector3(-0.17f, 0f, 0f) * s, Vector3.right, 0.022f * s, 0.34f * s, 18);       // T-bar
-            hb.Cylinder(new Vector3(0f, -0.44f, 0f) * s, Vector3.up, 0.011f * s, 0.44f * s, 12);           // piston rod
-            Undo.AddComponent<MeshFilter>(handle.gameObject).sharedMesh = SaveMesh(hb.ToMesh("BAS_PumpHandleMesh"), "BAS_PumpHandleMesh");
-            Undo.AddComponent<MeshRenderer>(handle.gameObject).sharedMaterial = dark;
+            PumpMeshes(pt, s, orange, dark, out var rod, out var handle, out float travel, out float topY, out float capY);
             rig.handle = handle;
             rig.handleUp = handle.localPosition;
             rig.handleDown = handle.localPosition - new Vector3(0f, travel, 0f);
 
+            // T-handle: a one-bone PhysBone (rod root at the barrel cap -> handle) that others can grab or push down; it slides
+            // down into the barrel (squish) and springs back up. Its _Squish parameter is the stroke.
             var hpb = NewPhysBone(root, rod);
             hpb.parameter = P_PumpBone;
             hpb.integrationType = VRCPhysBoneBase.IntegrationType.Advanced;

@@ -304,7 +304,7 @@ namespace Basaultus.Pooltoy
         }
 
         // a hat pin the size of a hand on a stretchy cord, hanging beside the pump's barrel. Its point only counts while someone holds it
-        static void BuildPin(Transform root, Transform sys, PumpRig pump, Transform spine, Transform hips, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, AirRig rig)
+        static void BuildPin(Transform root, Transform sys, PumpRig pump, Transform spine, Transform hips, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, AirRig rig, bool partsOnly = false)
         {
             var pt = pump.pump.transform;
             var steel = SolidVinyl("BAS_PinSteel", new Color(0.72f, 0.74f, 0.78f), 0.95f);
@@ -344,6 +344,8 @@ namespace Basaultus.Pooltoy
             smr.rootBone = hook; smr.bones = bones; smr.sharedMesh = SaveMesh(mesh, "BAS_PinMesh");
             smr.sharedMaterials = new[] { steel, red, pump.dark };
             smr.localBounds = new Bounds(Vector3.zero, Vector3.one * (4f * s));
+
+            if (partsOnly) { NewNode(Prefix + "PinPoint", tip, tip.position - pt.up * (len * s), pt.rotation); return; }      // Resonite: a Dynamic Bone Chain and the mod do the rest
 
             var pb = NewPhysBone(sys, hook);
             pb.parameter = P_PinBone;
@@ -403,10 +405,7 @@ namespace Basaultus.Pooltoy
                 k0.AddRange(AirCurves(root, "Flat", 0f)); k1.AddRange(AirCurves(root, "Flat", 0f)); kf.AddRange(AirCurves(root, "Flat", 100f));
                 foreach (var (t, l0, _) in movers ?? new List<(Transform, Vector3, Vector3)>())
                 {
-                    var parent = t.parent; var w = parent.TransformPoint(l0); var d = w - root.position; float cm = 100f / s;
-                    var mv = AirFlat(new Vector3(Vector3.Dot(d, right) * xs, Vector3.Dot(d, up), Vector3.Dot(d, fwd)) * cm);
-                    if (t.name.StartsWith(Prefix + "Handle_")) mv = Vector3.zero;             // the handle meshes carry their own flat shape
-                    var lf = parent.InverseTransformPoint(w + ModelVec(right, up, fwd, s, xs, mv));
+                    var lf = MoverFlat(t, l0, root);
                     string mp = AnimationUtility.CalculateTransformPath(t, root);
                     kf.RemoveAll(k => k.Item1 == mp && k.Item3.StartsWith("m_LocalPosition"));
                     kf.Add((mp, typeof(Transform), "m_LocalPosition.x", lf.x)); kf.Add((mp, typeof(Transform), "m_LocalPosition.y", lf.y)); kf.Add((mp, typeof(Transform), "m_LocalPosition.z", lf.z));
@@ -420,6 +419,15 @@ namespace Basaultus.Pooltoy
                 var back = Tr(flat, air); back.AddCondition(AnimatorConditionMode.Less, 0.004f, P_Flat); back.duration = 0.12f;
             }
             else sm.defaultState = St(sm, "Inflate", Tree1D(fx, "BAS Inflate Blend", P_Inflate, Clip("BAS_Inflate_0", k0.ToArray()), Clip("BAS_Inflate_100", k1.ToArray())), 300, 100);
+        }
+
+        // where something that rides on the vinyl ends up (in its parent's space) when he's flat
+        static Vector3 MoverFlat(Transform t, Vector3 l0, Transform root)
+        {
+            var (right, up, fwd, s, xs) = frameNow; var parent = t.parent; var w = parent.TransformPoint(l0); var d = w - root.position; float cm = 100f / s;
+            var mv = AirFlat(new Vector3(Vector3.Dot(d, right) * xs, Vector3.Dot(d, up), Vector3.Dot(d, fwd)) * cm);
+            if (t.name.StartsWith(Prefix + "Handle_")) mv = Vector3.zero;                     // the handle meshes carry their own flat shape
+            return parent.InverseTransformPoint(w + ModelVec(right, up, fwd, s, xs, mv));
         }
 
         static void BuildAirLayers(AnimatorController fx, Transform root, AirRig rig, PumpRig pump, AnimationClip wait, Options o)

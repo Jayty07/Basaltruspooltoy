@@ -24,7 +24,7 @@ namespace Basaultus.Pooltoy
 {
     public static partial class BasaultusBuilder
     {
-        class ResoMenu
+        partial class ResoMenu
         {
             public ResoLink link; public RNode av; public Func<string, RNode> find; public string sys, state, menu;
             public string cmis, sub, setFloat, setBool, setFloat3, toggle, vfBool, vfFloat, copyBool, boolDriverBool, boolDriverFloat3;
@@ -91,9 +91,13 @@ namespace Basaultus.Pooltoy
             try { ResoDrone(m, desc, body, o); } catch (Exception e) { RLog("drone FAILED: " + e.Message); }
             Progress("restraints and restriction", 0.85f);
             try { ResoRestraints(m, desc, anim, o, right, up, fwd, s, xs); } catch (Exception e) { RLog("restraints FAILED: " + e.Message + "\n" + e.StackTrace); }
-            Progress("control panel", 0.92f);
-            string blindfold = null;
-            if (o.restrainite) try { blindfold = ResoControlPanel(m); } catch (Exception e) { RLog("control panel FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("pump and valve", 0.9f);
+            try { ResoAir(m, desc, o); } catch (Exception e) { RLog("air FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("control panel and command tablet", 0.92f);
+            if (o.restrainite || o.tablet) try { m.blindfold = ResoControlPanel(m); } catch (Exception e) { RLog("control panel FAILED: " + e.Message + "\n" + e.StackTrace); }
+            if (o.tablet) try { ResoTablet(m); } catch (Exception e) { RLog("command tablet FAILED: " + e.Message + "\n" + e.StackTrace); }
+            try { ResoReleaseAndSafety(m); } catch (Exception e) { RLog("release all FAILED: " + e.Message + "\n" + e.StackTrace); }
+            string blindfold = m.Join("Blinded by others", false, m.blindfold, m.sleep);
             Progress("vision menu", 0.94f);
             try { ResoSenses(m, desc, anim, right, up, fwd, s, xs, blindfold); } catch (Exception e) { RLog("vision menu FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("nose squeak", 0.95f);
@@ -226,7 +230,7 @@ namespace Basaultus.Pooltoy
         static void ResoDrone(ResoMenu m, VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
         {
             var link = m.link;
-            string drone = m.Submenu(m.menu, "Drone", ResoDark);
+            string drone = m.drone = m.Submenu(m.menu, "Drone", ResoDark);
 
             // ---- latex skin: swap the body material's textures
             var bodyNode = body != null ? m.find(body.gameObject.name) : null;
@@ -408,9 +412,12 @@ namespace Basaultus.Pooltoy
                                            (left ? "left" : "right") + " hand heaviness");
                 }
                 string rmenu = m.Submenu(m.menu, "Restriction", ResoGrey);
-                foreach (var (pct, box, speed) in new[] { (0, FreeBox, 200f), (25, 1.2f, 25f), (50, 0.7f, 12f), (75, 0.35f, 6f), (100, 0.08f, 3f) })
+                (int pct, float box, float speed)[] levels = { (0, FreeBox, 200f), (25, 1.2f, 25f), (50, 0.7f, 12f), (75, 0.35f, 6f), (100, 0.08f, 3f) };
+                foreach (var (pct, _, _) in levels) Restrict(m.Item(rmenu, pct == 0 ? "Free" : $"Restrict {pct}%", Color.Lerp(ResoGrey, ResoOrange, pct / 100f)), pct);
+                m.restrict = Restrict;
+                void Restrict(string it, int pct)                                          // makes this button hold his hands that much
                 {
-                    string it = m.Item(rmenu, pct == 0 ? "Free" : $"Restrict {pct}%", Color.Lerp(ResoGrey, ResoOrange, pct / 100f));
+                    var (_, box, speed) = levels.First(l => l.pct == pct);
                     for (int i = 0; i < 2; i++)
                     {
                         if (restBox[i] != null && m.setFloat3 != null)
@@ -426,7 +433,7 @@ namespace Basaultus.Pooltoy
             }
 
             // ---------------------------------------------------------------- restraints
-            string rsub = m.Submenu(m.menu, "Restraints", ResoDark);
+            string rsub = m.rsub = m.Submenu(m.menu, "Restraints", ResoDark); m.menuLock = m.Bool("Menu locked", false);
             string binder = null, mitts = null;
             var binderNode = m.find("BAS_ArmBinder");
             if (binderNode == null) RLog("arm binder: not in the avatar (tick 'Arm binder' and Build for Resonite again)");
@@ -500,7 +507,10 @@ namespace Basaultus.Pooltoy
                 Padlock(m, "BAS_MittPadlockR", mitts, "right mitt padlock");
             }
 
-            // ---- lockout: while restrained, your own Basaultus menu is hidden (binder) or greyed out (mitts)
+            m.binder = binder; m.mitts = mitts;
+            try { ResoWear(m, desc, o); } catch (Exception e) { RLog("collar, hobble, leash, visor FAILED: " + e.Message + "\n" + e.StackTrace); }
+
+            // ---- lockout: while restrained, your own Basaultus menu is hidden (binder) or greyed out (the rest). "Basaultus: who may" stays
             string rootItem = null, menuItem = null;
             var menuSlotComps = link.SlotComponents(m.menu);
             foreach (var c in menuSlotComps)
@@ -509,9 +519,15 @@ namespace Basaultus.Pooltoy
                 if (c.type.EndsWith("ContextMenuItemSource")) menuItem = c.id;
             }
             if (binder != null && rootItem != null) m.CopyInverted(binder, link.MemberId(rootItem, "Enabled"), "binder locks your menu");
-            if (mitts != null && menuItem != null) m.CopyInverted(mitts, link.MemberId(menuItem, "ButtonEnabled"), "mitts lock your menu");
+            string locked = m.Join("Locked in", false, mitts, m.collar, m.hobble, m.menuLock);
+            if (locked != null && menuItem != null) m.CopyInverted(locked, link.MemberId(menuItem, "ButtonEnabled"), "restraints lock your menu");
 
-            if (o.restrainite) ResoRestrainite(m, rsub, binder, mitts);
+            if (o.restrainite)
+            {
+                ResoRestrainite(m, rsub, binder, mitts);
+                ResoRestrainiteSpace(m, "posture collar", m.collar, ("Prevent Equipping Avatar", -1f), ("Prevent Opening Dash", -1f));
+                ResoRestrainiteSpace(m, "hobble", m.hobble, ("Prevent Equipping Avatar", -1f), ("Prevent Opening Dash", -1f), ("Movement Speed Multiplier", 0.35f), ("Prevent Running", -1f), ("Prevent Jumping", -1f));
+            }
             else RLog("Restrainite switches: turned off in the Basaultus window");
         }
 

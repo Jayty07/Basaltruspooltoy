@@ -178,7 +178,12 @@ There are two ways to bring Basaultus to Resonite.
    Step by step instead: *Resonite 1 - Build for Resonite*; then in *Resonite SDK › Open Resonite SDK Manager* connect, untick *Convert Skybox*, *Send Current Scene*; then *Resonite 3*. Before sending a second time that way, close and reopen the SDK's connection: a reset converter reuses its IDs, and Resonite refuses them on the same connection. Leave *Realtime Mode* off.
 4. **Resonite 3 - Add Basaultus systems in Resonite** (part of the one click) picks the most complete, newest copy and refuses one with parts missing. It adds:
    - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*) and muscle jiggle bones (real spring values, checked in a copy of Resonite's own simulation: `tools/jiggle_sim.py`)
-   - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, handles and gear blend shapes) and toggles for the horns, the breathing gear and the handles
+   - a **Basaultus** context menu with toggles for the horns, the breathing gear and the handles
+   - **Air ›** Flat / Normal / 25–100%, with everything he wears following. The **pump** rides on his back: every push another player gives its handle adds air. The **valve** at his belly opens and closes at a touch; open, it lets the air out until he's flat. Another player's head at the valve blows him up, and the **pin** (*Air › Pin*) pops him
+   - **Posture collar, hobble, leash, visor:** as in VRChat. The hobble really slows him down (through Restrainite). A leash or handle that another player holds and pulls taut walks him along
+   - **Command tablet** beside the control panel, opened by the same badge: the same 20 buttons as in VRChat, for other players only. Stay and Sleep hold him still and Quiet mutes him (through Restrainite)
+   - **Basaultus: who may**, a menu item of its own that no restraint locks: *Others can control me* and *Others can tow me*
+   - *Restraints › My controllers buzz when touched*
    - **Jiggle ›** Firm / Normal / Bouncy / Off, changes how he bounces live
    - **Shine ›** Soft vinyl / Vinyl / Latex / Mirror: how wet every vinyl part looks, live. The build gives them a glossy coat the SDK can send; metal parts reflect in their own colour. VRChat keeps the vinyl shader
    - **Control panel for other players:** a round padlock badge at his belt opens a floating board of 19 switches (Freeze, Slow walk, Mute, Deafen, No grabbing, No menu, Lock avatar...) and *Release all*. They work through [Restrainite](https://restrainite.github.io) on the wearer's PC, and only for what the wearer allows in its settings. Only other players can press them. *Basaultus › Restrainite › Others can control me* turns it all off, *Release all* there clears it, and Resonite's emergency respawn is never blocked
@@ -210,9 +215,11 @@ There are two ways to bring Basaultus to Resonite.
 - **Getting out without help:** Resonite's emergency respawn is never blocked (VR: hold both controllers near your head with both menu buttons and a grip held for about two seconds). Closing Resonite works too. Don't save the avatar while it's locked, or it loads locked.
 - Re-equip the avatar after adding the systems, so the switches know who is wearing it.
 
+**What needs the BasaultusSenses mod** (`ResoniteMod/`, on the wearer's PC only): the open valve letting air out, being blown up by mouth, the pin, towing, the controller buzz, and the *Vision* effects. An avatar alone can't add things up over time or move its wearer. Everything else works without it.
+
 **By hand, from the port kit.** `Resonite/` holds an older snapshot (fused thighs, elbow and knee spikes; the Unity route above is the up-to-date one): `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
 
-Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump and valve and limb creaks are still to come for Resonite.
+Custom shaders don't carry over either way, because Resonite has no custom shaders. Still to come for Resonite: limb creaks.
 
 **Before uploading to VRChat again,** click the normal *Build / Rebuild all systems*. The Resonite descriptor that *Build for Resonite* adds isn't a VRChat component, so the VRChat SDK will warn about it or strip it; you can remove it from the avatar root.
 

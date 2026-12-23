@@ -30,5 +30,5 @@ namespace Basaultus.Pooltoy{
    if(a.Contains("resonite")) BuildForResonite(avatar.GetComponent<VRCAvatarDescriptor>(),body,new Options()); else Build(avatar.GetComponent<VRCAvatarDescriptor>(),body,o);
    foreach(var l in Hand.log.Distinct().Where(l=>!l.StartsWith("log: ")||l.Contains("Synced"))) Console.WriteLine(l.Length>600?l.Substring(0,600):l); if(Hand.errors>0){ Console.WriteLine("BUILD HAD ERRORS"); Console.WriteLine(string.Join("\n",File.ReadAllLines(BuildLogPath).TakeLast(12))); return; }
    if(a.Contains("sim")){ Checks(); Sims(); return; } Checks(); if(!o.resoniteMode){ Console.WriteLine(FX.L.Count+" layers, "+FX.P.Count+" animator parameters, "+avatar.All().Count()+" objects"); }
-   Look(a); }
+   if(a.Contains("resotest")){ ResoTests(a); return; } Look(a); }
  }}

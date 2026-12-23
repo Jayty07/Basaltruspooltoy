@@ -17,7 +17,7 @@ namespace Basaultus.Pooltoy
     public static partial class BasaultusBuilder
     {
         const string VinylShaderName = "Basaultus/Pooltoy Vinyl Squish";
-        static readonly string[] MetalMaterials = { "BAS_RestraintLock", "BAS_PortalSteel", "BAS_BladeSteel", "BAS_BladeEdge", "BAS_RobotJoint", "BAS_DroneFitting" };
+        static readonly string[] MetalMaterials = { "BAS_RestraintLock", "BAS_PortalSteel", "BAS_BladeSteel", "BAS_BladeEdge", "BAS_RobotJoint", "BAS_DroneFitting", "BAS_PinSteel" };
 
         // the coat, as an sRGB grey (how much it reflects) and a smoothness (how sharp the reflection is)
         static readonly (string label, float grey, float gloss)[] ShineLevels =

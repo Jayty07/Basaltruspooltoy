@@ -27,20 +27,17 @@ namespace Basaultus.Pooltoy
             ("LockAvatar", "Prevent Equipping Avatar", -1f), ("LockWorld", "Prevent Switching World", -1f), ("Blindfold", null, -1f), ("ReleaseAll", null, -1f),
         };
         // model cm, in front of him at hip height: about 1.9 m up when he stands 5 m tall, where a normal-sized player looks and reaches
-        static readonly Vector3 PanelBadgeAt = new Vector3(0f, 128f, 51f), PanelBoardAt = new Vector3(0f, 94f, 92f);
+        static readonly Vector3 PanelBadgeAt = new Vector3(0f, 128f, 51f), PanelBoardAt = new Vector3(0f, 94f, 98f);        // clear of the knees
         const float PanelBadgeSize = 13f, PanelBoardW = 66f, PanelBoardH = 52f, PanelBtnW = 14.8f, PanelBtnH = 7.4f;
 
         // ============================================================================================ parts (Build for Resonite)
-        static void BuildControlPanel(Transform root, Transform hips, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
+        static void BuildControlPanel(Transform root, Transform hips, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, Options o)
         {
             Step("control panel for other players");
             var tex = Tex2D(Root + "/Textures/Basaultus_Panel.png", true, false);
             var sh = Shader.Find("Unlit/Transparent");
             if (tex == null || sh == null || hips == null) { Debug.LogWarning("[Basaultus] Control panel skipped: texture, shader or hips missing."); return; }
-            string folder = Folder("Generated"), matPath = folder + "/BAS_Panel.mat", meshPath = folder + "/BAS_PanelMeshes.asset";
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
-            if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, matPath); }
-            mat.shader = sh; mat.mainTexture = tex; EditorUtility.SetDirty(mat);
+            string meshPath = Folder("Generated") + "/BAS_PanelMeshes.asset"; var mat = UnlitCard("BAS_Panel", tex, sh);
             if (AssetDatabase.LoadAssetAtPath<Mesh>(meshPath) != null) AssetDatabase.DeleteAsset(meshPath);
             bool first = true;
 
@@ -81,22 +78,41 @@ namespace Basaultus.Pooltoy
 
             var badge = Holder("PanelBadge", PanelBadgeAt, fwd);
             Part(Prefix + "PanelBadgeFace", badge, Vector3.zero, Card("BAS_PanelBadge", PanelBadgeSize, PanelBadgeSize, 1280, 700, 512, 512));
-            var board = Holder("PanelBoard", PanelBoardAt, (fwd - 0.12f * up).normalized);          // tilted a little towards people below
-            Part(Prefix + "PanelBack", board, Vector3.zero, Card("BAS_PanelBack", PanelBoardW, PanelBoardH, 0, 640, 1152, 908));
-            for (int i = 0; i < PanelButtons.Length; i++)
+            // two boards side by side, turned in a little: his Restrainite switches on his right, the command tablet on his left
+            bool both = o.restrainite && o.tablet;
+            void Board(string name, string btn, string[] keys, float side)
             {
-                int col = i % 4, row = i / 4;
-                var at = new Vector3(-(col - 1.5f) * (PanelBtnW + 0.9f), PanelBoardH / 2f - 12.6f - row * (PanelBtnH + 0.35f), 0.6f);
-                for (int lit = 0; lit < 2; lit++)
+                var facing = (fwd - 0.12f * up - side * 0.28f * xs * right).normalized;                          // tilted a little towards people below
+                var board = Holder(name + "Board", PanelBoardAt + new Vector3(side * (PanelBoardW / 2f + 1.5f), 0f, -Mathf.Abs(side) * 6f), facing);
+                Part(Prefix + name + "Back", board, Vector3.zero, Card("BAS_" + name + "Back", PanelBoardW, PanelBoardH, 0, 640, 1152, 908));
+                for (int i = 0; i < keys.Length; i++)
                 {
-                    int k = i * 2 + lit;
-                    var mesh = Card("BAS_Panel" + PanelButtons[i].key + (lit == 1 ? "On" : ""), PanelBtnW, PanelBtnH, k % 8 * 256, k / 8 * 128, 256, 128);
-                    if (lit == 0) Part(Prefix + "Btn" + PanelButtons[i].key, board, at, mesh);
-                    else Part(Prefix + "Btn" + PanelButtons[i].key + "_On", board, at + new Vector3(0f, 0f, 0.35f), mesh);
+                    int col = i % 4, row = i / 4;
+                    var at = new Vector3(-(col - 1.5f) * (PanelBtnW + 0.9f), PanelBoardH / 2f - 12.6f - row * (PanelBtnH + 0.35f), 0.6f);
+                    for (int lit = 0; lit < 2; lit++)
+                    {
+                        int k = i * 2 + lit;
+                        var mesh = Card("BAS_" + name + keys[i] + (lit == 1 ? "On" : ""), PanelBtnW, PanelBtnH, k % 8 * 256, k / 8 * 128, 256, 128);
+                        if (lit == 0) Part(Prefix + btn + keys[i], board, at, mesh);
+                        else Part(Prefix + btn + keys[i] + "_On", board, at + new Vector3(0f, 0f, 0.35f), mesh);
+                    }
                 }
             }
+            if (o.restrainite) Board("Panel", "Btn", PanelButtons.Select(b => b.key).ToArray(), both ? -1f : 0f);
+            if (o.tablet)
+            {
+                var tt = Tex2D(Root + "/Textures/Basaultus_Tablet.png", true, false);
+                if (tt != null) { mat = UnlitCard("BAS_TabletCard", tt, sh); Board("Cmd", "Cmd", TabletButtons, both ? 1f : 0f); }
+            }
             AssetDatabase.SaveAssets();
-            Step($"control panel: {PanelButtons.Length} buttons");
+            Step($"boards at the belt: {(o.restrainite ? PanelButtons.Length : 0)} + {(o.tablet ? TabletButtons.Length : 0)} buttons");
+        }
+
+        static Material UnlitCard(string name, Texture2D tex, Shader sh)
+        {
+            string path = Folder("Generated") + "/" + name + ".mat"; var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, path); }
+            mat.shader = sh; mat.mainTexture = tex; EditorUtility.SetDirty(mat); return mat;
         }
 
         // ============================================================================================ a touch area other players can use
@@ -121,19 +137,17 @@ namespace Basaultus.Pooltoy
         {
             var link = m.link;
             RNode badge = m.find(Prefix + "PanelBadgeFace"), board = m.find(Prefix + "PanelBoard"), holder = m.find(Prefix + "PanelBadge");
-            if (badge == null || board == null) { RLog("control panel: no panel on the avatar (Build for Resonite again to add it)"); return null; }
+            if (badge == null) { RLog("control panel: no panel on the avatar (Build for Resonite again to add it)"); return null; }
             string space = link.ResolveType("DynamicVariableSpace"), dynBool = link.ResolveType("DynamicValueVariable", "bool"), dynFloat = link.ResolveType("DynamicValueVariable", "float");
             string dynString = link.ResolveType("DynamicValueVariable", "string"), dynUser = link.ResolveType("DynamicReferenceVariable", "[FrooxEngine]FrooxEngine.User");
             string assigner = link.ResolveRaw("[FrooxEngine]FrooxEngine.CommonAvatar.AvatarUserReferenceAssigner"), gateFloat = link.ResolveType("BooleanValueDriver", "float");
             JObj S(string v) => J("$type", "string", "value", v); JObj B(bool v) => J("$type", "bool", "value", v); JObj F(float v) => J("$type", "float", "value", v);
 
             // ---- his own switch, and the board's
-            string menu = m.Submenu(m.menu, "Restrainite", ResoGrey);
-            string allow = m.Bool("Others can control me", true), open = m.Bool("Panel open", false);
-            string ai = m.Item(menu, "Others can control me", ResoOrange);
-            link.AddComponent(ai, m.toggle, J("TargetValue", Ref(allow)), "toggle others can control me");
+            // (his switch "Others can control me" is in "Basaultus: who may", which nothing locks: ResoReleaseAndSafety)
+            string allow = m.allow = m.Bool("Others can control me", true), open = m.Bool("Panel open", false);
             m.Copy(allow, holder.activeId, "panel badge shows");
-            Gate(open, board.activeId, "board opens");
+            Gate(open, board?.activeId, "board opens"); var tablet = m.find(Prefix + "CmdBoard"); if (tablet != null) Gate(open, tablet.activeId, "tablet opens");
             TouchArea(m, badge, new Vector3(PanelBadgeSize, PanelBadgeSize, 3f), 0f, false, false, "panel badge");
             link.AddComponent(badge.id, m.toggle, J("TargetValue", Ref(open)), "badge opens the board");
 
@@ -146,7 +160,7 @@ namespace Basaultus.Pooltoy
             }
 
             // ---- the Restrainite variables, for whoever wears him
-            string slot = null;
+            string slot = null; if (board == null) return null;
             if (space != null && dynBool != null && dynUser != null && assigner != null)
             {
                 slot = link.AddSlot(m.sys, "Restrainite panel");
@@ -174,7 +188,7 @@ namespace Basaultus.Pooltoy
                 if (TouchArea(m, n, new Vector3(PanelBtnW, PanelBtnH, 1.5f), 0f, true, false, "panel " + key) == null) continue;
                 if (key == "ReleaseAll") { release = n; if (on?.activeId != null) link.Op(J("$type", "updateSlot", "data", J("id", on.id, "isActive", B(false))), "release button unlit"); continue; }
                 string state = m.Bool("Panel " + key, false);
-                all.Add(state);
+                all.Add(state); m.panelState[key] = state;
                 link.AddComponent(n.id, m.toggle, J("TargetValue", Ref(state)), "panel " + key + " switch");
                 m.Copy(state, on?.activeId, "panel " + key + " lights up");
                 if (key == "Blindfold") { blindfold = m.Bool("Blindfold on", false); Gate(state, blindfold, "blindfold"); wired++; continue; }
@@ -195,9 +209,8 @@ namespace Basaultus.Pooltoy
                 }
                 wired++;
             }
-            if (release != null) foreach (var st in all) link.AddComponent(release.id, m.setBool, J("TargetValue", Ref(st), "SetValue", B(false)), "release");
-            string own = m.Item(menu, "Release all", ResoGrey);
-            foreach (var st in all) link.AddComponent(own, m.setBool, J("TargetValue", Ref(st), "SetValue", B(false)), "own release");
+            m.released.AddRange(all); if (release != null) m.releaseButtons.Add(release.id);
+            m.releaseButtons.Add(m.Item(m.rsub ?? m.menu, "Release everything others switched on", ResoGrey));
             RLog($"control panel: {wired} switches wired, {all.Count} released by Release all. Re-equip him once so Restrainite knows who is wearing him.");
             return blindfold;
         }

@@ -22,6 +22,7 @@ for _ in range(rd('i')):
         if n in skip or not len(F) or n in('BAS_EyeViewHead',) : continue
         if mn not in M:
             if 'Tablet' in mn: M[mn]=flat(mn,TX+'Basaultus_Tablet.png')
+            elif mn=='BAS_Panel': M[mn]=flat(mn,TX+'Basaultus_Panel.png')
             elif 'VisorScreen' in mn: M[mn]=flat(mn,TX+'Basaultus_Visor.png',(.25,.25),(0,.75))
             elif n=='Body': M[mn]=mat(mn,(.16,.17,.19),.2,0,.6,T['Basaultus_BaseColor'])
             else: M[mn]=mat(mn,tuple(c),.12 if 'Latex' in mn else .3,.6 if 'Lock' in mn or 'Steel' in mn else 0,.5)
