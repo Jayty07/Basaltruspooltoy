@@ -23,7 +23,10 @@ for nm in('LegL','LegR'):
     s=nm[-1]; old=re.search(r'            new LimbPortal \{ name = "'+nm+r'".*?\} \},',t,re.S).group(0); m=re.search(r'centre = '+V3+', normal = '+V3,old); c0=np.array([float(x) for x in m.groups()[:3]]); n0=np.array([float(x) for x in m.groups()[3:]]); n0/=np.linalg.norm(n0)
     c1=np.array([(1 if s=='L' else -1)*35.,92.,6.]); n=np.array([0,-.993,.118]);       # just above the fold between thigh and calf, which now runs level
     mem=W[:,[BN.index(f'{b}.{s}') for b in('thigh','shin','foot','toe','heel.02')]].sum(1)>.5
-    c,prof,r=outline(slice_(v,c1,n,mem),n); ci,profi,ri=outline(slice_(vi,c1,n,mem),n)
+    # the strap is 19 cm tall and rides on the thigh: it has to clear the skin over all of its height, where that skin sits when the avatar stands
+    import stand; Tm=np.linalg.inv(stand.bones(True)['thigh.'+s]); onthigh=lambda X:(lambda y:y@Tm[:3,:3].T+Tm[:3,3])(stand.skin(X.astype(float),W.astype(float),BN,stand.bones(True)))
+    tall=lambda X:np.vstack([(lambda p:p-np.outer((p-c1)@n,n))(slice_(X,c1+n*h,n,mem)) for h in(-9.7,-7,-4.5,-2,0)])
+    c,prof,r=outline(tall(onthigh(v)),n); ci,profi,ri=outline(tall(onthigh(vi)),n)
     print(nm,'clamp',c0.round(1),'->',c.round(1),'normal',n.round(2),'radius %.1f outline %.1f-%.1f inflated %.1f-%.1f'%(r,prof.min(),prof.max(),profi.min(),profi.max()))
     t=t.replace(old,f'            new LimbPortal {{ name = "{nm}", bone = "thigh.{s}", centre = {v3(c)}, normal = {v3(n,4)}, radius = {r:.2f}f, centreInflated = {v3(ci)}, radiusInflated = {ri:.2f}f,\n                outline = {fa(prof)},\n                outlineInflated = {fa(profi)} }},')
 open(f,'w').write(t)

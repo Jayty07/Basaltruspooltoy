@@ -33,7 +33,9 @@ The bones stay where they were (your tracking doesn't change); only the skin is 
 2. `leg_wrap.py`: the muscles as round balloons. Lower leg: two calf heads behind the knee that taper all the way into the hock, the shin muscle, the
    kneecap, the long foot (`SHIN`, `MUSC`, `FOOT`). Thigh: quad, hamstring and glute (`LOBES`). Toes, claws and the heel pad keep their shape.
 3. `digi_relax.py`: opens the few triangles that got pinched. `digi_fbx.py`: writes the FBX. `digi_pose.py`: walking and kneeling test poses.
-4. `digi_refit.py`: moves the knee clamps, jiggle, squish zones and thigh handles onto the new skin (start it from the Data files of before the bend: `git show bcb087e:...`).
+4. `knee_stand.py` (uses `stand.py` and `knee_blend.py`): the knee as one round joint. It is shaped in the pose the avatar stands in in game, not in the model file's bent pose, and the bend is spread over the whole knee (new thigh/shin weights).
+5. `ao_bake.py` (needs `ao.c` compiled) and `texclean.py`: new crease shadows; the old weld line, bumps and shading come off the legs, and all plain leg skin points to one clean patch of the texture, so no small texture pieces bleed into each other at a distance. Run `digi_fbx.py` after this one.
+6. `digi_refit.py`: moves the knee clamps, jiggle, squish zones and thigh handles onto the new skin (start it from the Data files of before the bend: `git show bcb087e:...`).
 
 ## Collar, hobble cuffs, visor
 

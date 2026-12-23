@@ -484,10 +484,10 @@ namespace Basaultus.Pooltoy
         }
 
         // The humanoid reference pose. Unity treats this pose as a perfect T-pose and copies any bend in it into every
-        // animation, and this model's bind pose isn't one (hips tilted 14 deg forward, neck 13 deg, knees bent 21 deg, feet
-        // tipped down 13 deg), which made the avatar lean forward in game. So the reference is a straightened copy of the
-        // bind pose: spine and neck vertical, legs straight down, feet flat, arms level. The model and its skinning are untouched.
-        const string TPoseMarker = "basaultus-tpose-2";
+        // animation, and this model's bind pose isn't one (hips tilted 14 deg forward, neck 13 deg, knees bent 21 deg),
+        // which made the avatar lean forward in game. So the reference is a straightened copy of the
+        // bind pose: spine and neck vertical, legs straight down, soles flat, arms level. The model and its skinning are untouched.
+        const string TPoseMarker = "basaultus-tpose-3";
 
         static SkeletonBone[] BuildSkeleton(GameObject model)
         {
@@ -512,8 +512,10 @@ namespace Basaultus.Pooltoy
                     b.rotation = Quaternion.FromToRotation(cur, want) * b.rotation;
                 }
                 Func<Vector3, Vector3> Up = _ => Vector3.up, Down = _ => Vector3.down;
-                Func<Vector3, Vector3> Level = d => Vector3.ProjectOnPlane(d, Vector3.up).normalized;           // flat, same heading
                 Func<Vector3, Vector3> Out = d => new Vector3(Mathf.Sign(d.x), 0f, 0f);                          // straight out sideways
+                // the soles stand flat in the model's own pose. The bone inside the foot slopes from the ankle down to the toes, so
+                // levelling that bone would tip the toes 13 degrees up: the feet keep the turn they have in the model instead.
+                var flat = new[] { "L", "R" }.Select(sd => F("foot." + sd)).Where(t => t != null).ToDictionary(t => t, t => t.rotation);
                 // spine first (it carries the legs and arms with it), then legs, then arms
                 string[] chain = { "spine", "spine.001", "spine.002", "spine.003", "spine.004", "spine.005" };
                 for (int i = 0; i < chain.Length - 1; i++) Aim(chain[i], chain[i + 1], Up);
@@ -521,8 +523,8 @@ namespace Basaultus.Pooltoy
                 {
                     Aim("thigh." + sd, "shin." + sd, Down);
                     Aim("shin." + sd, "foot." + sd, Down);
-                    Aim("foot." + sd, "toe." + sd, Level);
                 }
+                foreach (var f in flat) f.Key.rotation = f.Value;
                 foreach (var sd in new[] { ".L", ".L.001" })
                 {
                     Aim("upper_arm" + sd, "forearm" + sd, Out);

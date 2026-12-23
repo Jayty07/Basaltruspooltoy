@@ -217,7 +217,7 @@ namespace Basaultus.Pooltoy
             }
             if (made == 0) { Object.DestroyImmediate(go); return null; }
 
-            var mesh = new Mesh { name = "BAS_RobotLegsMesh" };
+            var mesh = new Mesh { name = arms ? "BAS_RobotArmsMesh" : "BAS_RobotLegsMesh" };          // each its own: saving one under the other's name would delete it
             mesh.SetVertices(V);
             mesh.subMeshCount = 5; for (int k = 0; k < 5; k++) mesh.SetTriangles(sub[k], k);
             mesh.boneWeights = BW.ToArray();
@@ -266,8 +266,11 @@ namespace Basaultus.Pooltoy
                 var orig = FindDeep(root, p.bone); if (orig == null) continue;
                 var vis = proxies.TryGetValue(orig, out var px) ? px : orig;
                 var member = bones.Select(b => b != null && (b == vis || b.IsChildOf(vis) || b == orig || b.IsChildOf(orig))).ToArray();
-                float Wt(BoneWeight b) => (b.boneIndex0 < member.Length && member[b.boneIndex0] ? b.weight0 : 0f) + (b.boneIndex1 < member.Length && member[b.boneIndex1] ? b.weight1 : 0f) +
-                                          (b.boneIndex2 < member.Length && member[b.boneIndex2] ? b.weight2 : 0f) + (b.boneIndex3 < member.Length && member[b.boneIndex3] ? b.weight3 : 0f);
+                float Share(BoneWeight b, bool[] of) => (b.boneIndex0 < of.Length && of[b.boneIndex0] ? b.weight0 : 0f) + (b.boneIndex1 < of.Length && of[b.boneIndex1] ? b.weight1 : 0f) +
+                                                        (b.boneIndex2 < of.Length && of[b.boneIndex2] ? b.weight2 : 0f) + (b.boneIndex3 < of.Length && of[b.boneIndex3] ? b.weight3 : 0f);
+                float Wt(BoneWeight b) => Share(b, member);
+                var tailRoot = FindTailRoot(root.GetComponentInChildren<Animator>());          // the tail base touches the thighs: that skin isn't boot
+                var tail = bones.Select(b => b != null && tailRoot != null && (b == tailRoot || b.IsChildOf(tailRoot))).ToArray();
                 var cut = ModelPoint(root, right, up, fwd, s, xs, p.centre); var nrm = ModelDir(right, up, fwd, xs, p.normal).normalized;
                 float cmW = 0.01f * s;
                 float dTop = 0.9f * Vector3.Dot(orig.position - cut, nrm) / cmW;     // just short of the hip / shoulder joint (cm, negative)
@@ -278,7 +281,7 @@ namespace Basaultus.Pooltoy
                 for (int v = 0; v < bv.Length; v++)
                 {
                     var w = l2w.MultiplyPoint3x4(bv[v]) - cut; float d = Vector3.Dot(w, nrm);
-                    dv[v] = d / cmW; okv[v] = Wt(bw[v]) > 0.05f && (w - nrm * d).magnitude / cmW < rMax && dv[v] <= dBot;
+                    dv[v] = d / cmW; okv[v] = Wt(bw[v]) > 0.05f && Share(bw[v], tail) <= 0.6f * Wt(bw[v]) && (w - nrm * d).magnitude / cmW < rMax && dv[v] <= dBot;
                 }
                 float[] LV = { 0f, 1.6f, 4.4f, 1e9f };                           // slabs below the cuff line: cuff, orange trim, the rest
                 float Thick(float tt) => Mathf.Lerp(2.6f, 1.1f, Mathf.InverseLerp(6f, 8.5f, tt));   // the rolled cuff, then the shaft
