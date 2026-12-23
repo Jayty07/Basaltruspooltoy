@@ -290,6 +290,7 @@ namespace Basaultus.Pooltoy
             public Options Clone() => (Options)MemberwiseClone();
             public bool resoniteMode;
             public float resoniteGravity = 9.81f;
+            public bool restrainite = true;          // Resonite: restraints also flip the Restrainite mod's switches (needs the mod)
             public bool resonitePortalFlip;          // Resonite slices the other side of the plane than expected
             public bool limbPortals = true;
             public bool robotLegs = true, robotArms = true;   // Portals > Robot Sword Legs / Arms (needs limb portals)          // Restraints > Portals: a portal ring above each knee and elbow, limb hidden past it    // gravity on the Resonite jiggle bones, tail, pecs and spikes (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work

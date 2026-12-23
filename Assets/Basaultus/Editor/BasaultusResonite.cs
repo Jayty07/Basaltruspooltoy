@@ -30,6 +30,7 @@ namespace Basaultus.Pooltoy
     public static partial class BasaultusBuilder
     {
         public const string ResoniteLogPath = "Logs/BasaultusResonite.log";
+        const string RestrainitePasswordPref = "Basaultus.RestrainitePassword";
         const string FE = "[FrooxEngine]FrooxEngine.";
 
         // ============================================================================================ window section
@@ -69,6 +70,18 @@ namespace Basaultus.Pooltoy
                 opt.resoniteGravity = EditorGUILayout.Slider(new GUIContent("Jiggle gravity (m/s²)",
                     "How hard gravity pulls the muscles, pecs, tail and spikes in Resonite (9.81 = Earth). Higher feels heavier and floppier; " +
                     "the horns always float. Applied by 'Add Basaultus systems in Resonite'."), opt.resoniteGravity, 0f, 30f);
+                opt.restrainite = EditorGUILayout.Toggle(new GUIContent("Restrainite switches",
+                    "For wearers who have the Restrainite mod: a locked arm binder or ball mitts also block switching avatar and opening the dash, the mitts " +
+                    "block grabbing, and Restraints > Full lockout blocks the context menu too. Does nothing without the mod, and only what you allow in " +
+                    "its settings can be restricted. Applied by 'Add Basaultus systems in Resonite'."), opt.restrainite);
+                if (opt.restrainite)
+                {
+                    string pw = EditorPrefs.GetString(RestrainitePasswordPref, "");
+                    string npw = EditorGUILayout.TextField(new GUIContent("Restrainite password",
+                        "Only if you set a password in Restrainite's settings: the same one here. It isn't secret: it's stored on the avatar, where others can read it. " +
+                        "Don't reuse a real password."), pw);
+                    if (npw != pw) EditorPrefs.SetString(RestrainitePasswordPref, npw);
+                }
                 float h = EditorPrefs.GetFloat("Basaultus.ResoniteHeight", 5f);
                 float nh = EditorGUILayout.FloatField(new GUIContent("Height in Resonite (m)",
                     "Resizes the avatar in Resonite to this height (top of the head), every time you click a Resonite button below. 0 = leave its size alone. " +

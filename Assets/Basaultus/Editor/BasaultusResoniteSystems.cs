@@ -6,6 +6,8 @@
 // Restraints:   Arm binder and Ball mitts, put on from your Basaultus menu. While on, your Basaultus menu locks, and only
 //               another player can take them off by touching (or clicking) a padlock. The binder holds your hands behind your
 //               back with avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
+//               With the Restrainite mod installed (and allowed) by the wearer, being locked in also blocks switching avatar
+//               and opening the dash, the mitts block grabbing, and the Full lockout toggle blocks the context menu too.
 // Restriction:  Off / 25 / 50 / 75 / 100 %: pose filters on your hands keep them in a shrinking box around a rest pose beside
 //               your hips and make them heavy (smoothed). Resonite gives avatars no way to slow your walking.
 // Nose squeak:  boop the snout.
@@ -456,6 +458,74 @@ namespace Basaultus.Pooltoy
             }
             if (binder != null && rootItem != null) m.CopyInverted(binder, link.MemberId(rootItem, "Enabled"), "binder locks your menu");
             if (mitts != null && menuItem != null) m.CopyInverted(mitts, link.MemberId(menuItem, "ButtonEnabled"), "mitts lock your menu");
+
+            if (o.restrainite) ResoRestrainite(m, rsub, binder, mitts);
+            else RLog("Restrainite switches: turned off in the Basaultus window");
+        }
+
+        // ---- Restrainite (https://restrainite.github.io), an optional Resonite mod the wearer installs: it restricts its user when
+        // a dynamic variable space named "Restrainite" has that user as "Target User" and a bool named after the restriction set.
+        // Only restrictions the wearer ticked in the mod's own settings work; without the mod these variables do nothing.
+        // One space per restraint: Restrainite adds spaces together, so either lock is enough. The bools are driven from the lock
+        // itself, so they can't be left on after the padlock opens, or switched on without it.
+        static void ResoRestrainite(ResoMenu m, string rsub, string binder, string mitts)
+        {
+            var link = m.link;
+            string space = link.ResolveType("DynamicVariableSpace");
+            string dynBool = link.ResolveType("DynamicValueVariable", "bool"), dynString = link.ResolveType("DynamicValueVariable", "string");
+            string dynUser = link.ResolveType("DynamicReferenceVariable", "[FrooxEngine]FrooxEngine.User");
+            string assigner = link.ResolveRaw("[FrooxEngine]FrooxEngine.CommonAvatar.AvatarUserReferenceAssigner");
+            if (space == null || dynBool == null || dynUser == null || assigner == null) { RLog("Restrainite switches skipped: a component type wasn't found (see above)"); return; }
+            JObj S(string v) => J("$type", "string", "value", v);
+            string password = EditorPrefs.GetString(RestrainitePasswordPref, "");
+
+            string full = null;
+            if (m.boolDriverBool != null && (binder != null || mitts != null))
+            {
+                full = m.Bool("Full lockout", false);
+                string it = m.Item(rsub, "Full lockout", ResoGrey);
+                link.AddComponent(it, m.toggle, J("TargetValue", Ref(full)), "toggle full lockout");
+            }
+
+            foreach (var (what, locked, grab) in new[] { ("arm binder", binder, false), ("ball mitts", mitts, true) })
+            {
+                if (locked == null) continue;
+                string slot = link.AddSlot(m.sys, "Restrainite " + what);
+                if (link.AddComponent(slot, space, J("SpaceName", S("Restrainite")), $"Restrainite space ({what})") == null) continue;
+
+                // the wearer: filled in by Resonite whenever someone equips the avatar
+                string user = link.AddComponent(slot, dynUser, J("VariableName", S("Restrainite/Target User")), $"Restrainite target user ({what})");
+                string userRef = link.MemberId(user, "Reference");
+                if (userRef == null) { RLog($"  Restrainite ({what}): no user reference, skipped"); continue; }
+                string asg = link.AddComponent(slot, assigner, J("References", J("$type", "list", "elements", new List<object> { Ref(userRef) })), $"Restrainite wearer ({what})");
+                if (asg != null)
+                    link.Op(J("$type", "updateComponent", "data", J("id", asg, "members", J("AssignMode", J("$type", "enum", "value", "Whitelist",
+                        "enumType", "[FrooxEngine]FrooxEngine.CommonAvatar.AvatarUserReferenceAssigner+Mode")))), $"Restrainite wearer mode ({what})");
+                if (password.Length > 0 && dynString != null)
+                    link.AddComponent(slot, dynString, J("VariableName", S("Restrainite/Password"), "Value", S(password)), $"Restrainite password ({what})");
+
+                string Restriction(string name)
+                {
+                    string v = link.AddComponent(slot, dynBool, J("VariableName", S("Restrainite/" + name), "Value", J("$type", "bool", "value", false)), $"Restrainite {name} ({what})");
+                    return link.MemberId(v, "Value");
+                }
+                m.Copy(locked, Restriction("Prevent Equipping Avatar"), what + " blocks switching avatar");
+                m.Copy(locked, Restriction("Prevent Opening Dash"), what + " blocks the dash");
+                if (grab) m.Copy(locked, Restriction("Prevent Grabbing"), what + " blocks grabbing");
+                if (full != null)
+                {
+                    // context menu = locked AND full lockout
+                    string field = Restriction("Prevent Opening Context Menu");
+                    string d = field == null ? null : link.AddComponent(m.state, m.boolDriverBool, J("TargetField", Ref(field),
+                        "FalseValue", J("$type", "bool", "value", false), "TrueValue", J("$type", "bool", "value", false)), what + " + full lockout blocks the context menu");
+                    if (d != null)
+                    {
+                        m.Copy(full, link.MemberId(d, "TrueValue"), what + ": full lockout");
+                        m.Copy(locked, link.MemberId(d, "State"), what + ": locked");
+                    }
+                }
+            }
+            RLog("Restrainite switches added" + (password.Length > 0 ? " (with a password)" : "") + ". Re-equip the avatar once so they know who is wearing it.");
         }
 
         // a padlock only another player can open: touch or click it

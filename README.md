@@ -120,6 +120,7 @@ There are two ways to bring Basaultus to Resonite.
    - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, horns and spikes, handles and gear blend shapes) and toggles for the horns and spikes, the breathing gear and the handles
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
    - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
+   - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar
    - **Restriction ›** Free / 25–100%: keeps your hands in a shrinking box around a rest pose beside your hips and makes them heavier. Resonite doesn't let an avatar slow your walking, so there's no walking slowdown.
    - **Limb portals ›** a toggle per elbow, knee and shoulder (see *Limb portals* below)
    - **Nose squeak** when someone boops your snout
@@ -128,6 +129,21 @@ There are two ways to bring Basaultus to Resonite.
    It also resizes the avatar to *Height in Resonite (m)* (5 m by default; 0 leaves the size alone). *Resize the avatar in Resonite only* does just that. After a resize, take the avatar off and put it back on so Resonite re-measures it.
 
    Clicking it again replaces what it added. Every step is written to `Logs/BasaultusResonite.log`. Anything Resonite names differently from what the tool expects is skipped and logged, not guessed, so send that log along if something is missing.
+
+**Restrainite.** Plain Resonite can't stop you switching avatar. The [Restrainite](https://restrainite.github.io) mod can, for whoever installs it themselves. With *Restrainite switches* ticked in the Basaultus window (the default), the restraints drive these restrictions on the wearer:
+
+| While locked in | Blocked |
+|---|---|
+| Arm binder | Switching avatar, opening the dash |
+| Ball mitts | Switching avatar, opening the dash, grabbing |
+| Either, with *Restraints › Full lockout* on | The context menu as well |
+
+- Install ResoniteModLoader (5.0.4 or newer) and Restrainite, then allow *Prevent Equipping Avatar*, *Prevent Opening Dash*, *Prevent Grabbing* and *Prevent Opening Context Menu* in Restrainite's settings. Only what the wearer allows there can be restricted; without the mod, nothing changes.
+- The switches follow the padlocks: they turn on when a restraint locks and off when another player opens its padlock. Set *Full lockout* before locking, because your Basaultus menu locks with the restraint.
+- If you set a password in Restrainite, enter the same one under *Restrainite password* and add the systems again. It's stored on the avatar where others can read it, so don't reuse a real one.
+- By default Restrainite turns itself off in public worlds, and in contacts worlds that are listed.
+- **Getting out without help:** Resonite's emergency respawn is never blocked (VR: hold both controllers near your head with both menu buttons and a grip held for about two seconds). Closing Resonite works too. Don't save the avatar while it's locked, or it loads locked.
+- Re-equip the avatar after adding the systems, so the switches know who is wearing it.
 
 **By hand, from the port kit.** `Resonite/` holds `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
 
