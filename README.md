@@ -139,6 +139,7 @@ There are two ways to bring Basaultus to Resonite.
    - **Jiggle ›** Firm / Normal / Bouncy / Off, changes how he bounces live
    - **Shine ›** Soft vinyl / Vinyl / Latex / Mirror: how wet every vinyl part looks, live. The build gives them a glossy coat the SDK can send; metal parts reflect in their own colour. VRChat keeps the vinyl shader
    - **Control panel for other players:** a round padlock badge at his belt opens a floating board of 19 switches (Freeze, Slow walk, Mute, Deafen, No grabbing, No menu, Lock avatar...) and *Release all*. They work through [Restrainite](https://restrainite.github.io) on the wearer's PC, and only for what the wearer allows in its settings. Only other players can press them. *Basaultus › Restrainite › Others can control me* turns it all off, *Release all* there clears it, and Resonite's emergency respawn is never blocked
+   - **Vision ›** Blindness (black, with echo rings from every sound other players make), My voice echoes too, and Printed eye view (each eye sees from its printed eye). The panel's *Blindfold* switch drives the same blindness. These need the small BasaultusSenses mod on the wearer's PC: see [ResoniteMod](ResoniteMod/README.md)
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
    - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters, exactly where its sleeve is; the mitts shrink your fingers into the balls.
    - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar
@@ -168,7 +169,7 @@ There are two ways to bring Basaultus to Resonite.
 
 **By hand, from the port kit.** `Resonite/` holds an older snapshot (fused thighs, elbow and knee spikes; the Unity route above is the up-to-date one): `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
 
-Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump and valve, limb creaks and blindness are still to come for Resonite.
+Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump and valve and limb creaks are still to come for Resonite.
 
 **Before uploading to VRChat again,** click the normal *Build / Rebuild all systems*. The Resonite descriptor that *Build for Resonite* adds isn't a VRChat component, so the VRChat SDK will warn about it or strip it; you can remove it from the avatar root.
 

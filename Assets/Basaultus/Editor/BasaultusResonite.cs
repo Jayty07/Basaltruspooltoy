@@ -703,6 +703,14 @@ namespace Basaultus.Pooltoy
                 return id;
             }
 
+            // the id of a slot's on/off field, to drive it
+            public string SlotActiveId(string slot)
+            {
+                var id = Str(Get(Send(J("$type", "getSlot", "slotId", slot, "depth", 0, "includeComponentData", false)), "data", "isActive"), "id");
+                if (id == null) RLog($"  no on/off field for slot {slot}");
+                return id;
+            }
+
             // adds a component, setting only the members its definition has (others are reported)
             public string AddComponent(string slot, string type, JObj members, string what)
             {

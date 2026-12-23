@@ -92,7 +92,10 @@ namespace Basaultus.Pooltoy
             Progress("restraints and restriction", 0.85f);
             try { ResoRestraints(m, desc, anim, o, right, up, fwd, s, xs); } catch (Exception e) { RLog("restraints FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("control panel", 0.92f);
-            if (o.restrainite) try { ResoControlPanel(m); } catch (Exception e) { RLog("control panel FAILED: " + e.Message + "\n" + e.StackTrace); }
+            string blindfold = null;
+            if (o.restrainite) try { blindfold = ResoControlPanel(m); } catch (Exception e) { RLog("control panel FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("vision menu", 0.94f);
+            try { ResoSenses(m, desc, anim, right, up, fwd, s, xs, blindfold); } catch (Exception e) { RLog("vision menu FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("nose squeak", 0.95f);
             try { ResoNose(m, desc, anim, up, fwd, s); } catch (Exception e) { RLog("nose squeak FAILED: " + e.Message); }
         }
