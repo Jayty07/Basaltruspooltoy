@@ -24,3 +24,13 @@ Run in this order from the `bl` working folder (paths in the scripts point at th
 4. `slits.py`: lists every open edge loop on the model (real openings and hairline slits).
 5. `repair.py`: fills the slits with new triangles between the points that were already there, and sinks the open spike bases into the body.
 6. `ids.py` (Blender) and `twins.py`: finds triangles that show their back from outside in 34 views, resting and inflated, and gives each an outward twin.
+
+## Digitigrade legs
+
+The bones stay where they were (your tracking doesn't change); only the skin is reshaped, resting and inflated. Shape follows a dog's or wolf's hind leg.
+
+1. `digi.py`: bends each leg from its old centre line onto the new one (`NEW`: knee forward, hock back, foot forward).
+2. `leg_wrap.py`: the muscles as round balloons. Lower leg: two calf heads behind the knee that taper all the way into the hock, the shin muscle, the
+   kneecap, the long foot (`SHIN`, `MUSC`, `FOOT`). Thigh: quad, hamstring and glute (`LOBES`). Toes, claws and the heel pad keep their shape.
+3. `digi_relax.py`: opens the few triangles that got pinched. `digi_fbx.py`: writes the FBX. `digi_pose.py`: walking and kneeling test poses.
+4. `digi_refit.py`: moves the knee clamps, jiggle, squish zones and thigh handles onto the new skin (start it from the committed Data files of before the bend).
