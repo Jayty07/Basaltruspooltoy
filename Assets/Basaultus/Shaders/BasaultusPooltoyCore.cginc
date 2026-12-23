@@ -40,6 +40,7 @@ BAS_SQUISH_REGIONS_DECLARE
 
 sampler2D _MainTex; float4 _MainTex_ST; float4 _Color;
 sampler2D _BumpMap; float _BumpScale;
+sampler2D _WrinkleMap; float _WrinkleStrength;
 sampler2D _MaskMap;
 float _Smoothness, _AOStrength, _SeamDarken, _Metallic;
 float _SpecStrength, _Clearcoat, _ClearcoatSmoothness, _FresnelStrength, _EnvStrength, _FakeEnv;
@@ -229,6 +230,14 @@ float ApplySquishVisible(inout float4 vertex, inout float3 normal, float2 uv)
 // ---------------------------------------------------------------------------------------------
 // Vinyl BRDF
 // ---------------------------------------------------------------------------------------------
+// the welds, plus the folds the vinyl makes next to them: those pull flat as he fills up and deepen as he goes limp (the animator sets the strength)
+float3 VinylNormal(float2 uv)
+{
+    float3 weld = UnpackScaleNormal(tex2D(_BumpMap, uv), _BumpScale);
+    float3 fold = UnpackNormal(tex2D(_WrinkleMap, uv));
+    return normalize(float3(weld.xy / max(weld.z, 0.05) + fold.xy / max(fold.z, 0.05) * _WrinkleStrength, 1));
+}
+
 float D_GGX(float NdotH, float a)
 {
     float a2 = a * a;

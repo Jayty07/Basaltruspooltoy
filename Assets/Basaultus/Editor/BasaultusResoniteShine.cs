@@ -22,16 +22,16 @@ namespace Basaultus.Pooltoy
         // the coat, as an sRGB grey (how much it reflects) and a smoothness (how sharp the reflection is)
         static readonly (string label, float grey, float gloss)[] ShineLevels =
         {
-            ("Soft vinyl", 0.20f, 0.70f), ("Vinyl", 0.27f, 0.86f), ("Latex", 0.33f, 0.93f), ("Mirror", 0.48f, 0.985f),
+            ("Soft vinyl", 0.20f, 0.70f), ("Vinyl", 0.235f, 0.88f), ("Latex", 0.33f, 0.93f), ("Mirror", 0.48f, 0.985f),          // Vinyl = real PVC: 4.4 % head on
         };
-        const int ShineDefault = 2;
+        const int ShineDefault = 1;
 
         static int SwapToResoniteMaterials(Transform avatar)
         {
             var glossy = Shader.Find("Standard (Specular setup)");
             if (glossy == null) { Debug.LogWarning("[Basaultus] Shader 'Standard (Specular setup)' not found: the vinyl will look matte in Resonite."); return 0; }
             var done = new Dictionary<Material, Material>();
-            Texture2D ao = null;
+            Texture2D ao = null, relief = null;
             Material Convert(Material src)
             {
                 if (src == null || src.shader == null || src.shader.name != VinylShaderName) return src;
@@ -43,10 +43,12 @@ namespace Basaultus.Pooltoy
                 var c = src.GetColor("_Color");
                 m.SetTexture("_MainTex", src.GetTexture("_MainTex"));
                 m.mainTextureScale = src.mainTextureScale; m.mainTextureOffset = src.mainTextureOffset;
-                m.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
-                m.SetFloat("_BumpScale", src.GetFloat("_BumpScale"));
-                if (src.GetTexture("_BumpMap") != null) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
                 bool isBody = src.GetTexture("_MaskMap") != null;                 // only the body has a mask, and so creases to shade
+                if (isBody && relief == null) relief = Tex2D(Root + "/Textures/Basaultus_NormalResonite.png", false, true);      // welds and folds in one map
+                var bump = isBody && relief != null ? relief : src.GetTexture("_BumpMap");
+                m.SetTexture("_BumpMap", bump);
+                m.SetFloat("_BumpScale", src.GetFloat("_BumpScale"));
+                if (bump != null) m.EnableKeyword("_NORMALMAP"); else m.DisableKeyword("_NORMALMAP");
                 if (isBody && ao == null) ao = Tex2D(Root + "/Textures/Basaultus_Occlusion.png", false, false);
                 m.SetTexture("_OcclusionMap", isBody ? ao : null);
                 if (MetalMaterials.Contains(src.name))

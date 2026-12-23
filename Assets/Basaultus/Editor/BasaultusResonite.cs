@@ -477,6 +477,9 @@ namespace Basaultus.Pooltoy
                     if (fk > 0 && link.BlendShapeWeightId(smr.id, fk) is string fw) link.AddComponent(state, copyFloat, J("Source", Ref(flatField), "Target", Ref(fw)), $"going flat drives {what}");
                 }
             }
+            // the relief of his skin follows the air: taut when full, deeper folds when limp
+            if (m.airShown != null && body != null && m.find(body.gameObject.name) is RNode bn && FirstMaterial(link, bn) is string skin)
+                m.Gradient("float", m.airShown, link.MemberId(skin, "NormalScale"), "folds follow his air", (-1f, RF(1.7f)), (0f, RF(1f)), (1f, RF(0.75f)));
             foreach (var (label, f, sn) in boolFields)
             {
                 var n = find(sn);

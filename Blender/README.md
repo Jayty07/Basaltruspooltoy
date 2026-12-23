@@ -45,6 +45,17 @@ The bones stay where they were (your tracking doesn't change); only the skin is 
 
 The caps never change size. `cinch.py` is the maths for how the inflated vinyl is held at them; the build uses the same in `Editor/BasaultusPortals.cs` (`CinchHold`).
 
+## The vinyl skin: panels, welds and folds
+
+What it follows, from real pool toys and papers on inflated sheets: the sheets are welded flat, and where a weld bends outward they have too much material, so they fold there, at right angles to the weld and
+deepest next to it. Straight welds and the middle of a panel stay taut. The film is 0.2-0.6 mm whatever the size of the toy, so on a very big one the folds are small. Refractive index of PVC: 1.53, so 4.4 % reflection head on.
+
+1. `pattern.py` (uses `pat0.py`): where the sheets are welded together -> `pattern.npz` (kept here as `vinyl_pattern.npz`). `pinch.py`: the skin draws in along the welds, a little at rest, more when full. Run `pattern.py` again afterwards.
+2. `panels.py`, `unwrap.py` (Blender), `pack_uv.py` (uses `stretch.py`, `overlap.py`): lays the panels flat -> the texture layout (kept here as `vinyl_layout.npz`). `overlap.py` and `quadcheck.py` check it: no two spots on the skin may share pixels, and a four-sided face has to stay whole.
+3. `ao_bake.py`, then `bakeall.sh`: `tailz.py` and `resample.py` (`remap.c`) find each new pixel in the old textures (those of commit 16bb2e1), `skirt.py` and `colours.py` carry the colours over (every plain colour gets its one value back, claw bands and face stay), `vinyl.py` (`weldbake.c`) works out welds and folds, `maps.py` writes the maps.
+   How big the folds are: the numbers in `gather()` in `weldbake.c`, and `RE` (size) and `GA` (strength) per kind of seam in `vinyl.py`.
+4. `digi_fbx.py`: writes skin and layout into the FBX. Then `cuts.py`, `mech.py`, `pack_limbs.py` and `wear_data.py`. `vlook.py` renders the result.
+
 ## Collar, hobble cuffs, visor
 
 `wear_data.py` measures the neck (four rings up from the throat), both feet and the head on the finished model, resting and inflated, and writes

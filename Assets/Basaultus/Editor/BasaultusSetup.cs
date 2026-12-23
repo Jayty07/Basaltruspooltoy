@@ -433,6 +433,7 @@ namespace Basaultus.Pooltoy
 
             Tex(Root + "/Textures/Basaultus_BaseColor.png", true, false);
             Tex(Root + "/Textures/Basaultus_Normal.png", false, true);
+            Tex(Root + "/Textures/Basaultus_Wrinkles.png", false, true);
             Tex(Root + "/Textures/Basaultus_Mask.png", false, false);
             Tex(Root + "/Textures/Basaultus_MetallicSmoothness.png", false, false);
             Tex(Root + "/Textures/Basaultus_Latex_BaseColor.png", true, false);
@@ -1542,6 +1543,19 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ material
+        // Solid coloured PVC film as it is on real pool toys: it reflects about 4.4 % of the light head on (refractive index 1.53) and far more at the
+        // edges, mostly as a clear picture with a little haze around it; no light comes through the skin. Set once per material, so your own changes stay.
+        const string VinylLook = "pvc-1";
+        static void RealVinyl(Material m)
+        {
+            if (m.GetTag("BasaultusLook", false, "") == VinylLook) return;
+            void F(string p, float v) { if (m.HasProperty(p)) m.SetFloat(p, v); }
+            F("_SpecStrength", 0.6f); F("_Clearcoat", 0.5f); F("_ClearcoatSmoothness", 0.93f); F("_FresnelStrength", 1f);      // haze + clear picture = 4.7 % together
+            F("_RimStrength", 0.04f); F("_Wrap", 0.04f);                                                                       // no made-up glow, nothing shining through
+            F("_BumpScale", 1f); F("_WrinkleStrength", 1f); F("_SeamDarken", 0.12f); F("_AOStrength", 0.7f);
+            m.SetOverrideTag("BasaultusLook", VinylLook);
+        }
+
         static Material BuildMaterial()
         {
             var sh = Shader.Find("Basaultus/Pooltoy Vinyl Squish");
@@ -1553,6 +1567,8 @@ namespace Basaultus.Pooltoy
             mat.SetTexture("_MainTex", Tex2D(Root + "/Textures/Basaultus_BaseColor.png", true, false));
             mat.SetTexture("_BumpMap", Tex2D(Root + "/Textures/Basaultus_Normal.png", false, true));
             mat.SetTexture("_MaskMap", Tex2D(Root + "/Textures/Basaultus_Mask.png", false, false));
+            mat.SetTexture("_WrinkleMap", Tex2D(Root + "/Textures/Basaultus_Wrinkles.png", false, true));
+            RealVinyl(mat);
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssetIfDirty(mat);
             return mat;
@@ -2057,8 +2073,8 @@ namespace Basaultus.Pooltoy
             // ---------- muscle inflate
             {
                 string bodyPath = Path(body.transform);
-                var k0 = new List<(string, Type, string, float)> { (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 0f) };
-                var k1 = new List<(string, Type, string, float)> { (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 100f) };
+                var k0 = new List<(string, Type, string, float)> { (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 0f), (bodyPath, typeof(SkinnedMeshRenderer), WrinkleProp, 1f) };
+                var k1 = new List<(string, Type, string, float)> { (bodyPath, typeof(SkinnedMeshRenderer), "blendShape.MuscleInflate", 100f), (bodyPath, typeof(SkinnedMeshRenderer), WrinkleProp, WrinklesFull) };
                 if (movers != null)
                     foreach (var (t, l0, l1) in movers)
                     {

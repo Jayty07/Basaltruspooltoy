@@ -7,8 +7,10 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         [Header(Surface)]
         _MainTex ("Base Color", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
-        [Normal] _BumpMap ("Normal Map (seams + wrinkles)", 2D) = "bump" {}
-        _BumpScale ("Normal Strength", Range(0, 2)) = 1
+        [Normal] _BumpMap ("Normal Map (welds)", 2D) = "bump" {}
+        _BumpScale ("Weld Strength", Range(0, 2)) = 1
+        [Normal][NoScaleOffset] _WrinkleMap ("Wrinkles (next to the welds)", 2D) = "bump" {}
+        _WrinkleStrength ("Wrinkle Strength", Range(0, 3)) = 1
         [NoScaleOffset] _MaskMap ("Mask (R Smoothness, G Seams, B AO)", 2D) = "white" {}
         _Smoothness ("Smoothness Multiplier", Range(0, 1.2)) = 1
         _AOStrength ("Occlusion Strength", Range(0, 1)) = 0.7
@@ -151,7 +153,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 nGeo = normalize(n0 + dent.tilt);
                 float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
                 float3 B = cross(nGeo, T) * i.tOrig.w;
-                float3 nTS = UnpackScaleNormal(tex2D(_BumpMap, i.uv), _BumpScale);
+                float3 nTS = VinylNormal(i.uv);
                 float3 N = normalize(nTS.x * T + nTS.y * B + nTS.z * nGeo);
 
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
@@ -316,7 +318,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 nGeo = normalize(n0 + dent.tilt);
                 float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
                 float3 B = cross(nGeo, T) * i.tOrig.w;
-                float3 nTS = UnpackScaleNormal(tex2D(_BumpMap, i.uv), _BumpScale);
+                float3 nTS = VinylNormal(i.uv);
                 float3 N = normalize(nTS.x * T + nTS.y * B + nTS.z * nGeo);
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
                 #if defined(POINT) || defined(SPOT) || defined(POINT_COOKIE)

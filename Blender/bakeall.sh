@@ -1,0 +1,1 @@
+cd /home/claude/bl && gcc -O3 -march=native -ffast-math -fopenmp weldbake.c -o weldbake -lm && python3 tailz.py && python3 resample.py && python3 colours.py && python3 vinyl.py 4096 | tail -2 && python3 maps.py

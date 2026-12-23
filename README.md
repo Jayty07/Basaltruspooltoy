@@ -15,7 +15,8 @@ A vinyl pooltoy version of Basaultus with:
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
 - **Separate balloon thighs.** Each thigh is its own rounded balloon with only a sliver of space between them at the fullest point (about 1.5 cm on the 2.5 m model), so they still look packed together. Each one follows its own leg, and fully inflated they press gently against each other.
 - **Vinyl handles** on the upper arms, thighs, back and tail: molded loops on bevelled base plates (like pool-float handles). Each one sits on clean vinyl, its base plate is draped onto the measured surface, and it moves as one rigid piece. Where two bones share the vinyl under it, its mount follows a blend of both, so it never bends with the body's weight paint. It rides out with the inflation and stays flush. Other players can grab them; the grip gives slightly.
-- **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
+- **Real welded vinyl:** he's laid out in panels like a real pool toy: pressed weld strips where the sheets join (tail rings, shoulders, hips, legs, belly), the skin drawn in along them and taut in between. The folds sit next to the welds where these bend outward, and stay small, because he's a very big inflatable. **They follow his air:** pulled tight when he's full, deeper when he goes flat.
+- **Solid PVC look:** reflects like real coloured vinyl film (4.4 % head on, much more at the edges), fully opaque. 4K textures with the printed face from the design sheet, and a modelled stomach valve.
 
 ## Requirements
 
@@ -185,7 +186,7 @@ There are two ways to bring Basaultus to Resonite.
    - **Basaultus: who may**, a menu item of its own that no restraint locks: *Others can control me* and *Others can tow me*
    - *Restraints › My controllers buzz when touched*
    - **Jiggle ›** Firm / Normal / Bouncy / Off, changes how he bounces live
-   - **Shine ›** Soft vinyl / Vinyl / Latex / Mirror: how wet every vinyl part looks, live. The build gives them a glossy coat the SDK can send; metal parts reflect in their own colour. VRChat keeps the vinyl shader
+   - **Shine ›** Soft vinyl / Vinyl / Latex / Mirror: how wet every vinyl part looks, live. He starts on **Vinyl**, which reflects like real PVC. The build gives them a glossy coat the SDK can send, and the welds and folds follow his air there too; metal parts reflect in their own colour. VRChat keeps the vinyl shader
    - **Control panel for other players:** a round padlock badge at his belt opens a floating board of 19 switches (Freeze, Slow walk, Mute, Deafen, No grabbing, No menu, Lock avatar...) and *Release all*. They work through [Restrainite](https://restrainite.github.io) on the wearer's PC, and only for what the wearer allows in its settings. Only other players can press them. *Basaultus › Restrainite › Others can control me* turns it all off, *Release all* there clears it, and Resonite's emergency respawn is never blocked
    - **Vision ›** Blindness (black, with echo rings from every sound other players make), My voice echoes too, and Printed eye view (each eye sees from its printed eye). The panel's *Blindfold* switch drives the same blindness. These need the small BasaultusSenses mod on the wearer's PC: see [ResoniteMod](ResoniteMod/README.md)
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
@@ -281,7 +282,7 @@ Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRC
 ```
 Assets/Basaultus/
   Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape), Basaultus_Restraints.bytes (arm binder, ball mitts)
-  Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
+  Textures/   BaseColor, Normal (welds), Wrinkles (folds next to them, 2048), NormalResonite (both in one), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
   Shaders/    Pooltoy Vinyl Squish, Vision Limit
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
   Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured

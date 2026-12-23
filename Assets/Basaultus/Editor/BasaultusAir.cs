@@ -392,6 +392,10 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ animator
+        // the small folds next to the welds: pulled nearly flat when he's full, deeper when he's limp
+        const string WrinkleProp = "material._WrinkleStrength";
+        const float WrinklesFull = 0.35f, WrinklesFlat = 2f;
+
         // "Inflate" layer: his air from normal to full, and from normal to flat. Both clips set every mover, so nodes riding on the vinyl
         // (valve, hose, handle pivots, the pump's place on his back) go down with it too.
         static void BuildAirLayer(AnimatorController fx, Transform root, List<(string, Type, string, float)> k0, List<(string, Type, string, float)> k1,
@@ -402,6 +406,7 @@ namespace Basaultus.Pooltoy
             if (o.flat)
             {
                 var kf = new List<(string, Type, string, float)>(k0);
+                for (int i = 0; i < kf.Count; i++) if (kf[i].Item3 == WrinkleProp) kf[i] = (kf[i].Item1, kf[i].Item2, WrinkleProp, WrinklesFlat);
                 k0.AddRange(AirCurves(root, "Flat", 0f)); k1.AddRange(AirCurves(root, "Flat", 0f)); kf.AddRange(AirCurves(root, "Flat", 100f));
                 foreach (var (t, l0, _) in movers ?? new List<(Transform, Vector3, Vector3)>())
                 {

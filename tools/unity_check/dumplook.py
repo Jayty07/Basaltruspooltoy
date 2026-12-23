@@ -10,7 +10,13 @@ def st():
         c=b[p]; p+=1; n|=(c&127)<<s; s+=7
         if c<128: break
     r=b[p:p+n].decode(); p+=n; return r
-reset(); world(.8); lights(); T={'Basaultus_BaseColor':'/home/claude/work/new/tex/Basaultus_BaseColor.png'}; TX='/home/claude/basaltruspooltoy/Assets/Basaultus/Textures/'; M={}
+reset(); world(.22)
+from mathutils import Vector
+def box_(loc,at_,sx,sy,e):
+    l=bpy.data.lights.new('s','AREA'); l.shape='RECTANGLE'; l.size=sx; l.size_y=sy; l.energy=e; q=bpy.data.objects.new('s',l); q.location=to_b(loc); q.rotation_euler=(Vector(to_b(at_))-Vector(to_b(loc))).to_track_quat('-Z','Y').to_euler(); bpy.context.scene.collection.objects.link(q)
+for k_ in(-1,1): box_((k_*420,330,260),(0,120,-40),34,8,13000); box_((k_*470,120,-330),(0,110,-150),34,7,11000)
+box_((0,560,-40),(0,100,-60),16,46,13000); box_((60,260,620),(0,120,0),20,20,9000)
+T={'Basaultus_BaseColor':'/home/claude/basaltruspooltoy/Assets/Basaultus/Textures/Basaultus_BaseColor.png'}; TX='/home/claude/basaltruspooltoy/Assets/Basaultus/Textures/'; M={}
 import os
 skip=set(os.environ.get('SKIP','').split(','))
 def flat(name,file,scale=(1,1),off=(0,0),alpha=False):
@@ -24,7 +30,8 @@ for _ in range(rd('i')):
             if 'Tablet' in mn: M[mn]=flat(mn,TX+'Basaultus_Tablet.png')
             elif mn=='BAS_Panel': M[mn]=flat(mn,TX+'Basaultus_Panel.png')
             elif 'VisorScreen' in mn: M[mn]=flat(mn,TX+'Basaultus_Visor.png',(.25,.25),(0,.75))
-            elif n=='Body': M[mn]=mat(mn,(.16,.17,.19),.2,0,.6,T['Basaultus_BaseColor'])
+            elif n=='Body':
+                M[mn]=mat(mn,(.16,.17,.19),.2,0,.6,T['Basaultus_BaseColor']); t_=M[mn].node_tree; im=t_.nodes.new('ShaderNodeTexImage'); im.image=bpy.data.images.load(TX+'Basaultus_NormalResonite.png'); im.image.colorspace_settings.name='Non-Color'; nm=t_.nodes.new('ShaderNodeNormalMap'); nm.inputs[0].default_value=float(os.environ.get('RELIEF','1')); t_.links.new(im.outputs[0],nm.inputs[1]); pb=[x for x in t_.nodes if x.type=='BSDF_PRINCIPLED'][0]; t_.links.new(nm.outputs[0],pb.inputs['Normal']); pb.inputs['Coat Roughness'].default_value=.05; pb.inputs['Coat Weight'].default_value=.6
             else: M[mn]=mat(mn,tuple(c),.12 if 'Latex' in mn or 'Blade' in mn or 'Plate' in mn else .3,.9 if 'Steel' in mn or 'Blade' in mn else 0,.0 if 'Steel' in mn or 'Blade' in mn else .5)
             if 'Plate' in mn: M[mn]=mat(mn+'p',tuple(c),.14,.9,0,'/tmp/plate_tint.png')
         if n=='Body' and os.environ.get('CUT'):          # what the shader cuts away past the knee clamps (measured in the model's own pose)
