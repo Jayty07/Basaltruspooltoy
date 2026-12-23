@@ -81,6 +81,8 @@ namespace Basaultus.Pooltoy
             var right = Vector3.Cross(up, fwd).normalized;
             float xs = ModelXSign(desc.transform, right);
 
+            Progress("jiggle menu", 0.71f);
+            try { ResoJiggle(m); } catch (Exception e) { RLog("jiggle menu FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("limb portals", 0.72f);
             try { ResoPortals(m, desc, body, o); } catch (Exception e) { RLog("limb portals FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("drone", 0.75f);
@@ -89,6 +91,44 @@ namespace Basaultus.Pooltoy
             try { ResoRestraints(m, desc, anim, o, right, up, fwd, s, xs); } catch (Exception e) { RLog("restraints FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("nose squeak", 0.95f);
             try { ResoNose(m, desc, anim, up, fwd, s); } catch (Exception e) { RLog("nose squeak FAILED: " + e.Message); }
+        }
+
+        // ============================================================================================ jiggle
+        // Basaultus > Jiggle: Firm / Normal / Bouncy / Off, live. Each kind of part has its own three values, which drive every chain of that kind.
+        static void ResoJiggle(ResoMenu m)
+        {
+            var link = m.link;
+            if (madeChains.Count == 0) return;
+            string copyFloat = link.ResolveType("ValueCopy", "float");
+            if (copyFloat == null) return;
+            var sets = new List<(string label, Color c, float damping, float swing)>
+            {
+                ("Firm", ResoGrey, 2.6f, 0.55f), ("Normal", ResoOrange, 1f, 1f), ("Bouncy", ResoOrange, 0.5f, 1.4f), ("Off", ResoDark, 6f, 0f),
+            };
+            string menu = m.Submenu(m.menu, "Jiggle", ResoOrange);
+            var items = sets.Select(x => m.Item(menu, x.label, x.c)).ToList();
+            JObj V(float v) => J("$type", "float", "value", v);
+            int driven = 0;
+            foreach (var kind in madeChains.GroupBy(c => c.feel.what))
+            {
+                var f = kind.First().feel;
+                BoneFeel With(float damping, float swing) { var q = f; q.damping = Mathf.Min(1f, f.damping * damping); q.swing = f.swing * swing; return q; }
+                foreach (var (member, get) in new (string, Func<BoneFeel, float>)[] { ("Damping", q => q.Damping), ("InertiaForce", q => q.InertiaForce), ("Stiffness", q => q.Stiffness) })
+                {
+                    string field = m.Float($"Jiggle {kind.Key} {member}", get(f));
+                    if (field == null) continue;
+                    foreach (var (id, _) in kind)
+                    {
+                        string target = link.MemberId(id, member);
+                        if (target == null) continue;
+                        link.AddComponent(m.state, copyFloat, J("Source", Ref(field), "Target", Ref(target)), $"jiggle {kind.Key} {member}");
+                        driven++;
+                    }
+                    for (int i = 0; i < sets.Count; i++)
+                        link.AddComponent(items[i], m.setFloat, J("TargetValue", Ref(field), "SetValue", V(get(With(sets[i].damping, sets[i].swing)))), $"{sets[i].label}: {kind.Key} {member}");
+                }
+            }
+            RLog($"jiggle menu: {madeChains.Count} chains, {driven} values driven");
         }
 
         // ============================================================================================ limb portals
@@ -249,7 +289,7 @@ namespace Basaultus.Pooltoy
                     var root = m.find("BAS_DroolBone_1");
                     string dbc = link.ResolveType("DynamicBoneChain");
                     if (root != null && dbc != null)
-                        AddBoneChain(link, dbc, root, new BoneFeel { inertia = 0.3f, force = 1f, damping = 0.15f, elasticity = 0.08f, stiffness = 0.05f, grab = true, what = "drool" }, o.resoniteGravity);
+                        AddBoneChain(link, dbc, root, new BoneFeel { hz = 0.32f, damping = 0.45f, carry = 0.3f, hangs = true, grab = true, what = "drool" }, o.resoniteGravity);
                 }
             }
         }

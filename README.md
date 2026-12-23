@@ -124,11 +124,19 @@ There are two ways to bring Basaultus to Resonite.
 **From Unity, with ResoniteLink (recommended).** This uses Resonite's official Unity SDK plus a Resonite section at the bottom of the Basaultus setup window.
 
 1. Install the Resonite Unity SDK: *Window › Package Manager › + › Add package from git URL…* and paste `https://github.com/Yellow-Dog-Man/Resonite.UnitySDK.git?path=/Packages/ResoniteSDK#upm`. It needs Git (Git Bash is fine; restart Unity after installing Git). It works in this Unity 2022.3 project; to be safe, try it on a copy of the project first.
-2. Click **Resonite 1 - Build for Resonite**. This runs the build without the VRChat-only systems (no restriction proxy skeleton, contacts, shader effects, pump or restraints). It also adds the SDK's `ResoniteBipedAvatarDescriptor` with its viewpoint on the printed eyes; check its hand references in the Scene view.
-3. In Resonite, open *Session › Settings › Enable ResoniteLink* and note the port. In Unity, open *Resonite SDK › Open Resonite SDK Manager*, connect, untick *Convert Skybox*, and click *Send Current Scene*. Equip the avatar in Resonite.
-4. Back in the Basaultus window, enter the port and click **Resonite 3 - Add Basaultus systems in Resonite**. This adds:
-   - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*) and muscle jiggle bones
+2. In Resonite, open *Session › Settings › Enable ResoniteLink*.
+3. Click **Build, send and set up in Resonite**. In one click it:
+   - stops the SDK's *Realtime Mode*, including copies of it that keep running after its button says it is off (SDK 855d822)
+   - runs the build without the VRChat-only systems (no restriction proxy skeleton, contacts, shader effects or pump) and adds the SDK's avatar descriptor
+   - asks before it deletes older copies of him from the world, never touching one you're wearing
+   - opens a new link connection and sends only him, not the scene's camera and lights
+   - checks that every part arrived, then adds the systems below. Equip him when it says it's done.
+
+   Step by step instead: *Resonite 1 - Build for Resonite*; then in *Resonite SDK › Open Resonite SDK Manager* connect, untick *Convert Skybox*, *Send Current Scene*; then *Resonite 3*. Before sending a second time that way, close and reopen the SDK's connection: a reset converter reuses its IDs, and Resonite refuses them on the same connection. Leave *Realtime Mode* off.
+4. **Resonite 3 - Add Basaultus systems in Resonite** (part of the one click) picks the most complete, newest copy and refuses one with parts missing. It adds:
+   - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*) and muscle jiggle bones (real spring values, checked in a copy of Resonite's own simulation: `tools/jiggle_sim.py`)
    - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, handles and gear blend shapes) and toggles for the horns, the breathing gear and the handles
+   - **Jiggle ›** Firm / Normal / Bouncy / Off, changes how he bounces live
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
    - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters, exactly where its sleeve is; the mitts shrink your fingers into the balls.
    - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar

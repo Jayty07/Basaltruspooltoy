@@ -4,6 +4,7 @@
 //    mesh is skinned to the real skeleton), then a ResoniteBipedAvatarDescriptor for the Resonite Unity SDK if it's
 //    installed, with its viewpoint on the printed eyes.
 // 2. The Resonite SDK sends the scene (model, materials, skeleton, horns, gear, handles, jiggle bones).
+//    "Build, send and set up in Resonite" does 1-3 in one click, from a clean state every time (BasaultusResoniteSend.cs).
 // 3. "Add Basaultus systems in Resonite": connects to ResoniteLink, finds the avatar by name and adds what the SDK can't
 //    convert: Dynamic Bone Chains (tail, pecs, horns, muscle jiggle) and a Basaultus context menu (inflate levels,
 //    horns and gear toggles) driving the blend shapes and slots directly. Re-running replaces what it added.
@@ -40,34 +41,23 @@ namespace Basaultus.Pooltoy
             EditorGUILayout.LabelField("Resonite", EditorStyles.boldLabel);
             bool sdk = ResoniteDescriptorType() != null;
             EditorGUILayout.HelpBox(
-                "1. Build for Resonite (the build without the VRChat-only systems).\n" +
-                "2. In Resonite: Session > Settings > Enable ResoniteLink. In Unity: Resonite SDK > Open Resonite SDK Manager, connect, " +
-                "untick Convert Skybox, Send Current Scene. Equip the avatar in Resonite.\n" +
-                "3. Enter the port Resonite shows and click Add Basaultus systems in Resonite.\n" +
+                "In Resonite: Session > Settings > Enable ResoniteLink. Then click the big button: it builds him, replaces the old copy in the world, " +
+                "sends the new one, checks that every part arrived and adds his systems. Equip him in Resonite when it's done.\n" +
+                "Leave the SDK's Realtime Mode off: it breaks the link during a build (the buttons here stop it).\n" +
                 (sdk ? "Resonite Unity SDK: found." : "Resonite Unity SDK: not installed (Window > Package Manager > + > Add package from git URL)."),
                 MessageType.None);
             using (new EditorGUI.DisabledScope(avatar == null || body == null))
             {
-                if (GUILayout.Button("Resonite 1 - Build for Resonite"))
-                {
-                    try { BuildForResonite(avatar, body, opt); }
-                    catch (Exception e)
-                    {
-                        Debug.LogException(e);
-                        EditorUtility.DisplayDialog("Basaultus", "Build for Resonite failed: " + e.Message + "\n\nSee " + BuildLogPath, "OK");
-                    }
-                    GUIUtility.ExitGUI();
-                }
                 int port = EditorPrefs.GetInt("Basaultus.ResonitePort", 0);
-                int np = EditorGUILayout.IntField(new GUIContent("ResoniteLink port", "The number Resonite shows under Session > Settings after Enable ResoniteLink."), port);
+                int np = EditorGUILayout.IntField(new GUIContent("ResoniteLink port", "The number Resonite shows under Session > Settings after Enable ResoniteLink. The big button finds it by itself when only one world has it on."), port);
                 if (np != port) EditorPrefs.SetInt("Basaultus.ResonitePort", np);
                 string defName = avatar != null ? avatar.gameObject.name : "";
                 string an = EditorPrefs.GetString("Basaultus.ResoniteAvatarName", "");
                 string nn = EditorGUILayout.TextField(new GUIContent("Avatar name in Resonite", "The avatar's slot name in Resonite. Leave empty to use the name of the avatar in this scene."), an);
                 if (nn != an) EditorPrefs.SetString("Basaultus.ResoniteAvatarName", nn);
-                opt.resoniteGravity = EditorGUILayout.Slider(new GUIContent("Jiggle gravity (m/s²)",
-                    "How hard gravity pulls the muscles, pecs and tail in Resonite (9.81 = Earth). Higher feels heavier and floppier; " +
-                    "the horns always float. Applied by 'Add Basaultus systems in Resonite'."), opt.resoniteGravity, 0f, 30f);
+                opt.resoniteGravity = EditorGUILayout.Slider(new GUIContent("Jiggle weight (sag)",
+                    "How much the pecs, muscles and tail sag at rest in Resonite (9.81 = a little, natural; higher sags more; 0 = none). The horns always float. " +
+                    "How long everything bounces is in Resonite's own menu: Basaultus > Jiggle."), opt.resoniteGravity, 0f, 30f);
                 opt.restrainite = EditorGUILayout.Toggle(new GUIContent("Restrainite switches",
                     "For wearers who have the Restrainite mod: a locked arm binder or ball mitts also block switching avatar and opening the dash, the mitts " +
                     "block grabbing, and Restraints > Full lockout blocks the context menu too. Does nothing without the mod, and only what you allow in " +
@@ -85,6 +75,31 @@ namespace Basaultus.Pooltoy
                     "Resizes the avatar in Resonite to this height (top of the head), every time you click a Resonite button below. 0 = leave its size alone. " +
                     "Basaultus is about 2.7 m at his own size; around 1.8 m is human height."), h);
                 if (!Mathf.Approximately(nh, h)) EditorPrefs.SetFloat("Basaultus.ResoniteHeight", Mathf.Max(0f, nh));
+                using (new EditorGUI.DisabledScope(!sdk))
+                    if (GUILayout.Button(new GUIContent("Build, send and set up in Resonite", "Everything in one click. Asks before it deletes an older copy of him from the world."), GUILayout.Height(34)))
+                    {
+                        try { SendToResonite(avatar, body, np, string.IsNullOrWhiteSpace(nn) ? defName : nn.Trim(), opt); }
+                        catch (Exception e)
+                        {
+                            RLog("FAILED: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace);
+                            Debug.LogException(e);
+                            EditorUtility.DisplayDialog("Basaultus", "Sending to Resonite stopped: " + e.Message + "\n\nDetails: " + ResoniteLogPath, "OK");
+                        }
+                        finally { EditorUtility.ClearProgressBar(); }
+                        GUIUtility.ExitGUI();
+                    }
+                EditorGUILayout.LabelField("Or step by step", EditorStyles.miniBoldLabel);
+                if (GUILayout.Button("Resonite 1 - Build for Resonite"))
+                {
+                    try { BuildForResonite(avatar, body, opt); }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(e);
+                        EditorUtility.DisplayDialog("Basaultus", "Build for Resonite failed: " + e.Message + "\n\nSee " + BuildLogPath, "OK");
+                    }
+                    GUIUtility.ExitGUI();
+                }
+                EditorGUILayout.LabelField("Resonite 2 - in the Resonite SDK window: connect, then Send Current Scene", EditorStyles.miniLabel);
                 using (new EditorGUI.DisabledScope(np <= 0))
                 {
                     using (new EditorGUI.DisabledScope(nh <= 0f))
@@ -120,6 +135,8 @@ namespace Basaultus.Pooltoy
         // ============================================================================================ 1. build for Resonite
         public static void BuildForResonite(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
         {
+            int live = StopSdkRealtime();
+            if (live > 0) Debug.Log("[Basaultus] Stopped the Resonite SDK's Realtime Mode: it breaks the link while a build runs.");
             var r = o.Clone();
             // VRChat-only systems off: no proxy skeleton (constraints don't convert), no contacts/shader/animator tricks
             r.restrictArms = r.restrictLegs = r.restrictHead = false;
@@ -171,9 +188,10 @@ namespace Basaultus.Pooltoy
             public List<RNode> children = new List<RNode>();
         }
 
-        public static void AddSystemsInResonite(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, int port, string avatarName, Options o)
+        public static void AddSystemsInResonite(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, int port, string avatarName, Options o, string justSent = null)
         {
-            File.WriteAllText(ResoniteLogPath, $"Basaultus -> Resonite {DateTime.Now:yyyy-MM-dd HH:mm:ss}  port {port}  avatar '{avatarName}'\n");
+            if (justSent == null) File.WriteAllText(ResoniteLogPath, $"Basaultus -> Resonite {DateTime.Now:yyyy-MM-dd HH:mm:ss}  port {port}  avatar '{avatarName}'\n");
+            string note = "";
             using (var link = new ResoLink())
             {
                 Progress("connecting", 0.02f);
@@ -182,9 +200,29 @@ namespace Basaultus.Pooltoy
                 RLog($"connected: Resonite {Str(sess, "resoniteVersion")}, ResoniteLink {Str(sess, "resoniteLinkVersion")}");
 
                 Progress("finding the avatar", 0.06f);
-                string avId = FindSlot(link, avatarName);
-                if (avId == null) throw new Exception($"No slot named '{avatarName}' in the Resonite world. Send the avatar with the Resonite SDK first, or type its name in 'Avatar name in Resonite'.");
-                var av = LoadTree(link, avId);
+                RNode av; HashSet<string> missing;
+                if (justSent != null)
+                {
+                    av = LoadTree(link, justSent);
+                    missing = BuiltParts(desc.transform); missing.ExceptWith(NamesIn(av));
+                }
+                else
+                {
+                    var best = BestCopy(link, avatarName, desc.transform, out missing);
+                    if (best == null) throw new Exception($"No slot named '{avatarName}' in the Resonite world. Click 'Build, send and set up in Resonite', or type its name in 'Avatar name in Resonite'.");
+                    av = best.tree;
+                }
+                string avId = av.id;
+                int parts = BuiltParts(desc.transform).Count;
+                if (parts == 0) throw new Exception("The avatar in this Unity scene has no Basaultus parts on it yet. Click 'Build, send and set up in Resonite'.");
+                if (missing.Count > 0)
+                {
+                    RLog($"missing {missing.Count} of {parts} built parts: {string.Join(", ", missing.OrderBy(n => n).Take(40))}");
+                    if (missing.Count * 4 > parts)
+                        throw new Exception($"The copy of him in Resonite is incomplete: {missing.Count} of {parts} parts from the build aren't on it, so nothing was added.\n\n" +
+                            "Click 'Build, send and set up in Resonite' to send a fresh one.");
+                    note = $"\n\n{missing.Count} of {parts} parts didn't arrive ({string.Join(", ", missing.OrderBy(n => n).Take(4))}{(missing.Count > 4 ? ", ..." : "")}). Send him again if something looks wrong.";
+                }
                 var byName = new Dictionary<string, List<RNode>>();
                 void Index(RNode n) { if (n.name != null) { if (!byName.TryGetValue(n.name, out var l)) byName[n.name] = l = new List<RNode>(); l.Add(n); } foreach (var c in n.children) Index(c); }
                 Index(av);
@@ -203,7 +241,7 @@ namespace Basaultus.Pooltoy
 
                 // ---- physics
                 int made = 0, i = 0;
-                reportedChains.Clear();
+                reportedChains.Clear(); madeChains.Clear();
                 string dbcType = link.ResolveType("DynamicBoneChain");
                 foreach (var (node, p) in chains)
                 {
@@ -217,8 +255,8 @@ namespace Basaultus.Pooltoy
                 BuildResoniteMenu(link, av, Find, desc, body, o);
                 RLog("DONE");
             }
-            EditorUtility.DisplayDialog("Basaultus", "Systems added in Resonite. Equip (or re-equip) the avatar there and open your context menu: " +
-                "there's a Basaultus item with the inflation levels and toggles.\n\nDetails: " + ResoniteLogPath, "OK");
+            EditorUtility.DisplayDialog("Basaultus", (justSent != null ? "Built, sent and set up in Resonite. Equip him there" : "Systems added in Resonite. Equip (or re-equip) the avatar there") +
+                " and open your context menu: there's a Basaultus item with the inflation levels and toggles." + note + "\n\nDetails: " + ResoniteLogPath, "OK");
         }
 
         // ---- size: measure the head's height in the avatar's own space (slot transforms from ResoniteLink), compare with
@@ -226,63 +264,94 @@ namespace Basaultus.Pooltoy
         public static void ResizeInResonite(VRCAvatarDescriptor desc, SkinnedMeshRenderer body, int port, string avatarName, float target)
         {
             File.WriteAllText(ResoniteLogPath, $"Basaultus -> Resonite resize {DateTime.Now:yyyy-MM-dd HH:mm:ss}  port {port}  avatar '{avatarName}'  height {target} m\n");
+            int changed = 0, same = 0, unmeasured = 0;
             using (var link = new ResoLink())
             {
                 Progress("connecting", 0.1f);
                 link.Connect(port);
                 Progress("finding the avatar", 0.3f);
-                string avId = FindSlot(link, avatarName);
-                if (avId == null) throw new Exception($"No slot named '{avatarName}' in the Resonite world.");
-                Resize(link, LoadTree(link, avId), desc, body, target);
+                var ids = FindCopies(link, new[] { avatarName }).Select(c => c.id).ToList();
+                if (ids.Count == 0) { string one = FindSlot(link, avatarName); if (one != null) ids.Add(one); }
+                if (ids.Count == 0) throw new Exception($"No slot named '{avatarName}' in the Resonite world.");
+                foreach (var id in ids)
+                {
+                    float was = Resize(link, LoadTree(link, id), desc, body, target);
+                    if (was <= 0f) unmeasured++; else if (Mathf.Abs(was - target) < 0.005f * target) same++; else changed++;
+                }
             }
-            EditorUtility.DisplayDialog("Basaultus", $"Resized to {target:0.##} m. If you're wearing the avatar, take it off and put it back on " +
-                "(or run the Avatar Creator again) so Resonite re-measures it.\n\nDetails: " + ResoniteLogPath, "OK");
+            string say = changed > 0 ? $"Resized to {target:0.##} m{(changed > 1 ? $" ({changed} copies)" : "")}. If you're wearing him, take him off and put him back on so Resonite measures him again."
+                       : same > 0 ? $"He's already {target:0.##} m tall, so nothing changed. Type another height in 'Height in Resonite' to change it."
+                       : "Couldn't measure him in Resonite, so his size wasn't changed.";
+            EditorUtility.DisplayDialog("Basaultus", say + "\n\nThis button only changes his size. To update the avatar itself, click 'Build, send and set up in Resonite'.\n\nDetails: " + ResoniteLogPath, "OK");
         }
 
-        static void Resize(ResoLink link, RNode av, VRCAvatarDescriptor desc, SkinnedMeshRenderer body, float target)
+        // returns the height he had before, or 0 if it couldn't be measured
+        static float Resize(ResoLink link, RNode av, VRCAvatarDescriptor desc, SkinnedMeshRenderer body, float target)
         {
             var anim = desc.GetComponent<Animator>();
             var head = anim != null && anim.isHuman ? HumanBone(anim, HumanBodyBones.Head) : null;
-            if (head == null) { RLog("resize skipped: no humanoid head in Unity"); return; }
+            if (head == null) { RLog("resize skipped: no humanoid head in Unity"); return 0f; }
             // Unity: head height and full height (top of the body mesh) in the avatar's own space
             var root = desc.transform;
             float hU = root.InverseTransformPoint(head.position).y;
             float topU = body != null ? root.InverseTransformPoint(body.bounds.max).y : hU * 1.25f;
-            if (hU <= 1e-4f || topU <= 1e-4f) { RLog("resize skipped: couldn't measure the Unity avatar"); return; }
+            if (hU <= 1e-4f || topU <= 1e-4f) { RLog("resize skipped: couldn't measure the Unity avatar"); return 0f; }
             // Resonite: walk from the avatar root to the head slot multiplying local transforms
             RNode FindN(RNode n, string name) { if (n.name == name) return n; foreach (var c in n.children) { var r = FindN(c, name); if (r != null) return r; } return null; }
             var hn = FindN(av, head.name);
-            if (hn == null) { RLog($"resize skipped: no slot '{head.name}' under the avatar"); return; }
+            if (hn == null) { RLog($"resize skipped: no slot '{head.name}' under the avatar"); return 0f; }
             var chain = new List<RNode>();
             for (var n = hn; n != null && n != av; n = n.parent) chain.Add(n);
             chain.Reverse();
             var m = Matrix4x4.identity;
             foreach (var n in chain) m = m * Matrix4x4.TRS(n.pos, n.rot, n.scl);
             float hR = m.MultiplyPoint3x4(Vector3.zero).y;
-            if (hR <= 1e-5f) { RLog($"resize skipped: head height in Resonite measured {hR}"); return; }
+            if (hR <= 1e-5f) { RLog($"resize skipped: head height in Resonite measured {hR}"); return 0f; }
             float fullR = hR * topU / hU;                       // full height at scale 1, in the avatar's own space
             float k = target / fullR;
             RLog($"size: head {hR:0.###} m in Resonite (Unity {hU:0.###}), full height {fullR * av.scl.y:0.##} m now -> {target:0.##} m, root scale {av.scl.y:0.####} -> {k:0.####}");
             link.Op(J("$type", "updateSlot", "data", J("id", av.id, "scale", J("$type", "float3", "value", J("x", k, "y", k, "z", k)))), $"resize avatar to {target:0.##} m");
+            float before = fullR * av.scl.y;
             av.scl = Vector3.one * k;
+            return before;
         }
 
-        // physics presets (Resonite DynamicBoneChain: lower Damping = longer wobble, higher Stiffness = less swing)
-        struct BoneFeel { public float inertia, force, damping, elasticity, stiffness; public bool grab; public string what; }
+        // How each part moves, in terms you can picture. Resonite's DynamicBoneChain works in real units (read in FrooxEngine's
+        // DynamicBoneChain.Simulate, simulated in tools/jiggle_sim.py): Elasticity is a spring in 1/s² (its default is 100), Damping is in 1/s
+        // (default 5). VRChat's 0..1 numbers there mean no spring at all: parts hang limp or drift and never bounce.
+        //   Elasticity   = (2 pi hz)²                       Damping   = 2 damping (2 pi hz)
+        //   InertiaForce = Damping (1 - carry)              cancels the drag of moving at a steady speed: only starts, stops and turns swing him
+        //   Stiffness    = 1 - sin(swing / 2)               the furthest a segment can lean from its rest direction
+        //   Gravity      = just enough to lean by `lean` at rest, 9.81 at most
+        struct BoneFeel
+        {
+            public float hz;         // bounces per second
+            public float damping;    // 0 = rings forever, 1 = no bounce at all (0.08: about 4 bounces)
+            public float swing;      // furthest swing, degrees
+            public float carry;      // 0..1, how much of the body's movement the part simply follows
+            public float lean;       // sag at rest, degrees
+            public bool grab, hangs; // hangs: a drip, free to swing right down
+            public string what;
+            public float Elasticity { get { float w = 2f * Mathf.PI * hz; return w * w; } }
+            public float Damping => 4f * Mathf.PI * hz * damping;
+            public float InertiaForce => Damping * (1f - carry);
+            public float Stiffness => hangs ? 0.05f : 1f - Mathf.Sin(0.5f * swing * Mathf.Deg2Rad);
+            public float Gravity(float segment, float slider) => (hangs ? 9.81f : Mathf.Min(9.81f, Elasticity * segment * Mathf.Tan(lean * Mathf.Deg2Rad))) * slider / 9.81f;
+        }
 
         static List<(RNode node, BoneFeel feel)> PhysicsChains(Dictionary<string, List<RNode>> byName, Options o)
         {
             var list = new List<(RNode, BoneFeel)>();
             void Add(string name, BoneFeel f) { if (byName.TryGetValue(name, out var l)) list.Add((l[0], f)); else RLog($"  (no slot '{name}': skipped)"); }
             float w = Mathf.Clamp01(o.hornWobble);
-            var horn = new BoneFeel { inertia = 0.2f, force = 1f, damping = Mathf.Lerp(0.12f, 0.02f, w), elasticity = Mathf.Lerp(0.12f, 0.03f, w), stiffness = Mathf.Lerp(0.2f, 0.04f, w), grab = true, what = "horn" };
+            // air-filled horns: slow, and the wobble runs along them for a long time; they float, so no sag
+            var horn = new BoneFeel { hz = Mathf.Lerp(1.9f, 1.2f, w), damping = Mathf.Lerp(0.4f, 0.13f, w), swing = 20f, carry = 0.3f, lean = 0f, grab = true, what = "horn" };
             if (o.hornsSpikes) foreach (var n in new[] { "BAS_HornL", "BAS_HornR" }) Add(n, horn);
-            Add("spine.006", new BoneFeel { inertia = 0.4f, force = 1f, damping = 0.2f, elasticity = 0.2f, stiffness = 0.5f, grab = true, what = "tail" });
-            foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { inertia = 0.25f, force = 1f, damping = 0.12f, elasticity = 0.15f, stiffness = 0.12f, grab = true, what = "pec" });
+            Add("spine.006", new BoneFeel { hz = 0.9f, damping = 0.3f, swing = 22f, carry = 0.3f, lean = 6f, grab = true, what = "tail" });
+            foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { hz = 1.9f, damping = 0.075f, swing = 28f, carry = 0.2f, lean = 6f, grab = true, what = "pec" });
             if (o.muscleJiggle)
             {
-                // loose and wobbly: low stiffness and inertia, so the muscles swing and bounce with gravity
-                var jig = new BoneFeel { inertia = 0.3f, force = 1f, damping = 0.2f, elasticity = 0.3f, stiffness = 0.1f, grab = false, what = "muscle" };
+                var jig = new BoneFeel { hz = 2.5f, damping = 0.085f, swing = 24f, carry = 0.2f, lean = 4f, grab = false, what = "muscle" };
                 foreach (var kv in byName)
                     if (kv.Key.StartsWith("BAS_Jiggle_") && !kv.Key.EndsWith("_Tip") && kv.Value[0].children.Any(c => c.name != null && c.name.EndsWith("_Tip")))
                         list.Add((kv.Value[0], jig));
@@ -290,34 +359,48 @@ namespace Basaultus.Pooltoy
             return list;
         }
 
+        // average length of the chain's segments in the world (m): sag depends on it, bounce speed doesn't
+        static float SegmentLength(RNode node)
+        {
+            float scale = 1f, sum = 0f; int n = 0;
+            for (var a = node; a != null; a = a.parent) scale *= Mathf.Abs(a.scl.y);
+            for (var b = node; b.children.Count > 0 && n < 40; b = b.children[0], n++) { sum += b.children[0].pos.magnitude * scale; scale *= Mathf.Abs(b.children[0].scl.y); }
+            return n > 0 ? sum / n : 0.2f;
+        }
+
+        // this run's chains, for the in-game Jiggle menu
+        static readonly List<(string id, BoneFeel feel)> madeChains = new List<(string, BoneFeel)>();
         static readonly HashSet<string> reportedChains = new HashSet<string>();
         static bool AddBoneChain(ResoLink link, string dbcType, RNode node, BoneFeel f, float gravity)
         {
             var def = link.Def(dbcType);
             var m = new JObj();
             void F(string name, string kind, object v) { if (def.HasMember(name)) m.Set(name, J("$type", kind, "value", v)); }
-            F("Inertia", "float", f.inertia); F("InertiaForce", "float", f.force); F("Damping", "float", f.damping);
-            F("Elasticity", "float", f.elasticity); F("Stiffness", "float", f.stiffness); F("IsGrabbable", "bool", f.grab);
+            float seg = SegmentLength(node), g = f.Gravity(seg, gravity);
+            F("Inertia", "float", f.carry); F("InertiaForce", "float", f.InertiaForce); F("Damping", "float", f.Damping);
+            F("Elasticity", "float", f.Elasticity); F("Stiffness", "float", f.Stiffness); F("IsGrabbable", "bool", f.grab);
+            F("SimulateTerminalBones", "bool", false);                         // every chain here ends in a tip of its own
             // these bones sit inside (or right against) the body: colliding with your own body/head shoves them around
             F("CollideWithOwnBody", "bool", false); F("CollideWithHead", "bool", false); F("CollideWithBody", "bool", false);
             if (f.what == "muscle" || f.what == "pec")
             {
-                F("SimulateTerminalBones", "bool", true);
                 F("DynamicPlayerCollision", "bool", false);
                 F("CollideWithLeftHand", "bool", false); F("CollideWithRightHand", "bool", false);
                 F("BaseBoneRadius", "float", 0.01f);
             }
-            if (def.HasMember("Gravity"))                                     // Resonite's default is (nearly) none: set it, down
+            if (def.HasMember("Gravity"))                                     // Resonite's default is none: set it, down
             {
-                float g = f.what == "horn" ? 0f : gravity;                     // the horns float
                 string gt = Str(Get(def.Members["Gravity"], "valueType"), "type") ?? "";
                 if (gt.Contains("float3")) m.Set("Gravity", J("$type", "float3", "value", J("x", 0f, "y", -g, "z", 0f)));
                 else if (gt.Contains("float") || gt.Contains("Single")) m.Set("Gravity", J("$type", "float", "value", g));
                 else RLog($"  Gravity member type {gt}: left at default");
             }
+            for (var b = node; b.children.Count > 0; b = b.children[0])
+                if (b.children.Count > 1) RLog($"  note: {b.name} has {b.children.Count} children ({string.Join(", ", b.children.Select(c => c.name))}); Resonite only turns a bone that has one");
             string cid = link.NewId("dbc");
             if (!link.Op(J("$type", "addComponent", "containerSlotId", node.id, "data", J("id", cid, "componentType", dbcType, "members", m)), $"Dynamic Bone Chain ({f.what}) on {node.name}"))
                 return false;
+            madeChains.Add((cid, f));
             // "Setup From Children" fills the bone list from the chain under this slot
             var method = def.Method("SetupFromChildren");
             if (method == null) { RLog("  no SetupFromChildren method on DynamicBoneChain; methods: " + string.Join(", ", def.MethodNames())); return true; }
@@ -333,8 +416,8 @@ namespace Basaultus.Pooltoy
             {
                 var cm = Get(link.Component(cid), "members");
                 string Show(string k) { var v = Get(cm, k); return v == null ? "-" : ToJson(Get(v, "value") ?? Get(v, "elements") ?? v); }
-                RLog($"  {f.what} chain now: Gravity {Show("Gravity")}, GravitySpace {Show("GravitySpace")}, UseUserGravityDirection {Show("UseUserGravityDirection")}, " +
-                     $"SimulationSpace {Show("SimulationSpace")}, Inertia {Show("Inertia")}, Elasticity {Show("Elasticity")}, Stiffness {Show("Stiffness")}");
+                RLog($"  {f.what} chain now: {f.hz:0.##} bounces/s, segments {seg:0.###} m, Elasticity {Show("Elasticity")}, Damping {Show("Damping")}, Stiffness {Show("Stiffness")}, " +
+                     $"Inertia {Show("Inertia")}, InertiaForce {Show("InertiaForce")}, Gravity {Show("Gravity")}, bones {(Get(cm, "Bones", "elements") as List<object>)?.Count.ToString() ?? "?"}");
             }
             return true;
         }
