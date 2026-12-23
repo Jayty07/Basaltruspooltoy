@@ -5,7 +5,7 @@
 //    installed, with its viewpoint on the printed eyes.
 // 2. The Resonite SDK sends the scene (model, materials, skeleton, horns, gear, handles, jiggle bones).
 // 3. "Add Basaultus systems in Resonite": connects to ResoniteLink, finds the avatar by name and adds what the SDK can't
-//    convert: Dynamic Bone Chains (tail, pecs, horns, spikes, muscle jiggle) and a Basaultus context menu (inflate levels,
+//    convert: Dynamic Bone Chains (tail, pecs, horns, muscle jiggle) and a Basaultus context menu (inflate levels,
 //    horns and gear toggles) driving the blend shapes and slots directly. Re-running replaces what it added.
 // Every component type and member is checked against Resonite's own definitions (ResoniteLink reflection) before use,
 // and every step goes to Logs/BasaultusResonite.log, so a mismatch is skipped and reported instead of breaking the build.
@@ -65,10 +65,8 @@ namespace Basaultus.Pooltoy
                 string an = EditorPrefs.GetString("Basaultus.ResoniteAvatarName", "");
                 string nn = EditorGUILayout.TextField(new GUIContent("Avatar name in Resonite", "The avatar's slot name in Resonite. Leave empty to use the name of the avatar in this scene."), an);
                 if (nn != an) EditorPrefs.SetString("Basaultus.ResoniteAvatarName", nn);
-                opt.resonitePortalFlip = EditorGUILayout.Toggle(new GUIContent("Flip limb portal cut",
-                    "If a limb portal in Resonite hides the body instead of the limb past the ring, tick this and add the systems again."), opt.resonitePortalFlip);
                 opt.resoniteGravity = EditorGUILayout.Slider(new GUIContent("Jiggle gravity (m/s²)",
-                    "How hard gravity pulls the muscles, pecs, tail and spikes in Resonite (9.81 = Earth). Higher feels heavier and floppier; " +
+                    "How hard gravity pulls the muscles, pecs and tail in Resonite (9.81 = Earth). Higher feels heavier and floppier; " +
                     "the horns always float. Applied by 'Add Basaultus systems in Resonite'."), opt.resoniteGravity, 0f, 30f);
                 opt.restrainite = EditorGUILayout.Toggle(new GUIContent("Restrainite switches",
                     "For wearers who have the Restrainite mod: a locked arm binder or ball mitts also block switching avatar and opening the dash, the mitts " +
@@ -131,6 +129,12 @@ namespace Basaultus.Pooltoy
             r.latexSkin = false; r.limbCreaks = false; r.noseSqueak = false; r.physBones = false; r.touchFollowsVisibleHands = false;
             r.handleGrab = false; r.uploadUpright = true; r.resoniteMode = true;
             Build(desc, body, r);
+            if (r.limbPortals)
+            {
+                SplitPastCuts(body, "Body");
+                SplitPastCuts(desc.transform.Find(Prefix + "Handles")?.GetComponent<SkinnedMeshRenderer>(), "Handles");
+                AssetDatabase.SaveAssets();
+            }
             AddResoniteDescriptor(desc);
             Debug.Log("[Basaultus] Built for Resonite. Send it with the Resonite SDK, then click 'Add Basaultus systems in Resonite'.");
         }
@@ -272,9 +276,7 @@ namespace Basaultus.Pooltoy
             void Add(string name, BoneFeel f) { if (byName.TryGetValue(name, out var l)) list.Add((l[0], f)); else RLog($"  (no slot '{name}': skipped)"); }
             float w = Mathf.Clamp01(o.hornWobble);
             var horn = new BoneFeel { inertia = 0.2f, force = 1f, damping = Mathf.Lerp(0.12f, 0.02f, w), elasticity = Mathf.Lerp(0.12f, 0.03f, w), stiffness = Mathf.Lerp(0.2f, 0.04f, w), grab = true, what = "horn" };
-            var spur = new BoneFeel { inertia = 0.3f, force = 1f, damping = 0.15f, elasticity = 0.15f, stiffness = 0.3f, grab = true, what = "spike" };
             if (o.hornsSpikes) foreach (var n in new[] { "BAS_HornL", "BAS_HornR" }) Add(n, horn);
-            if (o.hornsSpikes) foreach (var n in new[] { "BAS_ElbowL", "BAS_ElbowR", "BAS_KneeL", "BAS_KneeR" }) Add(n, spur);
             Add("spine.006", new BoneFeel { inertia = 0.4f, force = 1f, damping = 0.2f, elasticity = 0.2f, stiffness = 0.5f, grab = true, what = "tail" });
             foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { inertia = 0.25f, force = 1f, damping = 0.12f, elasticity = 0.15f, stiffness = 0.12f, grab = true, what = "pec" });
             if (o.muscleJiggle)
@@ -353,7 +355,7 @@ namespace Basaultus.Pooltoy
             string inflate = link.AddComponent(state, vfFloat, new JObj(), "Inflate value");
             string inflateField = link.MemberId(inflate, "Value");
             var toggles = new List<(string label, string slotName)>();
-            if (o.hornsSpikes) toggles.Add(("Horns & spikes", "BAS_HornsSpikes"));
+            if (o.hornsSpikes) toggles.Add(("Horns", "BAS_HornsSpikes"));
             if (o.breathingGear) toggles.Add(("Breathing gear", "BAS_DroneGear"));
             if (o.handles) toggles.Add(("Handles", "BAS_Handles"));
             var boolFields = new List<(string label, string field, string slotName)>();
@@ -368,9 +370,10 @@ namespace Basaultus.Pooltoy
             // ---- drivers: inflation -> blend shapes, toggles -> slot active
             if (inflateField != null)
             {
-                var targets = new List<(string what, string slot)> { ("body", body != null ? body.gameObject.name : null), ("horns & spikes", "BAS_HornsSpikes"),
+                var targets = new List<(string what, string slot)> { ("body", body != null ? body.gameObject.name : null), ("horns", "BAS_HornsSpikes"),
                                                                      ("handles", "BAS_Handles"), ("breathing gear", "BAS_DroneGear") };
                 foreach (var lp in LimbPortals) targets.Add(("portal ring " + lp.name, "BAS_Portal" + lp.name));
+                foreach (var limb in SplitOrder) foreach (var kind in new[] { "Body", "Handles" }) targets.Add(($"{kind.ToLowerInvariant()} past {limb}", SplitName(limb, kind)));
                 targets.Add(("robot legs", "BAS_RobotLegs")); targets.Add(("robot arms", "BAS_RobotArms")); targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
                 foreach (var (what, sn) in targets)
                 {

@@ -1,11 +1,10 @@
-// Basaultus pooltoy - inflated dragon horns, elbow / knee spikes, and inflated jiggle on the big muscles.
+// Basaultus pooltoy - inflated dragon horns, and inflated jiggle on the big muscles.
 //
-// Horns + spikes: one skinned mesh of inflated tubes (seamed segments, round domed tips). Each piece carries on into the
-//                 body and is closed there, so its edge is never visible. An "Inflated" blend shape moves the spikes out with
-//                 the body (knee spikes swing outward) so the swelling muscles don't swallow them. Every piece hangs on its own short bone chain with
-//                 a PhysBone: the horns wobble with a lot of momentum and take a long time to settle; the spikes are firmer.
-//                 Horns follow the visible head (hidden in first person with it); spikes follow the visible forearms / shins
-//                 and ride out with the inflation.
+// Horns:          one skinned mesh of inflated tubes (seamed segments, round domed tips). Each horn carries on into the head
+//                 and is closed there, so its edge is never visible. Each hangs on its own short bone chain with a PhysBone:
+//                 they wobble with a lot of momentum and take a long time to settle. They follow the visible head (hidden in
+//                 first person with it). The builder also takes limb pieces (horn = false: firmer, riding out with the
+//                 inflation); the elbow and knee spikes that used it were removed.
 // Muscle jiggle:  a copy of the body mesh where part of each big muscle's weight moves from its limb bone to a jiggle bone
 //                 pivoting just under the muscle. Only vertices mostly on that limb bone, on the muscle's side and close to it
 //                 take part, so joints and the torso never get pulled along. PhysBones (one per limb bone) make them bounce.
@@ -174,7 +173,7 @@ namespace Basaultus.Pooltoy
             smr.bones = smr.bones.Take(n).ToArray();
         }
 
-        // ------------------------------------------------------------------------------------------------ horns + spikes
+        // ------------------------------------------------------------------------------------------------ horns
         static SkinnedMeshRenderer BuildInflatables(Transform root, Transform sys, Dictionary<Transform, Transform> proxies,
                                                     Vector3 right, Vector3 up, Vector3 fwd, float s, float xs,
                                                     List<(Transform t, Vector3 l0, Vector3 l1)> movers, float hornWobble)
@@ -195,7 +194,7 @@ namespace Basaultus.Pooltoy
             foreach (var pc in InflatedPieces)
             {
                 var orig = FindDeep(root, pc.bone);
-                if (orig == null) { Debug.LogWarning($"[Basaultus] Horns / spikes: bone {pc.bone} not found, skipping {pc.name}."); continue; }
+                if (orig == null) { Debug.LogWarning($"[Basaultus] Horns: bone {pc.bone} not found, skipping {pc.name}."); continue; }
                 var parent = proxies.TryGetValue(orig, out var px) ? px : orig;
                 var boneL2W = orig.localToWorldMatrix;           // rest pose of the bone (the proxy shares its local space)
                 int n = pc.path.Length, b0 = pc.baseIndex;
@@ -213,7 +212,7 @@ namespace Basaultus.Pooltoy
                     return bl[n - 1];
                 }
 
-                // a mount at the surface base (spikes: animated outward with the inflation; never part of a PhysBone), then
+                // a mount at the surface base (never part of a PhysBone), then
                 // the bone chain from the base (chain root) to the tip. Mount and chain share one rotation.
                 int k = pc.horn ? 5 : 3;
                 var hr = Quaternion.Inverse(orig.rotation) * root.rotation;
@@ -238,8 +237,7 @@ namespace Basaultus.Pooltoy
                 var ic = new int[k + 1];
                 for (int c = 0; c <= k; c++) ic[c] = BoneIndex(chain[c], boneL2W * Matrix4x4.TRS(chainL[c], hr, Vector3.one));
 
-                // spikes ride out with the inflation through the mesh's "Inflated" blend shape: to the inflated surface along
-                // their base normal, knee spikes swinging outward too, so the swelling muscles never swallow them
+                // where the piece goes when the body is fully inflated (the mesh's "Inflated" blend shape; horns stay put)
                 Vector3 Inflated(Vector3 p)
                 {
                     var d = p - pc.inflBase;

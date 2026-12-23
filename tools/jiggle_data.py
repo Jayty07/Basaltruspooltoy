@@ -115,8 +115,7 @@ def spike(kind, side):
     C, r = inflate_profile(C, 10.0, 3.8, ribs=3, rib_amp=0.1, power=1.15)
     return sink_base(C, r, n, 10.0) + (bone,)
 
-PIECES = [('HornL',) + horn(1), ('HornR',) + horn(-1), ('ElbowL',) + spike('Elbow', 1), ('ElbowR',) + spike('Elbow', -1),
-          ('KneeL',) + spike('Knee', 1), ('KneeR',) + spike('Knee', -1)]
+PIECES = [('HornL',) + horn(1), ('HornR',) + horn(-1)]      # the elbow and knee spikes (spike()) were removed on request
 BASE_INDEX = {p[0]: p[3] for p in PIECES}
 PIECES = [(p[0], p[1], p[2], p[4]) for p in PIECES]
 

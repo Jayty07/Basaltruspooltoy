@@ -5,7 +5,8 @@
 // VRChat: every vertex of the body (and of the horns / spikes mesh) carries its signed distance past each limb's cut plane,
 //         baked into UV2 (arms) and UV3 (legs) in the rest pose; the vinyl shader discards whatever lies past an active cut,
 //         per pixel, so the cut is a clean plane that follows the limb, inflated or not.
-// Resonite: the same rings; the cutting is done there by Resonite's own slicing material (BasaultusResoniteSystems.cs).
+// Resonite: the same rings; "Build for Resonite" splits the limbs off at the cuts into renderers of their own (SplitPastCuts), and
+// the toggle switches those off.
 // The rings follow the limb (skinned to the visible upper arm / thigh) and grow with the inflation ("Inflated" blend shape).
 // Cut planes measured on the model: tools/portal_data.py -> BasaultusPortalData.cs.
 using System.Collections.Generic;
@@ -290,6 +291,103 @@ namespace Basaultus.Pooltoy
             }
             mesh.SetUVs(2, uv2); mesh.SetUVs(3, uv3); mesh.SetUVs(4, uv4);
             EditorUtility.SetDirty(mesh);
+        }
+
+        // Resonite has no shader that can hide one limb (its slicing material cuts the whole body along an endless plane), so there
+        // the limbs past each cut become renderers of their own, children of the original one: hiding a limb is just switching its
+        // slot off. The forearm piece sits inside the shoulder piece, so a shoulder cut takes the whole arm along.
+        static readonly string[] SplitOrder = { "ShoulderL", "ShoulderR", "ArmL", "ArmR", "LegL", "LegR" };
+        static string SplitName(string limb, string kind) => Prefix + "Past" + limb + "_" + kind;
+
+        static int SplitPastCuts(SkinnedMeshRenderer smr, string kind)
+        {
+            if (smr == null || smr.sharedMesh == null) return 0;
+            var src = smr.sharedMesh; int nv = src.vertexCount;
+            var dist = new[] { new List<Vector2>(), new List<Vector2>(), new List<Vector2>() };
+            for (int c = 0; c < 3; c++) { src.GetUVs(2 + c, dist[c]); if (dist[c].Count != nv) return 0; }     // no cuts baked: nothing to split
+            // the piece each triangle belongs to: past the elbow or knee cut first, then the shoulder; -1 = stays
+            int Limb(string name) => System.Array.FindIndex(LimbPortals, p => p.name == name);
+            float Past(int v, int k) => k < 0 ? -1f : dist[k / 2][v][k % 2];
+            var order = new[] { "ArmL", "ArmR", "LegL", "LegR", "ShoulderL", "ShoulderR" }.Select(n => (name: n, k: Limb(n))).ToArray();
+            int ns = src.subMeshCount;
+            var main = new List<int>[ns]; var piece = order.ToDictionary(x => x.name, x => new List<int>[ns]);
+            for (int sm = 0; sm < ns; sm++)
+            {
+                main[sm] = new List<int>(); foreach (var x in order) piece[x.name][sm] = new List<int>();
+                var t = src.GetTriangles(sm);
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    var to = main[sm];
+                    foreach (var x in order)
+                        if (Past(t[i], x.k) + Past(t[i + 1], x.k) + Past(t[i + 2], x.k) > 0f) { to = piece[x.name][sm]; break; }
+                    to.Add(t[i]); to.Add(t[i + 1]); to.Add(t[i + 2]);
+                }
+            }
+            if (piece.Values.All(p => p.All(l => l.Count == 0))) return 0;
+
+            var made = new Dictionary<string, Transform>();
+            foreach (var limb in SplitOrder)
+            {
+                var tris = piece[limb];
+                if (tris.All(l => l.Count == 0)) continue;
+                var go = new GameObject(SplitName(limb, kind));
+                Undo.RegisterCreatedObjectUndo(go, "Limb piece");
+                go.transform.SetParent(limb.StartsWith("Arm") && made.TryGetValue("Shoulder" + limb.Substring(3), out var sh) ? sh : smr.transform, false);
+                made[limb] = go.transform;
+                var used = Enumerable.Range(0, ns).Where(k => tris[k].Count > 0).ToArray();
+                var mesh = SaveMesh(SubsetMesh(src, used.Select(k => tris[k]).ToArray()), SplitName(limb, kind));
+                var r = Undo.AddComponent<SkinnedMeshRenderer>(go);
+                r.rootBone = smr.rootBone; r.bones = smr.bones; r.sharedMesh = mesh;
+                var mats = smr.sharedMaterials;
+                r.sharedMaterials = used.Select(k => mats[Mathf.Min(k, mats.Length - 1)]).ToArray();
+                r.localBounds = smr.localBounds; r.updateWhenOffscreen = smr.updateWhenOffscreen;
+                for (int b = 0; b < mesh.blendShapeCount; b++) r.SetBlendShapeWeight(b, smr.GetBlendShapeWeight(b));
+            }
+            // what's left; the body's copy keeps its name, so Clean still puts the model's own mesh back
+            string keepName = src.name;
+            var rest = SaveMesh(SubsetMesh(src, main), Prefix + kind + "Main");
+            if (keepName.StartsWith(JiggleMeshPrefix)) { rest.name = keepName; EditorUtility.SetDirty(rest); }
+            Undo.RecordObject(smr, "Split limbs");
+            smr.sharedMesh = rest;
+            Step($"{kind}: {made.Count} limb pieces split off at the clamps");
+            return made.Count;
+        }
+
+        // a copy of the mesh with only these triangles (one list per submesh) and the vertices they use
+        static Mesh SubsetMesh(Mesh src, List<int>[] tris)
+        {
+            int nv = src.vertexCount;
+            var map = Enumerable.Repeat(-1, nv).ToArray(); var keep = new List<int>();
+            var nt = new int[tris.Length][];
+            for (int k = 0; k < tris.Length; k++)
+            {
+                nt[k] = new int[tris[k].Count];
+                for (int i = 0; i < nt[k].Length; i++)
+                {
+                    int v = tris[k][i];
+                    if (map[v] < 0) { map[v] = keep.Count; keep.Add(v); }
+                    nt[k][i] = map[v];
+                }
+            }
+            T[] Pick<T>(T[] a) { var r = new T[keep.Count]; for (int i = 0; i < r.Length; i++) r[i] = a[keep[i]]; return r; }
+            var m = new Mesh();
+            if (keep.Count > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            m.vertices = Pick(src.vertices);
+            var nrm = src.normals; if (nrm.Length == nv) m.normals = Pick(nrm);
+            var tan = src.tangents; if (tan.Length == nv) m.tangents = Pick(tan);
+            var uv = src.uv; if (uv.Length == nv) m.uv = Pick(uv);
+            m.boneWeights = Pick(src.boneWeights); m.bindposes = src.bindposes;
+            m.subMeshCount = nt.Length;
+            for (int k = 0; k < nt.Length; k++) m.SetTriangles(nt[k], k);
+            var dv = new Vector3[nv]; var dn = new Vector3[nv]; var dt = new Vector3[nv];
+            for (int b = 0; b < src.blendShapeCount; b++)
+                for (int f = 0; f < src.GetBlendShapeFrameCount(b); f++)
+                {
+                    src.GetBlendShapeFrameVertices(b, f, dv, dn, dt);
+                    m.AddBlendShapeFrame(src.GetBlendShapeName(b), src.GetBlendShapeFrameWeight(b, f), Pick(dv), Pick(dn), Pick(dt));
+                }
+            m.RecalculateBounds();
+            return m;
         }
 
         // the body needs its own mesh copy for the baked cuts (the same copy muscle jiggle uses; Clean restores the original)

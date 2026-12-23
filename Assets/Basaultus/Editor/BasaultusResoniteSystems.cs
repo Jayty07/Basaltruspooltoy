@@ -92,112 +92,40 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ limb portals
-        // Resonite has no custom shaders, but it has a slicing material: the body (and horns / spikes) get a PBS_SliceMetallic
-        // copy of their material, and a GenericSlicer on a slot riding each upper arm / thigh at the cut drives one of its slice
-        // planes. Off, the plane sits far down the limb so nothing is cut.
+        // "Build for Resonite" splits the body (and handles) at the clamps into pieces of their own (SplitPastCuts in
+        // BasaultusPortals.cs), so a portal just shows its clamp and hides its piece. The forearm piece sits inside the shoulder one.
         static void ResoPortals(ResoMenu m, VRCAvatarDescriptor desc, SkinnedMeshRenderer body, Options o)
         {
             var link = m.link;
-            var rings = LimbPortals.Select(p => (p, node: m.find(Prefix + "Portal" + p.name), go: desc.transform.Find(Prefix + "Portal" + p.name))).Where(x => x.node != null && x.go != null).ToList();
+            UndoOldSlicing(m, body);
+            var rings = LimbPortals.Select(p => (p, node: m.find(Prefix + "Portal" + p.name))).Where(x => x.node != null).ToList();
             if (rings.Count == 0) { RLog("limb portals: no rings in the avatar (tick 'Limb portals' and Build for Resonite again)"); return; }
-            string sliceType = link.ResolveRaw("[FrooxEngine]FrooxEngine.PBS_SliceMetallic"), slicerType = link.ResolveRaw("[FrooxEngine]FrooxEngine.GenericSlicer");
-            string drv3 = m.boolDriverFloat3;
-            if (sliceType == null || slicerType == null) return;
-
-            // persistent home for the slicing materials (re-runs keep and reuse them)
-            var matHome = m.av.children.FirstOrDefault(c => c.name == "BAS_ResoniteMaterials");
-            string home = matHome != null ? matHome.id : link.AddSlot(m.av.id, "BAS_ResoniteMaterials");
-
-            // the slicing copy of a renderer's first material (or the one it already has)
-            string SliceMaterial(string rendererSlot, string what)
+            if (!rings.Any(x => m.find(SplitName(x.p.name, "Body")) != null))
             {
-                var n = rendererSlot != null ? m.find(rendererSlot) : null;
-                var r = n?.comps.FirstOrDefault(c => c.type.EndsWith("SkinnedMeshRenderer")) ?? default;
-                if (r.id == null) { RLog($"  {what}: no renderer"); return null; }
-                var rd = link.Component(r.id);
-                var mats = Get(rd, "members", "Materials", "elements") as List<object>;
-                string cur = mats != null && mats.Count > 0 ? Str(mats[0], "targetId") : null;
-                if (cur == null) { RLog($"  {what}: no material"); return null; }
-                var curData = link.Component(cur);
-                if ((Str(curData, "componentType") ?? "").Contains("PBS_Slice")) { RLog($"  {what}: already slicing ({cur}), reused"); return cur; }
-                var def = link.Def(sliceType);
-                var mem = new JObj();
-                foreach (var name in new[] { "AlbedoColor", "AlbedoTexture", "NormalMap", "NormalScale", "MetallicMap", "Metallic", "Smoothness", "OcclusionMap",
-                                             "EmissiveColor", "EmissiveMap", "TextureScale", "TextureOffset" })
-                {
-                    if (!def.HasMember(name) || !(Get(curData, "members", name) is Dictionary<string, object> f)) continue;
-                    var copy = new Dictionary<string, object>(f); copy.Remove("id");
-                    mem.Set(name, copy);
-                }
-                var slicers = new List<object>();
-                for (int i = 0; i < LimbPortals.Length; i++)
-                    slicers.Add(J("$type", "syncObject", "members", J("Position", J("$type", "float3", "value", J("x", 0f, "y", -100000f, "z", 0f)),
-                                                                     "Normal", J("$type", "float3", "value", J("x", 0f, "y", -1f, "z", 0f)))));
-                mem.Set("Slicers", J("$type", "list", "elements", slicers));
-                // the cut edge hides under the steel end plate: dark, no glow
-                if (def.HasMember("EdgeEmissiveColor")) mem.Set("EdgeEmissiveColor", J("$type", "colorX", "value", J("r", 0f, "g", 0f, "b", 0f, "a", 1f, "profile", "sRGB")));
-                if (def.HasMember("EdgeColor")) mem.Set("EdgeColor", J("$type", "colorX", "value", J("r", 0.2f, "g", 0.2f, "b", 0.22f, "a", 1f, "profile", "sRGB")));
-                string sm = link.AddComponent(home, sliceType, mem, what + " slicing material");
-                if (sm == null) return null;
-                var els = new List<object>();
-                for (int i = 0; i < mats.Count; i++) els.Add(Ref(i == 0 ? sm : Str(mats[i], "targetId")));
-                link.Op(J("$type", "updateComponent", "data", J("id", r.id, "members", J("Materials", J("$type", "list", "elements", els)))), what + " uses the slicing material");
-                return sm;
+                RLog("limb portals: SKIPPED. This avatar was sent before its limbs were split off. Click 'Resonite 1 - Build for Resonite', send it again, then add the systems again.");
+                Debug.LogWarning("[Basaultus] Limb portals skipped: click 'Resonite 1 - Build for Resonite', send the avatar again with the Resonite SDK, then add the systems again.");
+                return;
             }
-            var sliced = new List<string>();
-            foreach (var (slot, what) in new[] { (body != null ? body.gameObject.name : null, "body"), (Prefix + "HornsSpikes", "horns & spikes") })
-            {
-                string sm = SliceMaterial(slot, what);
-                if (sm != null) sliced.Add(sm);
-            }
-            if (sliced.Count == 0) return;
-            // the slice planes' field ids, per material
-            var planes = sliced.Select(id => Get(link.Component(id), "members", "Slicers", "elements") as List<object> ?? new List<object>()).ToList();
+            // the pieces wear the very material the body does, so the latex skin swap reaches them too
+            string bodyMat = FirstMaterial(link, m.find(body != null ? body.gameObject.name : ""));
 
             string pmenu = m.Submenu(m.menu, "Limb portals", new Color(0.52f, 0.53f, 0.57f));
             var limbOn = new Dictionary<string, string>();
-            foreach (var (p, node, go) in rings)
+            foreach (var (p, node) in rings)
             {
-                int i = Array.IndexOf(LimbPortals, p);
-                var ringSmr = go.GetComponent<SkinnedMeshRenderer>();
-                var rc = node.comps.FirstOrDefault(c => c.type.EndsWith("SkinnedMeshRenderer"));
-                string boneSlot = rc.id != null ? Str((Get(link.Component(rc.id), "members", "Bones", "elements") as List<object>)?.FirstOrDefault(), "targetId") : null;
-                if (ringSmr == null || ringSmr.sharedMesh == null || boneSlot == null) { RLog($"  portal {p.name}: ring or bone missing"); continue; }
-                // the cut in the bone's own space (from the ring mesh's bind pose: valid whatever pose the scene is in now)
-                var root = desc.transform; var anim = desc.GetComponent<Animator>();
-                Frame(anim, root, out var fwd, out var up, out var s);
-                var right = Vector3.Cross(up, fwd).normalized; float xs = ModelXSign(root, right);
-                var bp = ringSmr.sharedMesh.bindposes[0];
-                var c = bp.MultiplyPoint3x4(go.transform.InverseTransformPoint(ModelPoint(root, right, up, fwd, s, xs, p.centre)));
-                var n = bp.MultiplyVector(go.transform.InverseTransformDirection(ModelDir(right, up, fwd, xs, p.normal))).normalized;
-                float boneScale = bp.MultiplyVector(go.transform.InverseTransformVector(up)).magnitude / Mathf.Max(up.magnitude, 1e-6f);   // bone units per metre
-                var far = c + n * (1000f * boneScale);
-                var ns = o.resonitePortalFlip ? -n : n;
-                var q = Quaternion.FromToRotation(Vector3.up, ns);
-                string sl = link.NewId("slicer");
-                link.Op(J("$type", "addSlot", "data", J("id", sl, "parent", Ref(boneSlot), "name", J("$type", "string", "value", "BAS_Slicer" + p.name),
-                    "position", J("$type", "float3", "value", J("x", far.x, "y", far.y, "z", far.z)),
-                    "rotation", J("$type", "floatQ", "value", J("x", q.x, "y", q.y, "z", q.z, "w", q.w)))), "portal slicer " + p.name);
-                var drives = new List<object>();
-                foreach (var pl in planes)
-                {
-                    if (i >= pl.Count) continue;
-                    string pos = Str(Get(pl[i], "members", "Position"), "id"), nor = Str(Get(pl[i], "members", "Normal"), "id");
-                    if (pos != null && nor != null) drives.Add(J("$type", "syncObject", "members", J("Position", Ref(pos), "Normal", Ref(nor))));
-                }
-                link.AddComponent(sl, slicerType, J("Targets", J("$type", "list", "elements", drives)), $"portal {p.name} slices {drives.Count} materials");
                 string on = m.Bool("Portal " + p.name, false);
                 limbOn[p.name] = on;
-                // on: the plane at the cut; off: far down the limb
-                string posField = Str(Get(Get(link.Send(J("$type", "getSlot", "slotId", sl, "depth", 0, "includeComponentData", false)), "data"), "position"), "id");
-                if (drv3 != null && posField != null)
+                m.Copy(on, node.activeId, $"portal {p.name} toggle -> clamp");
+                foreach (var kind in new[] { "Body", "Handles" })
                 {
-                    string d = link.AddComponent(m.state, drv3, J("TargetField", Ref(posField),
-                        "FalseValue", J("$type", "float3", "value", J("x", far.x, "y", far.y, "z", far.z)),
-                        "TrueValue", J("$type", "float3", "value", J("x", c.x, "y", c.y, "z", c.z))), $"portal {p.name} moves its cut");
-                    m.Copy(on, link.MemberId(d, "State"), $"portal {p.name} toggle -> cut");
+                    var pc = m.find(SplitName(p.name, kind));
+                    if (pc == null) { if (kind == "Body") RLog($"  portal {p.name}: no body piece past it"); continue; }
+                    m.CopyInverted(on, pc.activeId, $"portal {p.name} hides the {kind.ToLowerInvariant()} past it");
+                    if (kind != "Body" || bodyMat == null) continue;
+                    var r = pc.comps.FirstOrDefault(c => c.type.EndsWith("SkinnedMeshRenderer"));
+                    if (r.id != null && FirstMaterial(link, pc) != bodyMat)
+                        link.Op(J("$type", "updateComponent", "data", J("id", r.id, "members", J("Materials", J("$type", "list", "elements", new List<object> { Ref(bodyMat) })))), $"  {p.name} piece wears the body's material");
                 }
-                m.Copy(on, node.activeId, $"portal {p.name} toggle -> ring");
                 string it = m.Item(pmenu, PortalLabel(p.name), new Color(0.52f, 0.53f, 0.57f));
                 link.AddComponent(it, m.toggle, J("TargetValue", Ref(on)), "toggle portal " + p.name);
             }
@@ -217,6 +145,33 @@ namespace Basaultus.Pooltoy
                         if (limbOn.TryGetValue(l, out var f))
                             link.AddComponent(it, m.setBool, J("TargetValue", Ref(f), "SetValue", J("$type", "bool", "value", val)), $"{label}{suffix}: {l} clamp");
                 }
+            }
+        }
+
+        static string FirstMaterial(ResoLink link, RNode n)
+        {
+            var r = n?.comps.FirstOrDefault(c => c.type.EndsWith("SkinnedMeshRenderer")) ?? default;
+            return r.id != null && Get(link.Component(r.id), "members", "Materials", "elements") is List<object> l && l.Count > 0 ? Str(l[0], "targetId") : null;
+        }
+
+        // earlier versions put a slicing material on the body and cut it with planes: those planes ran through the whole avatar and
+        // left only a thin sheet of it. Take the slicers off and make the material whole again.
+        static void UndoOldSlicing(ResoMenu m, SkinnedMeshRenderer body)
+        {
+            var link = m.link;
+            void Walk(RNode n)
+            {
+                foreach (var ch in n.children)
+                    if (ch.name != null && ch.name.StartsWith("BAS_Slicer")) link.Op(J("$type", "removeSlot", "slotId", ch.id), "remove old " + ch.name);
+                    else Walk(ch);
+            }
+            Walk(m.av);
+            foreach (var slot in new[] { body != null ? body.gameObject.name : null, Prefix + "HornsSpikes" })
+            {
+                string mat = slot != null ? FirstMaterial(link, m.find(slot)) : null;
+                if (mat == null || !(Str(link.Component(mat), "componentType") ?? "").Contains("PBS_Slice")) continue;
+                link.Op(J("$type", "updateComponent", "data", J("id", mat, "members", J("HideSlicers", J("$type", "bool", "value", true)))),
+                        "old slicing material on " + slot + " made whole");
             }
         }
 

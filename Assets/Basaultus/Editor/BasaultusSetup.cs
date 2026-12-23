@@ -175,9 +175,9 @@ namespace Basaultus.Pooltoy
                     "Portals > Robot Sword Arms: both elbow clamps on, and from under each plate a robot elbow joint with a blade running from the " +
                     "elbow to a sharp point, replacing forearm and hand."), opt.robotArms);
             }
-            opt.hornsSpikes = EditorGUILayout.Toggle(new GUIContent("Inflated horns + spikes",
-                "Big inflated dragon horns on the head and curved spikes on the elbows and knees: seamed vinyl tubes with round tips, " +
-                "rooted inside the body. Each has its own PhysBone: they bounce, can be grabbed, and ride out with the inflation."), opt.hornsSpikes);
+            opt.hornsSpikes = EditorGUILayout.Toggle(new GUIContent("Inflated horns",
+                "Big inflated dragon horns on the head: seamed vinyl tubes with round tips, " +
+                "rooted inside the head. Each has its own PhysBone: they bounce and can be grabbed."), opt.hornsSpikes);
             using (new EditorGUI.DisabledScope(!opt.hornsSpikes))
                 opt.hornWobble = EditorGUILayout.Slider(new GUIContent("Horn wobble",
                     "How floppy the horns are. Higher: less damping, so every head turn sets them wobbling and they take a long time to settle."),
@@ -291,9 +291,8 @@ namespace Basaultus.Pooltoy
             public bool resoniteMode;
             public float resoniteGravity = 9.81f;
             public bool restrainite = true;          // Resonite: restraints also flip the Restrainite mod's switches (needs the mod)
-            public bool resonitePortalFlip;          // Resonite slices the other side of the plane than expected
             public bool limbPortals = true;
-            public bool robotLegs = true, robotArms = true;   // Portals > Robot Sword Legs / Arms (needs limb portals)          // Restraints > Portals: a portal ring above each knee and elbow, limb hidden past it    // gravity on the Resonite jiggle bones, tail, pecs and spikes (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
+            public bool robotLegs = true, robotArms = true;   // Portals > Robot Sword Legs / Arms (needs limb portals)          // Restraints > Portals: a portal ring above each knee and elbow, limb hidden past it    // gravity on the Resonite jiggle bones, tail and pecs (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
             public bool restrictArms = true, restrictLegs = true, restrictHead = true;
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
@@ -309,7 +308,7 @@ namespace Basaultus.Pooltoy
             public bool mouthRing = true;            // Drone > Mouth Ring toggle (rubber hole + ring, synced, saved)
             public bool drool = true;                // Drone > Drool toggle (drool from the ring, PhysBone strand; on by default)
             public bool breathingGear = true;        // Drone > Breathing Gear toggle (hoses + twin tanks, synced, saved)
-            public bool hornsSpikes = true;          // inflated dragon horns + elbow / knee spikes, each with its own PhysBone
+            public bool hornsSpikes = true;          // inflated dragon horns, each with its own PhysBone
             public float hornWobble = 0.85f;         // 0 = firm horns that settle quickly, 1 = very floppy, wobble for a long time
             public bool muscleJiggle = true;         // inflated jiggle on the big muscles (jiggle bones + PhysBones)
             public float jiggleAmount = 1f;          // how much of each muscle jiggles
@@ -868,7 +867,7 @@ namespace Basaultus.Pooltoy
             if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o); }
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
             SkinnedMeshRenderer inflatables = null;
-            if (o.hornsSpikes) { Step("inflated horns and spikes"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
+            if (o.hornsSpikes) { Step("inflated horns"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
             List<(string limb, SkinnedMeshRenderer smr)> portals = null;
             portalRings = null;
             var portalRenderers = new List<Renderer>();

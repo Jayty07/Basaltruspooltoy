@@ -9,6 +9,7 @@ A vinyl pooltoy version of Basaultus with:
 - **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
 - **Pooltoy PhysBones** on the pecs and tail: buoyant, springy, squishy.
+- **Separate balloon thighs.** Each thigh is its own rounded balloon with only a sliver of space between them at the fullest point (about 1.5 cm on the 2.5 m model), so they still look packed together. Each one follows its own leg, and fully inflated they press gently against each other.
 - **Vinyl handles** on the upper arms, thighs, back and tail: molded loops on bevelled base plates (like pool-float handles). Each one sits on clean vinyl, its base plate is draped onto the measured surface, and it moves as one rigid piece. Where two bones share the vinyl under it, its mount follows a blend of both, so it never bends with the body's weight paint. It rides out with the inflation and stays flush. Other players can grab them; the grip gives slightly.
 - **4K hand-built textures:** printed face from the design sheet, welded seam normals with pinch puckers, stretch wrinkles, and a modelled stomach valve.
 
@@ -100,10 +101,10 @@ Limits:
 - **Depth:** like Printed Eye View, it needs the scene's depth texture, so the same tiny local depth light turns on with it (*Depth light* in the setup window).
 - **Touch squish:** unaffected. Blindness has its own contact receivers that only feed its overlay; the squish keeps its own on the body.
 
-### Horns, spikes and muscle jiggle
+### Horns and muscle jiggle
 
-- **Inflated horns and spikes** (*Inflated horns + spikes*): big orange dragon horns sweep back from the head, and curved spikes stick out of the elbows (hooking back toward the upper arm) and the knees (curling up). They're seamed vinyl tubes with round, blunt tips. Each one carries on into the body and is closed off there, so you never see an edge where it meets the skin, even fully inflated. The spikes ride out with the inflation through their own blend shape: the elbow spikes move out with the swelling arms, and the knee spikes swing outward and grow, so the swollen muscles never swallow them.
-- **Each one has its own PhysBone.** The horns are very loose air-filled vinyl: almost no stiffness or damping, so a head turn or a step sets them wobbling, and the wobble rolls down the horn and takes a long time to settle. *Horn wobble* sets how floppy they are (higher = settles slower). The spikes are firmer. All of them can be grabbed.
+- **Inflated horns** (*Inflated horns*): big orange dragon horns sweep back from the head. They're seamed vinyl tubes with round, blunt tips. Each one carries on into the head and is closed off there, so you never see an edge where it meets the skin. (The old elbow and knee spikes are gone.)
+- **Each one has its own PhysBone.** The horns are very loose air-filled vinyl: almost no stiffness or damping, so a head turn or a step sets them wobbling, and the wobble rolls down the horn and takes a long time to settle. *Horn wobble* sets how floppy they are (higher = settles slower). Both can be grabbed.
 - **Muscle jiggle** (*Muscle jiggle*, *Jiggle amount*): the deltoids, biceps, triceps, forearms, lats, traps, quads and calves bounce like inflated vinyl when you move. The build makes a copy of the body mesh (`Generated/BAS_BodyJiggle.asset`) where part of each muscle follows a jiggle bone that pivots just under it. Only skin that sits mostly on that limb, on the muscle side, takes part, so the joints and torso never get dragged along. *Remove systems* puts the original mesh back. The pecs and tail keep their own PhysBones.
 
 ## Resonite
@@ -116,8 +117,8 @@ There are two ways to bring Basaultus to Resonite.
 2. Click **Resonite 1 - Build for Resonite**. This runs the build without the VRChat-only systems (no restriction proxy skeleton, contacts, shader effects, pump or restraints). It also adds the SDK's `ResoniteBipedAvatarDescriptor` with its viewpoint on the printed eyes; check its hand references in the Scene view.
 3. In Resonite, open *Session › Settings › Enable ResoniteLink* and note the port. In Unity, open *Resonite SDK › Open Resonite SDK Manager*, connect, untick *Convert Skybox*, and click *Send Current Scene*. Equip the avatar in Resonite.
 4. Back in the Basaultus window, enter the port and click **Resonite 3 - Add Basaultus systems in Resonite**. This adds:
-   - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*), spikes and muscle jiggle bones
-   - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, horns and spikes, handles and gear blend shapes) and toggles for the horns and spikes, the breathing gear and the handles
+   - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*) and muscle jiggle bones
+   - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, handles and gear blend shapes) and toggles for the horns, the breathing gear and the handles
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
    - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
    - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar
@@ -145,7 +146,7 @@ There are two ways to bring Basaultus to Resonite.
 - **Getting out without help:** Resonite's emergency respawn is never blocked (VR: hold both controllers near your head with both menu buttons and a grip held for about two seconds). Closing Resonite works too. Don't save the avatar while it's locked, or it loads locked.
 - Re-equip the avatar after adding the systems, so the switches know who is wearing it.
 
-**By hand, from the port kit.** `Resonite/` holds `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
+**By hand, from the port kit.** `Resonite/` holds an older snapshot (fused thighs, elbow and knee spikes; the Unity route above is the up-to-date one): `Basaultus_Pooltoy_Resonite.glb` (T-posed, Resonite-friendly bone names, inflation blend shape, horns, spikes and jiggle bones), previews and a setup guide (`Resonite/README.md`).
 
 Custom shaders don't carry over either way, because Resonite has no custom shaders. The pump and valve, limb creaks and blindness are still to come for Resonite.
 
@@ -158,7 +159,7 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 - a heavy steel clamp sits at that spot, shaped to the limb so it pinches the vinyl, with a hinge at the back and a bolted clasp at the front
 - the limb past the clamp is gone, and a steel end plate with a big raised brass padlock emblem (dark keyhole) caps it. The shackle points up on the arms and forward on the legs.
 - the clamps grow with the inflation
-- the elbow and knee spikes, handles, binder sleeves and mitts past the cut vanish with the limb (in VRChat)
+- the handles, binder sleeves and mitts past the cut vanish with the limb (in VRChat)
 
 **Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) turn on both knee or both elbow clamps, and replace the lower limbs with robot joints and blades:
 
@@ -176,7 +177,7 @@ They're separate toggles from the single-limb portals. In Resonite, they're *on*
 How the cut works:
 
 - **VRChat:** the build bakes each vertex's distance past every cut into the mesh, and the vinyl shader hides everything past an active cut, pixel by pixel. The cut is a clean plane that follows the limb, inflated or not.
-- **Resonite:** the body and horns get Resonite's slicing material, with a slicer riding each upper arm and thigh. If a portal there hides the wrong side, tick *Flip limb portal cut* and add the systems again.
+- **Resonite:** *Build for Resonite* splits the body and handles at the clamps, so each limb past a cut is its own piece, and the toggle hides that piece. After updating from a version that used slicing (it could cut away nearly the whole avatar), build for Resonite and send the avatar again.
 
 The cut positions are measured on the model (`tools/portal_data.py`): the elbow cut is 80% of the way down the upper arm, the knee cut 82% down the thigh, and the shoulder cut 30% down the upper arm.
 
@@ -186,9 +187,9 @@ The cut positions are measured on the model (`tools/portal_data.py`): the elbow 
 |---|---|
 | Contacts | 16, plus 6 local-only ones that are active only while Blindness is on |
 | Constraints | about 89 (proxy skeleton, hose, pump anchor; the 12 hose aim constraints are Unity ones that VRChat converts on load) |
-| PhysBones | 12 (pecs, tail, pump handle + one per vinyl handle; untick *Handles can be grabbed* to drop 8), plus 6 for the horns and spikes and 10 for muscle jiggle |
+| PhysBones | 12 (pecs, tail, pump handle + one per vinyl handle; untick *Handles can be grabbed* to drop 8), plus 2 for the horns and 10 for muscle jiggle |
 | Audio sources | 7 |
-| Skinned meshes | 3 (body, hose, handles), plus 1 for the horns and spikes |
+| Skinned meshes | 3 (body, hose, handles), plus 1 for the horns |
 | Particle systems | 1 (valve air) |
 | Lights | 1 while Printed Eye View or Blindness is on (depth light; 2 with both on), otherwise 0 |
 
@@ -217,7 +218,7 @@ Assets/Basaultus/
   Shaders/    Pooltoy Vinyl Squish, Vision Limit
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
   Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured
-              handle surfaces), BasaultusJiggle.cs + BasaultusJiggleData.cs (horns, spikes, muscle jiggle),
+              handle surfaces), BasaultusJiggle.cs + BasaultusJiggleData.cs (horns, muscle jiggle),
               BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
