@@ -37,20 +37,31 @@ new=[]
 for l in small:
     if len(l)>=3: new+=tri(l,P)
 new=[t for t in new if len(set(t))==3 and np.linalg.norm(np.cross(P[t[1]]-P[t[0]],P[t[2]]-P[t[0]]))>1e-4]; new=np.array(new); print('open paths',len(L),'filled',sum(len(l)>=3 for l in small),'with',len(new),'triangles; left alone',[l for l in small if len(l)<3])
-# UVs: the corner each point already has on the neighbouring skin, from one island
-cor={}
+# UVs: a few texels right beside the slit, on the triangle across the edge, so each patch has the colour of the skin it closes
+side={}
 for f,t in enumerate(F):
-    for k in range(3): cor.setdefault(t[k],[]).append((f,k))
-nu=[]
-for t in new:
-    best=None
-    for f,k in cor[t[0]]:
-        a=uv[f,k]; q=[a]
-        for w in t[1:]: c=np.array([uv[g,j] for g,j in cor[w]]); q.append(c[np.argmin(np.linalg.norm(c-a,axis=1))])
-        s=sum(np.linalg.norm(x-a) for x in q)
-        if best is None or s<best[0]: best=(s,q)
-    nu.append(best[1])
-nu=np.array(nu).reshape(-1,3,2)
+    for k in range(3): side.setdefault((int(t[k]),int(t[(k+1)%3])),[]).append((f,k))
+nu=[]; done={}
+def beside(f,k,e=6/4096):
+    a,b,c=uv[f,k],uv[f,(k+1)%3],uv[f,(k+2)%3]; m=(a+b)*.5*.8+c*.2; d=b-a; d=d/(np.linalg.norm(d)+1e-9)*min(e,np.linalg.norm(b-a)*.3); n=c-(a+b)/2; n=n/(np.linalg.norm(n)+1e-9)*min(e,np.linalg.norm(n)*.3); return [m-d,m+d,m+n]
+todo=list(range(len(new)))
+while todo:
+    left=[]
+    for i in todo:
+        t=[int(x) for x in new[i]]; q=None
+        for k in range(3):
+            o=side.get((t[(k+1)%3],t[k]))              # the neighbour runs along the shared edge the other way
+            if o: q=beside(*o[0]); break
+            j=done.get((t[(k+1)%3],t[k]))
+            if j is not None: q=j; break
+        if q is None: left.append(i); continue
+        for k in range(3): done[(t[k],t[(k+1)%3])]=q
+        done[i]=q
+    if len(left)==len(todo): 
+        for i in left: done[i]=[uv[cor0][0] for cor0 in [0,0,0]]
+        break
+    todo=left
+nu=np.array([done[i] for i in range(len(new))]).reshape(-1,3,2)
 # spike bases: every rim point at least 1 cm under the skin, resting and inflated
 m=trimesh.Trimesh(P,F,process=False); comp=trimesh.graph.connected_component_labels(m.face_adjacency,node_count=len(F)); vc=np.zeros(NV,int); vc[F.ravel()]=np.repeat(comp,3); main=np.bincount(comp).argmax()
 E=np.unique(np.sort(np.concatenate([F[:,[0,1]],F[:,[1,2]],F[:,[2,0]]]),1),axis=0); nb=lambda i: np.setdiff1d(E[(E==i).any(1)].ravel(),[i]); sunk=0
