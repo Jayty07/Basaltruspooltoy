@@ -864,7 +864,8 @@ namespace Basaultus.Pooltoy
             if (o.mouthRing) { Step("mouth ring"); mouthRing = BuildMouthRing(root, sys, visHead, right, up, fwd, s, xs, o.drool, out drool); }
             if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
             RestraintRig restraints = null;
-            if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o); }
+            restraintRenderers = null;
+            if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o, movers); }
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
             SkinnedMeshRenderer inflatables = null;
             if (o.hornsSpikes) { Step("inflated horns"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
@@ -886,15 +887,11 @@ namespace Basaultus.Pooltoy
                 if (handles != null) portalRenderers.Add(handles);
                 if (restraints != null)                                     // binder sleeves and mitts vanish with the limb too
                 {
-                    if (restraints.binder != null)
-                        foreach (var r in restraints.binder.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { BakePortalUVs(r, root, proxies, right, up, fwd, s, xs); portalRenderers.Add(r); }
-                    foreach (var g in new[] { restraints.binder, restraints.mittL, restraints.mittR })
-                        if (g != null)
-                            foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true))
-                            {
-                                BakePortalUVsRigid(mf, root, proxies, right, up, fwd, s, xs);
-                                var mr = mf.GetComponent<MeshRenderer>(); if (mr != null) portalRenderers.Add(mr);
-                            }
+                    foreach (var r in restraints.renderers)
+                    {
+                        if (r.gameObject == restraints.binder) BakeBinderPortalUVs(r); else BakePortalUVs(r, root, proxies, right, up, fwd, s, xs);
+                        portalRenderers.Add(r);
+                    }
                 }
                 if (o.robotLegs)
                 {
@@ -1940,7 +1937,7 @@ namespace Basaultus.Pooltoy
                         k0.Add((mp, typeof(Transform), "m_LocalPosition.x", l0.x)); k0.Add((mp, typeof(Transform), "m_LocalPosition.y", l0.y)); k0.Add((mp, typeof(Transform), "m_LocalPosition.z", l0.z));
                         k1.Add((mp, typeof(Transform), "m_LocalPosition.x", l1.x)); k1.Add((mp, typeof(Transform), "m_LocalPosition.y", l1.y)); k1.Add((mp, typeof(Transform), "m_LocalPosition.z", l1.z));
                     }
-                foreach (var extra in new[] { handles, gear, inflatables }.Concat(portalRings ?? new List<SkinnedMeshRenderer>()))
+                foreach (var extra in new[] { handles, gear, inflatables }.Concat(portalRings ?? new List<SkinnedMeshRenderer>()).Concat(restraintRenderers ?? new List<SkinnedMeshRenderer>()))
                 {
                     if (extra == null) continue;
                     k0.Add((Path(extra.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 0f));

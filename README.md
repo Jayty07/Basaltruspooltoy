@@ -52,6 +52,16 @@ The build works on copies of any FX controller, expression parameters and menu y
 | Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
 | Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
 
+### Restraints
+
+*Restraints › Arm Binder* and *Ball Mitts*. Once on, only another player can take them off, by touching a padlock (rejoining also frees you).
+
+- **Arm binder:** pulls both arms behind your back into one tapered latex sleeve, laced up the back through brass eyelets. It has a buckled cuff above each elbow, straps round each forearm, both wrists and both hands, a reinforced end cap with a D-ring, orange piping, and a padlock on the wrist strap.
+- **Ball mitts:** big padded balls in six puffy panels with orange piping, over a cuff with two buckled straps, a D-ring underneath and a padlock on top. Your fingers tuck in.
+- Both swell with the inflation. With both on, the mitts are hidden inside the binder.
+
+They're modelled in Blender; the sources are in `Blender/`.
+
 ### Pump and valve
 
 - **Carrying and placing:** the pump rides on the right side of your back at 70% size, with its hose running round your right side to the belly valve. It works there too: someone can push its T-handle down behind your shoulder. *Place Pump* sets it down at full size in front of your right foot and anchors it to the world (VRChat's Freeze To World constraint), so you can walk away from it. The hose only shows while you're within about 2.6 m of the placed pump (scaled with the avatar), and pumping only works while it shows. Turn *Place Pump* off to put the pump back on your back. Each player's game anchors the pump where your avatar was on their screen at that moment, so it can sit slightly differently for different people.
@@ -120,7 +130,7 @@ There are two ways to bring Basaultus to Resonite.
    - Dynamic Bone Chains on the tail, pecs, horns (long slow wobble, set by *Horn wobble*) and muscle jiggle bones
    - a **Basaultus** context menu with Deflate / Inflate 25–100% (drives the body, handles and gear blend shapes) and toggles for the horns, the breathing gear and the handles
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics)
-   - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
+   - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. The binder holds your hands behind your back using avatar pose filters, exactly where its sleeve is; the mitts shrink your fingers into the balls.
    - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar
    - **Restriction ›** Free / 25–100%: keeps your hands in a shrinking box around a rest pose beside your hips and makes them heavier. Resonite doesn't let an avatar slow your walking, so there's no walking slowdown.
    - **Limb portals ›** a toggle per elbow, knee and shoulder (see *Limb portals* below)
@@ -213,7 +223,7 @@ Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRC
 
 ```
 Assets/Basaultus/
-  Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape)
+  Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape), Basaultus_Restraints.bytes (arm binder, ball mitts)
   Textures/   BaseColor, Normal (seams + wrinkles), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
   Shaders/    Pooltoy Vinyl Squish, Vision Limit
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6
@@ -221,6 +231,7 @@ Assets/Basaultus/
               handle surfaces), BasaultusJiggle.cs + BasaultusJiggleData.cs (horns, muscle jiggle),
               BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
+Blender/      sources of the thighs, arm binder and ball mitts
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
 ```
 

@@ -374,6 +374,7 @@ namespace Basaultus.Pooltoy
                                                                      ("handles", "BAS_Handles"), ("breathing gear", "BAS_DroneGear") };
                 foreach (var lp in LimbPortals) targets.Add(("portal ring " + lp.name, "BAS_Portal" + lp.name));
                 foreach (var limb in SplitOrder) foreach (var kind in new[] { "Body", "Handles" }) targets.Add(($"{kind.ToLowerInvariant()} past {limb}", SplitName(limb, kind)));
+                targets.Add(("arm binder", "BAS_ArmBinder")); targets.Add(("left ball mitt", "BAS_BallMittL")); targets.Add(("right ball mitt", "BAS_BallMittR"));
                 targets.Add(("robot legs", "BAS_RobotLegs")); targets.Add(("robot arms", "BAS_RobotArms")); targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
                 foreach (var (what, sn) in targets)
                 {

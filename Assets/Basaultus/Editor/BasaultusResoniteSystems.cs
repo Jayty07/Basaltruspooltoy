@@ -304,15 +304,39 @@ namespace Basaultus.Pooltoy
                     "scale", J("$type", "float3", "value", J("x", k, "y", k, "z", k)))), "reference " + name);
                 return id;
             }
-            // a filter + its installer on a hand node
-            (string filter, string enabled) Filter(RNode hand, string type, JObj members, int priority, string what)
+            // a filter + its installer on a hand node. Resonite runs the highest priority first and ignores a filter's Enabled switch, so
+            // filters are turned "off" through their settings. The box filter keeps the hand inside a box round the slot the filter
+            // itself sits on (home), so that slot is the reference pose, not the hand.
+            string Filter(RNode hand, string home, string type, JObj members, int priority, string what)
             {
-                string f = link.AddComponent(hand.id, type, members, what);
-                if (f == null) return (null, null);
-                link.AddComponent(hand.id, installType, J("Filter", Ref(f), "Priority", J("$type", "int", "value", priority)), what + " installer");
-                return (f, link.MemberId(f, "Enabled"));
+                string f = link.AddComponent(home, type, members, what);
+                if (f != null) link.AddComponent(hand.id, installType, J("Filter", Ref(f), "Priority", J("$type", "int", "value", priority)), what + " installer");
+                return f;
+            }
+            JObj Yes() => J("$type", "bool", "value", true);
+            // the hand's pose node usually sits a little off the hand bone: where it goes when the bone is at this place
+            (Vector3 pos, Quaternion rot) NodeFor(RNode node, Transform bone, Vector3 pos, Quaternion rot)
+            {
+                var bn = m.find(bone.name);
+                if (bn == null) return (pos, rot);
+                Matrix4x4 W(RNode n) { var w = Matrix4x4.identity; for (var x = n; x != null && x != m.av; x = x.parent) w = Matrix4x4.TRS(x.pos, x.rot, x.scl) * w; return w; }
+                Quaternion Q(RNode n) { var q = Quaternion.identity; for (var x = n; x != null && x != m.av; x = x.parent) q = x.rot * q; return q; }
+                var off = W(bn).inverse.MultiplyPoint3x4(W(node).GetColumn(3));
+                var world = Vector3.Scale(off, bone.lossyScale);
+                if (world.magnitude > 0.35f * s) return (pos, rot);                 // the hands are off somewhere (avatar worn?): don't trust it
+                return (pos + rot * world, rot * (Quaternion.Inverse(Q(bn)) * Q(node)));
             }
             JObj V3(float v) => J("$type", "float3", "value", J("x", v, "y", v, "z", v));
+
+            const float FreeBox = 1000f;                                            // metres: a box this big holds nothing
+            // what an earlier run put on the hands
+            foreach (var h in hands.Where(h => h != null))
+                foreach (var c in h.comps.Where(c => c.type.Contains("AvatarPoseBoxConstraint") || c.type.Contains("AvatarPoseSmoothLerp") || c.type.Contains("AvatarPoseFilterInstaller")).ToList())
+                    link.Op(J("$type", "removeComponent", "componentId", c.id), "remove old hand filter");
+            var hipsNode = hips != null ? m.find(hips.name) : null;
+            if (hipsNode != null)
+                foreach (var ch in hipsNode.children.Where(c => c.name != null && (c.name.EndsWith(" hand rest") || c.name.EndsWith(" hand binder"))).ToList())
+                    link.Op(J("$type", "removeSlot", "slotId", ch.id), "remove old " + ch.name);
 
             // ---------------------------------------------------------------- restriction: rest pose beside the hips
             var restBox = new string[2]; var restSmooth = new string[2];
@@ -328,13 +352,16 @@ namespace Basaultus.Pooltoy
                     var axis = Vector3.Cross(hd.position - ua.position, up).normalized;
                     var rest = ua.position + Quaternion.AngleAxis(-o.armRestDown - 45f, axis) * (hd.position - ua.position);
                     if (Vector3.Dot(rest - ua.position, up) > 0f) rest = ua.position + Quaternion.AngleAxis(o.armRestDown + 45f, axis) * (hd.position - ua.position);
-                    string r = RefSlot(hips, rest, hd.rotation, (left ? "Left" : "Right") + " hand rest");
-                    restBox[i] = Filter(hands[i], boxType, J("BoxSize", V3(10f), "DefaultPoseReference", Ref(r)), 10, (left ? "left" : "right") + " hand restriction box").filter;
-                    restSmooth[i] = Filter(hands[i], smoothType, J("PositionSmoothSpeed", J("$type", "float", "value", 200f), "RotationSmoothSpeed", J("$type", "float", "value", 200f)), 5,
-                                           (left ? "left" : "right") + " hand heaviness").filter;
+                    var (np, nr) = NodeFor(hands[i], hd, rest, Quaternion.FromToRotation(hd.position - ua.position, rest - ua.position) * hd.rotation);
+                    string r = RefSlot(hips, np, nr, (left ? "Left" : "Right") + " hand rest");
+                    if (r == null) continue;
+                    // first in line: an untracked hand hangs here too
+                    restBox[i] = Filter(hands[i], r, boxType, J("BoxSize", V3(FreeBox), "DefaultPoseReference", Ref(r), "ProcessSimulatedPoses", Yes()), 30, (left ? "left" : "right") + " hand restriction box");
+                    restSmooth[i] = Filter(hands[i], hands[i].id, smoothType, J("PositionSmoothSpeed", J("$type", "float", "value", 200f), "RotationSmoothSpeed", J("$type", "float", "value", 200f)), 20,
+                                           (left ? "left" : "right") + " hand heaviness");
                 }
                 string rmenu = m.Submenu(m.menu, "Restriction", ResoGrey);
-                foreach (var (pct, box, speed) in new[] { (0, 10f, 200f), (25, 1.2f, 25f), (50, 0.7f, 12f), (75, 0.35f, 6f), (100, 0.08f, 3f) })
+                foreach (var (pct, box, speed) in new[] { (0, FreeBox, 200f), (25, 1.2f, 25f), (50, 0.7f, 12f), (75, 0.35f, 6f), (100, 0.08f, 3f) })
                 {
                     string it = m.Item(rmenu, pct == 0 ? "Free" : $"Restrict {pct}%", Color.Lerp(ResoGrey, ResoOrange, pct / 100f));
                     for (int i = 0; i < 2; i++)
@@ -362,17 +389,33 @@ namespace Basaultus.Pooltoy
                 m.Copy(binder, binderNode.activeId, "binder shows");
                 if (poseOk && hips != null)
                 {
-                    // hands held behind the back, where the binder's sleeves meet (measured binder pose)
+                    // hands held behind the back, exactly where the sleeve was modelled round them
                     for (int i = 0; i < 2; i++)
                     {
-                        bool left = i == 0;
-                        var aim = left ? BinderHandAimL : new Vector3(-BinderHandAimL.x, BinderHandAimL.y, BinderHandAimL.z);
+                        bool left = i == 0; string sd = left ? "left" : "right";
                         var hd = B(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
-                        string r = RefSlot(hips, ModelPoint(desc.transform, right, up, fwd, s, xs, aim), hd != null ? hd.rotation : Quaternion.identity, (left ? "Left" : "Right") + " hand binder");
-                        var (f, en) = Filter(hands[i], boxType, J("BoxSize", V3(0.06f), "DefaultPoseReference", Ref(r), "Enabled", J("$type", "bool", "value", false)), 20,
-                                             (left ? "left" : "right") + " hand binder");
-                        m.Copy(binder, en, "binder holds " + (left ? "left" : "right") + " hand");
+                        if (hd == null || !BinderHand(desc, left, right, up, fwd, s, xs, out var bp, out var br)) { RLog($"  {sd} hand: the binder pose couldn't be worked out"); continue; }
+                        var (np, nr) = NodeFor(hands[i], hd, bp, br);
+                        string r = RefSlot(hips, np, nr, (left ? "Left" : "Right") + " hand binder");
+                        if (r == null || m.boolDriverFloat3 == null) continue;
+                        // last in line, so nothing moves the hand after it. Off, its box is endless
+                        string f = Filter(hands[i], r, boxType, J("BoxSize", V3(FreeBox), "DefaultPoseReference", Ref(r), "ProcessSimulatedPoses", Yes()), 1, sd + " hand binder");
+                        string size = link.MemberId(f, "BoxSize");
+                        if (size == null) continue;
+                        string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(size), "FalseValue", V3(FreeBox), "TrueValue", V3(0.03f)), "binder holds the " + sd + " hand");
+                        m.Copy(binder, link.MemberId(d, "State"), "binder -> " + sd + " hand hold");
                     }
+                }
+                // the hands tuck up small inside the sleeve, so turning them never pokes through it
+                foreach (var hn in new[] { "hand.L", "hand.L.001" })
+                {
+                    var n = m.find(hn);
+                    if (n?.scaleId == null || m.boolDriverFloat3 == null) continue;
+                    var s0 = n.scl; var s1 = n.scl * 0.35f;
+                    string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(n.scaleId),
+                        "FalseValue", J("$type", "float3", "value", J("x", s0.x, "y", s0.y, "z", s0.z)),
+                        "TrueValue", J("$type", "float3", "value", J("x", s1.x, "y", s1.y, "z", s1.z))), "binder tucks " + hn);
+                    m.Copy(binder, link.MemberId(d, "State"), "binder -> " + hn);
                 }
                 string it = m.Item(rsub, "Put on arm binder", ResoDark);
                 link.AddComponent(it, m.setBool, J("TargetValue", Ref(binder), "SetValue", J("$type", "bool", "value", true)), "binder on");
@@ -384,7 +427,14 @@ namespace Basaultus.Pooltoy
             else
             {
                 mitts = m.Bool("Ball mitts", false);
-                m.Copy(mitts, mittL.activeId, "left mitt shows"); m.Copy(mitts, mittR.activeId, "right mitt shows");
+                foreach (var (mn, what) in new[] { (mittL, "left mitt"), (mittR, "right mitt") })
+                {
+                    if (binder == null || m.boolDriverBool == null) { m.Copy(mitts, mn.activeId, what + " shows"); continue; }
+                    // shown while on, unless the hands are inside the arm binder
+                    string d = link.AddComponent(m.state, m.boolDriverBool, J("TargetField", Ref(mn.activeId), "FalseValue", J("$type", "bool", "value", false), "TrueValue", J("$type", "bool", "value", false)), what + " shows");
+                    m.Copy(mitts, link.MemberId(d, "FalseValue"), what + " -> shown");
+                    m.Copy(binder, link.MemberId(d, "State"), what + " hides in the binder");
+                }
                 // fingers shrink into the balls (Resonite's finger posing turns bones, it doesn't scale them)
                 foreach (var sd in new[] { "", ".001" })
                     foreach (var f in new[] { "f_index.01.L", "f_middle.01.L", "f_ring.01.L", "f_pinky.01.L", "thumb.01.L" })
@@ -416,6 +466,30 @@ namespace Basaultus.Pooltoy
 
             if (o.restrainite) ResoRestrainite(m, rsub, binder, mitts);
             else RLog("Restrainite switches: turned off in the Basaultus window");
+        }
+
+        // where the binder pose puts a hand in the pose the scene is in now: worked out on the body mesh's bind pose (the pose the sleeve
+        // was modelled on), then carried along with the shoulder
+        static bool BinderHand(VRCAvatarDescriptor desc, bool left, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, out Vector3 pos, out Quaternion rot)
+        {
+            pos = Vector3.zero; rot = Quaternion.identity;
+            var body = FindBody(desc);
+            if (body == null || body.sharedMesh == null) return false;
+            string sfx = left ? "" : ".001"; var bones = body.bones; var bind = body.sharedMesh.bindposes; var root = desc.transform;
+            bool Bind(string name, out Matrix4x4 m, out Transform t)
+            {
+                int i = Array.FindIndex(bones, b => b != null && b.name == name);
+                bool ok = i >= 0 && i < bind.Length;
+                m = ok ? body.transform.localToWorldMatrix * bind[i].inverse : Matrix4x4.identity; t = ok ? bones[i] : null;
+                return ok;
+            }
+            if (!Bind("shoulder.L" + sfx, out var mS, out var shoulder) || !Bind("upper_arm.L" + sfx, out var m1, out _) || !Bind("forearm.L" + sfx, out var m2, out _) || !Bind("hand.L" + sfx, out var m3, out _)) return false;
+            Vector3 p1 = m1.GetColumn(3), p2 = m2.GetColumn(3), p3 = m3.GetColumn(3);
+            BinderTurn(left, p1, p2, p3, v => ModelPoint(root, right, up, fwd, s, xs, v), v => ModelDir(right, up, fwd, xs, v), out _, out var fore, out var elbow);
+            var hand = elbow + fore * (p3 - p2);
+            pos = shoulder.TransformPoint(mS.inverse.MultiplyPoint3x4(hand));
+            rot = shoulder.rotation * Quaternion.Inverse(mS.rotation) * fore * m3.rotation;
+            return true;
         }
 
         // ---- Restrainite (https://restrainite.github.io), an optional Resonite mod the wearer installs: it restricts its user when

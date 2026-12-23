@@ -266,33 +266,6 @@ namespace Basaultus.Pooltoy
             Step($"limb portal cuts baked into {mesh.name}: {past} vertex-limb pairs past a cut");
         }
 
-        // the same for an unskinned mesh riding a bone (the ball mitts): every vertex belongs to its parent bone
-        static void BakePortalUVsRigid(MeshFilter mf, Transform root, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
-        {
-            if (mf == null || mf.sharedMesh == null) return;
-            var mesh = mf.sharedMesh; var verts = mesh.vertices; var l2w = mf.transform.localToWorldMatrix;
-            int nl = LimbPortals.Length;
-            var d = new float[6];
-            var cut = new Vector3[nl]; var nrm = new Vector3[nl]; var on = new bool[nl];
-            for (int k = 0; k < nl; k++)
-            {
-                var p = LimbPortals[k];
-                var orig = FindDeep(root, p.bone);
-                var vis = orig != null && proxies.TryGetValue(orig, out var px) ? px : orig;
-                on[k] = (vis != null && mf.transform.IsChildOf(vis)) || (orig != null && mf.transform.IsChildOf(orig));
-                cut[k] = ModelPoint(root, right, up, fwd, s, xs, p.centre); nrm[k] = ModelDir(right, up, fwd, xs, p.normal);
-            }
-            var uv2 = new List<Vector2>(); var uv3 = new List<Vector2>(); var uv4 = new List<Vector2>();
-            foreach (var v in verts)
-            {
-                var w = l2w.MultiplyPoint3x4(v);
-                for (int k = 0; k < 6; k++) d[k] = k < nl && on[k] ? Vector3.Dot(w - cut[k], nrm[k]) : -1f;
-                uv2.Add(new Vector2(d[0], d[1])); uv3.Add(new Vector2(d[2], d[3])); uv4.Add(new Vector2(d[4], d[5]));
-            }
-            mesh.SetUVs(2, uv2); mesh.SetUVs(3, uv3); mesh.SetUVs(4, uv4);
-            EditorUtility.SetDirty(mesh);
-        }
-
         // Resonite has no shader that can hide one limb (its slicing material cuts the whole body along an endless plane), so there
         // the limbs past each cut become renderers of their own, children of the original one: hiding a limb is just switching its
         // slot off. The forearm piece sits inside the shoulder piece, so a shoulder cut takes the whole arm along.
