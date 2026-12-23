@@ -83,6 +83,8 @@ namespace Basaultus.Pooltoy
 
             Progress("jiggle menu", 0.71f);
             try { ResoJiggle(m); } catch (Exception e) { RLog("jiggle menu FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("shine menu", 0.715f);
+            try { ResoShine(m); } catch (Exception e) { RLog("shine menu FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("limb portals", 0.72f);
             try { ResoPortals(m, desc, body, o); } catch (Exception e) { RLog("limb portals FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("drone", 0.75f);
@@ -241,7 +243,7 @@ namespace Basaultus.Pooltoy
                         ("MetallicMap", "Basaultus_MetallicSmoothness.png", "Basaultus_Latex_MetallicSmoothness.png") })
                     {
                         var field = Get(mat, "members", member);
-                        if (field == null) { RLog($"  latex skin: material has no {member}"); continue; }
+                        if (field == null) { if (member != "MetallicMap") RLog($"  latex skin: material has no {member}"); continue; }      // the glossy coat has no metallic map
                         string current = Str(field, "targetId");
                         string vinyl = !string.IsNullOrEmpty(current) ? current : link.Texture(assets, texType, Path.GetFullPath(Root + "/Textures/" + vinylFile));
                         string lat = link.Texture(assets, texType, Path.GetFullPath(Root + "/Textures/" + latexFile));

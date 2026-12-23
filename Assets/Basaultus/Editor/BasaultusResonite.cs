@@ -152,6 +152,7 @@ namespace Basaultus.Pooltoy
                 SplitPastCuts(desc.transform.Find(Prefix + "Handles")?.GetComponent<SkinnedMeshRenderer>(), "Handles");
                 AssetDatabase.SaveAssets();
             }
+            SwapToResoniteMaterials(desc.transform);
             AddResoniteDescriptor(desc);
             Debug.Log("[Basaultus] Built for Resonite. Send it with the Resonite SDK, then click 'Add Basaultus systems in Resonite'.");
         }
