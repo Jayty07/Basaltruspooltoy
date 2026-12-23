@@ -5,6 +5,10 @@ A vinyl pooltoy version of Basaultus with:
 - **Restrict Limbs toggle and Restriction Amount dial:** limit the arms, legs and head, both visually and functionally (see below).
 - **Pump and valve inflation:** other players pump you up with a floor pump (hose to the belly valve). The only way to let the air out is opening the belly valve. Inflating also restricts you. Uses the `MuscleInflate` blend shape: muscles flatten against each other instead of clipping through, and the head stays visible.
 - **Touch squish:** the body dents wherever it's touched (custom vinyl shader plus VRChat Material Contacts).
+- **Goes flat:** leave the valve open and he empties until he hangs flat; pump him, blow into the valve or pop him with a pin (see *Air*).
+- **Squashes** against walls, floors and other players, sways when full of air and bounces when he lands.
+- **Command tablet** other players use on him, a **visor** that shows the commands, **posture collar**, **hobble** and a **leash** (see *Restraints* and *Command tablet*).
+- **Digitigrade legs** with every muscle blown up as its own round balloon. Your tracking doesn't change: only the skin is reshaped, the leg bones stay where they were.
 - **Nose squeak** when the nose is touched (a real squeaker recording, in three takes).
 - **Vinyl limb creaks:** 5 real recorded pooltoy creaks and squeaks (cut from actual vinyl recordings) when the arms or legs move.
 - **Vinyl Voice toggle:** mutes your voice for others and plays recorded vinyl chirps while you talk.
@@ -46,27 +50,66 @@ The build works on copies of any FX controller, expression parameters and menu y
 |---|---|---|
 | Restrict Limbs | Toggle | Turns the limb restriction on or off. |
 | Restriction Amount | Radial | How strong the restriction is while it's on, from 0% to 100%. Defaults to 100% and is saved. |
-| Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
-| Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
+| Air › Show Pump | Toggle | Shows or hides the pump and hose. Inflation isn't in the menu: others pump you up, and the valve lets the air out. |
+| Air › Place Pump | Toggle | Off: the pump rides on your back. On: it's set down in front of your right foot and stays there in the world. Turn it off and on again to move it. |
+| Air › Can Go Flat | Toggle | On (the default): the open valve empties you completely. Off: it stops at your normal shape. |
+| Air › Pin | Toggle | Off by default. Hangs a pin on the pump; pricked with it, you pop. |
+| Air › Refill Me | Button | Back to your normal shape at once. |
+| Drone › Visor | Toggle | The dark band over your eyes. |
+| Restraints › Posture Collar, Hobble | Toggles | See *Restraints*. |
+| Restraints › Leash and Tablet | Submenu | Leash, *Others can tow me*, *Others can control me*. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 | Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, looking straight ahead, with your head visible. See below. |
 | Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
 
 ### Restraints
 
-*Restraints › Arm Binder* and *Ball Mitts*. Once on, only another player can take them off, by touching a padlock (rejoining also frees you).
+*Restraints › Arm Binder*, *Ball Mitts*, *Posture Collar* and *Hobble*. Once on, only another player can take them off, by touching a padlock (rejoining also frees you).
 
 - **Arm binder:** pulls both arms behind your back into one tapered latex sleeve, laced up the back through brass eyelets. It has a buckled cuff above each elbow, straps round each forearm, both wrists and both hands, a reinforced end cap with a D-ring, orange piping, and a padlock on the wrist strap.
 - **Ball mitts:** big padded balls in six puffy panels with orange piping, over a cuff with two buckled straps, a D-ring underneath and a padlock on top. Your fingers tuck in.
-- Both swell with the inflation. With both on, the mitts are hidden inside the binder.
+- **Posture collar:** a tall padded collar from the throat to under the jaw. Your visible head stays almost straight ahead, and the view past that fades out like with the head restriction. The ring in front holds the leash.
+- **Hobble:** a cuff on each foot with a short chain. You walk slowly and your visible steps get short.
+- **Leash:** clips to the collar (switching it on puts the collar on too). Other players can grab it anywhere along the strap.
+- They swell with the inflation. With both on, the mitts are hidden inside the binder.
 
 They're modelled in Blender; the sources are in `Blender/`.
 
-### Pump and valve
+### Command tablet
+
+A round badge at your belt opens a floating board of 20 buttons. **Only other players can press them**, with an index finger. The board shows what's on, for everyone.
+
+| Button | What it does |
+|---|---|
+| Stand, Kneel, Follow, Good drone | Shows on your visor with a chime, for ten seconds. |
+| Stay | Stops you walking until the next command. |
+| Quiet, Speak | Vinyl Voice on, off. |
+| Sleep | Blinds you and stops you walking until the next command. |
+| Limbs free / half / stiff | Restrict Limbs off, at 50%, at 100%. |
+| Arm binder, Ball mitts, Collar, Hobble | Puts it on, or unlocks it like the padlock does. |
+| Leash, Blindfold, No voice | On and off. |
+| Lock menu | Freezes your Basaultus menu without any other restraint. |
+| RELEASE ALL | Everything above off. |
+
+**You stay in charge:** *Restraints › Leash and Tablet › Others can control me* takes the badge and board away, unlocks the menu and ends any command. That switch is never locked. Restraints that are already on stay on until a padlock is touched; rejoining clears those too.
+
+### Being towed
+
+Pulling the leash or one of the vinyl handles can walk you along. VRChat doesn't let an avatar move you, so this needs the free program [OSCLeash](https://github.com/ZenithVal/OSCLeash) running on your PC and OSC switched on in VRChat's action menu. The avatar tells it when you're being pulled, how hard and which way, under the names `Leash_IsGrabbed`, `Leash_Stretch` and `Leash_X+`, `Leash_X-`, `Leash_Y+` … `Leash_Z-`. If it doesn't react, compare those names with the ones in OSCLeash's own config file. *Others can tow me* switches it off.
+
+### Haptic gear
+
+While others touch you, your game sends how deep they press in (0 to 1) over OSC as `Touch_Head`, `Touch_Chest`, `Touch_Belly`, `Touch_Back`, `Touch_ArmL`, `Touch_ArmR`, `Touch_LegL`, `Touch_LegR` and `Touch_Tail`. Point your haptics program at those names. They're local and use none of your synced memory.
+
+### Air: pump and valve
 
 - **Carrying and placing:** the pump rides on the right side of your back at 70% size, with its hose running round your right side to the belly valve. It works there too: someone can push its T-handle down behind your shoulder. *Place Pump* sets it down at full size in front of your right foot and anchors it to the world (VRChat's Freeze To World constraint), so you can walk away from it. The hose only shows while you're within about 2.6 m of the placed pump (scaled with the avatar), and pumping only works while it shows. Turn *Place Pump* off to put the pump back on your back. Each player's game anchors the pump where your avatar was on their screen at that moment, so it can sit slightly differently for different people.
 - **Pumping:** another player grabs the T-handle and pulls it down, or pushes it down with a hand. It slides into the barrel and springs back up when let go. Each stroke counts once the handle passes a bit over halfway down (55%) and adds 4% air (*Air per pump stroke* in the setup window) with a pump sound. You can't pump yourself unless *I can use the pump too* is ticked. Pumping does nothing while the valve is open.
 - **Deflating:** touching the valve opens it with a pop. The hose unhooks, the valve hisses and puffs air, and you deflate steadily (empty in 12 seconds from full, *Full deflate time*). Touch it again to close it. There's no menu control for deflating.
+- **Going flat:** left open, the valve goes on until there's no air in you at all, about seven seconds more. You hang flat, and so do the handles and everything you wear. With the valve shut again, ten strokes fill you back up, then you inflate as usual.
+- **By mouth:** another player holding their head at the valve blows you up, a puff every 0.8 seconds. While they're there no air gets out.
+- **Pin:** *Air › Pin* hangs a pin on a cord at the pump. Whoever takes it and pricks you pops you: a bang, a burst of air, and you're flat.
+- **Squash:** short rays feel for walls, floors and players in front of you, behind you and under you, and that side flattens.
 - **Restriction:** inflation restricts you too, combined with the menu amount (two 50% sources make 75%). At full inflation you reach the full lock. Lower *Inflation restricts* in the setup window to soften this.
 - **Handles:** the handles ride out with the vinyl they're welded to as you inflate (the strap stretches a little with it) and stay flush the whole way.
 - Inflation is saved, so you stay pumped up after reloading the avatar.

@@ -1,0 +1,5 @@
+using System; using System.IO; using System.Linq; using System.Collections.Generic; using System.Reflection.Metadata; using System.Reflection.PortableExecutable;
+class R{ static void Main(string[] a){ using var pe=new PEReader(File.OpenRead(a[0])); var m=pe.GetMetadataReader(); string S(StringHandle h)=>m.GetString(h);
+ string TN(EntityHandle h){ if(h.Kind==HandleKind.TypeReference){ var t=m.GetTypeReference((TypeReferenceHandle)h); string asm=""; var rs=t.ResolutionScope; if(rs.Kind==HandleKind.TypeReference) return TN(rs)+"+"+S(t.Name); if(rs.Kind==HandleKind.AssemblyReference) asm=S(m.GetAssemblyReference((AssemblyReferenceHandle)rs).Name); return asm+"|"+(S(t.Namespace)+"."+S(t.Name)); } if(h.Kind==HandleKind.TypeSpecification) return "SPEC"; return "?"; }
+ var L=new List<string>(); foreach(var h in m.MemberReferences){ var r=m.GetMemberReference(h); string t=TN(r.Parent); if(t.StartsWith("Unity")||t.StartsWith("VRC")) L.Add(t+"  "+S(r.Name)); } foreach(var h in m.TypeReferences){ string t=TN(h); if(t.StartsWith("Unity")||t.StartsWith("VRC")) L.Add(t+"  "); }
+ foreach(var l in L.Distinct().OrderBy(x=>x)) Console.WriteLine(l); } }

@@ -128,6 +128,23 @@ namespace Basaultus.Pooltoy
             opt.ballMitts = EditorGUILayout.Toggle(new GUIContent("Ball mitts (menu toggle)",
                 "Restraints > Ball Mitts: latex balls over your hands with padlocked wrist cuffs; fingers tucked in. Locked like the binder. " +
                 "(Picking up world objects can't be blocked by an avatar.)"), opt.ballMitts);
+            opt.postureCollar = EditorGUILayout.Toggle(new GUIContent("Posture collar (menu toggle)",
+                "Restraints > Posture Collar: a tall padded collar that holds your visible head nearly straight ahead; your view past that fades out. " +
+                "Locked like the binder. Its front ring holds the leash."), opt.postureCollar);
+            opt.hobble = EditorGUILayout.Toggle(new GUIContent("Hobble (menu toggle)",
+                "Restraints > Hobble: a cuff on each foot with a short chain. Slow, short steps. Locked like the binder."), opt.hobble);
+            using (new EditorGUI.DisabledScope(!opt.postureCollar))
+                opt.leash = EditorGUILayout.Toggle(new GUIContent("Leash (menu toggle)", "Restraints > Leash and Tablet > Leash: clips to the collar; other players can grab it."), opt.leash);
+            opt.towing = EditorGUILayout.Toggle(new GUIContent("Towing by leash and handles",
+                "Pulling the leash or a vinyl handle can walk you along. An avatar can't move you by itself: this needs the free program OSCLeash running " +
+                "on your PC, and OSC switched on in VRChat. Restraints > Leash and Tablet > Others can tow me switches it off."), opt.towing);
+            opt.visor = EditorGUILayout.Toggle(new GUIContent("Visor (menu toggle)",
+                "Drone > Visor: a dark glass band over the eyes. It shows the tablet's commands, and rings while you talk."), opt.visor);
+            opt.tablet = EditorGUILayout.Toggle(new GUIContent("Command tablet",
+                "A badge at the belt opens a board of 20 buttons that only other players can press (index finger): commands and your restrictions. " +
+                "Restraints > Leash and Tablet > Others can control me takes it away; that switch is never locked."), opt.tablet);
+            opt.touchSignals = EditorGUILayout.Toggle(new GUIContent("Touch signals for haptics",
+                "Sends how deep others press into each part of you over OSC (Touch_Chest, Touch_Belly, ...), for haptic vests and straps."), opt.touchSignals);
             opt.insideBlackout = EditorGUILayout.Toggle(new GUIContent("Black inside the body",
                 "When your camera goes inside your own body (anywhere but the head), your view goes black instead of seeing through the " +
                 "vinyl. Only your own first-person view; not in mirrors or the VRChat camera; off while Printed Eye View is on."), opt.insideBlackout);
@@ -228,6 +245,16 @@ namespace Basaultus.Pooltoy
                 opt.pumpSelf = EditorGUILayout.Toggle("I can use the pump too", opt.pumpSelf);
                 opt.valveSelf = EditorGUILayout.Toggle("I can open my own valve", opt.valveSelf);
             }
+            opt.flat = EditorGUILayout.Toggle(new GUIContent("Can go flat",
+                "The valve, left open, lets all the air out until you hang flat. Pumping, a mouth at the valve or Air > Refill Me brings you back."), opt.flat);
+            using (new EditorGUI.DisabledScope(!opt.pump))
+            {
+                opt.mouthPuff = EditorGUILayout.Toggle(new GUIContent("Inflate by mouth", "Another player's head at the belly valve blows you up, a puff at a time."), opt.mouthPuff);
+                using (new EditorGUI.DisabledScope(!opt.flat))
+                    opt.pin = EditorGUILayout.Toggle(new GUIContent("Pin (menu toggle)", "Air > Pin: hangs a pin on the pump. Whoever pricks you with it pops you flat, with a bang. Off until you turn it on."), opt.pin);
+            }
+            opt.wallPress = EditorGUILayout.Toggle(new GUIContent("Squash against walls and people", "Your front, back or seat flattens where it meets a wall, the floor or another player."), opt.wallPress);
+            opt.slosh = EditorGUILayout.Toggle(new GUIContent("Floaty bob", "Sways gently when full of air and bounces when you land."), opt.slosh);
             opt.inflateRestriction = EditorGUILayout.Slider(new GUIContent("Inflation restricts",
                 "How much full inflation restricts you. Combined with the menu restriction."), opt.inflateRestriction, 0f, 1f);
             opt.handles = EditorGUILayout.Toggle("Vinyl handles (arms, thighs, back, tail)", opt.handles);
@@ -322,11 +349,23 @@ namespace Basaultus.Pooltoy
             public bool pump = true, pumpSelf = false, valveSelf = true;   // floor pump for others; only the valve deflates
             public float pumpStep = 0.04f, deflateSeconds = 12f;
             public float inflateRestriction = 1f;    // how much full inflation restricts (combined with the menu amount)
+            public bool flat = true;                 // the valve (left open) and the pin can empty him completely: flat until pumped up again
+            public bool mouthPuff = true;            // a head at the belly valve blows him up, puff by puff
+            public bool pin = true;                  // Air > Pin: a pin on a cord at the pump that pops him
+            public bool wallPress = true;            // the body squashes against walls, floors and other players (VRCRaycast)
+            public bool slosh = true;                // floaty bob when full of air, bounce on landing
             public bool handles = true, handleGrab = true;
             public bool touchFollowsVisibleHands = true, visionLimiter = true;
             public float visionCone = 60f;
             public bool armBinder = true;            // Restraints > Arm Binder (needs Restrict arms for the pose)
             public bool ballMitts = true;            // Restraints > Ball Mitts
+            public bool postureCollar = true;        // Restraints > Posture Collar: head held straight, ring for the leash
+            public bool hobble = true;               // Restraints > Hobble: foot cuffs with a chain, short slow steps
+            public bool leash = true;                // Restraints > Leash (clips to the collar), others can grab it
+            public bool towing = true;               // pulling the leash or a handle is offered to OSCLeash (a separate PC program) as movement
+            public bool visor = true;                // Drone > Visor: dark band over the eyes, shows commands
+            public bool touchSignals = true;         // Touch_... parameters over OSC for haptic gear (local, free)
+            public bool tablet = true;               // command tablet at the belt: other players give commands and switch his restrictions
             public bool insideBlackout = true;       // your view goes black when your camera is inside the body (not the head)
             public bool worldSquish = true;          // depth squish from anything (world, other avatars' meshes) + its depth light
             public bool squish = true, noseSqueak = true, limbCreaks = true, vinylVoice = true, physBones = true;
@@ -774,6 +813,7 @@ namespace Basaultus.Pooltoy
             // ---- restriction proxies
             var proxies = new Dictionary<Transform, Transform>();
             var weighted = new List<(Transform proxy, float strength)>();
+            weightedLegs.Clear(); weightedHead.Clear();
             var bones = new HashSet<Transform>(root.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(r => r.bones).Where(b => b != null));
             restPoseLocal = RestPoseFromAvatar(anim);
             Step(restPoseLocal != null ? $"restriction rest pose: straightened humanoid pose ({restPoseLocal.Count} bones)" : "restriction rest pose: model bind pose (no humanoid skeleton found)");
@@ -785,6 +825,7 @@ namespace Basaultus.Pooltoy
                                            HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand })
                     AddWeighted(anim, hb, proxies, weighted, o.armStrength);
             }
+            var armsDone = new HashSet<Transform>(weighted.Select(w => w.proxy));
             if (o.restrictLegs)
             {
                 ProxyChain(anim, HumanBodyBones.LeftUpperLeg, bones, proxies, up, 0f);
@@ -792,12 +833,15 @@ namespace Basaultus.Pooltoy
                 foreach (var hb in new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot,
                                            HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot })
                     AddWeighted(anim, hb, proxies, weighted, o.legStrength);
+                foreach (var (p, _) in weighted) if (!armsDone.Contains(p)) weightedLegs.Add(p);
             }
+            var limbsDone = new HashSet<Transform>(weighted.Select(w => w.proxy));
             if (o.restrictHead)
             {
                 ProxyChain(anim, HumanBodyBones.Neck, bones, proxies, up, 0f);
                 AddWeighted(anim, HumanBodyBones.Neck, proxies, weighted, o.headStrength * 0.6f);
                 AddWeighted(anim, HumanBodyBones.Head, proxies, weighted, o.headStrength);
+                foreach (var (p, _) in weighted) if (!limbsDone.Contains(p)) weightedHead.Add(p);
             }
             Step("rebinding meshes to the proxy skeleton");
             foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -880,6 +924,7 @@ namespace Basaultus.Pooltoy
             var movers = new List<(Transform t, Vector3 l0, Vector3 l1)>();
             PumpRig rig = null;
             if (o.pump) { Step("pump, valve and hose"); rig = BuildPump(anim, root, right, up, fwd, s, xs, o, movers); }
+            handleTows.Clear();
             if (o.handles) Step("vinyl handles");
             var handles = o.handles ? BuildHandles(root, sys, proxies, right, up, fwd, s, xs, o, movers) : null;
             GameObject mouthRing = null, drool = null; SkinnedMeshRenderer gear = null;
@@ -888,6 +933,11 @@ namespace Basaultus.Pooltoy
             RestraintRig restraints = null;
             restraintRenderers = null;
             if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o, movers); }
+            restraintRenderers = new List<SkinnedMeshRenderer>(restraints != null ? restraints.renderers : new List<SkinnedMeshRenderer>());
+            WearRig wear = null; tabletLit.Clear();
+            if (o.postureCollar || o.hobble || o.visor || o.towing) { Step("collar, hobble, visor, leash"); wear = BuildWear(anim, root, sys, proxies, right, up, fwd, s, xs, o, movers); restraintRenderers.AddRange(wear.All); }
+            TabletRig tablet = null;
+            if (o.tablet && !o.resoniteMode) tablet = BuildTablet(root, HumanBone(anim, HumanBodyBones.Hips), visHead, right, up, fwd, s, xs, o);
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
             SkinnedMeshRenderer inflatables = null;
             if (o.resoniteMode && o.restrainite) BuildControlPanel(root, HumanBone(anim, HumanBodyBones.Hips), right, up, fwd, s, xs);
@@ -916,6 +966,7 @@ namespace Basaultus.Pooltoy
                         portalRenderers.Add(r);
                     }
                 }
+                if (wear != null && wear.hobble != null) { BakePortalUVs(wear.hobble, root, proxies, right, up, fwd, s, xs); portalRenderers.Add(wear.hobble); }   // the cuffs vanish with the foot
                 if (o.robotLegs)
                 {
                     Step("robot sword legs"); robotLegs = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, false);
@@ -926,6 +977,16 @@ namespace Basaultus.Pooltoy
                     Step("robot sword arms"); robotArms = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, true);
                     if (robotArms != null) { portalRings.Add(robotArms); var sl = BuildRobotSleeves(robotArms, body, root, proxies, right, up, fwd, s, xs, true); if (sl != null) portalRings.Add(sl); }
                 }
+            }
+
+            // ---- air: flat shape, mouth puff, pin, squashing against things, slosh
+            frameNow = (right, up, fwd, s, xs);
+            AirRig air = null; airShapes = null;
+            if (o.flat || o.mouthPuff || o.wallPress || o.slosh)
+            {
+                Step("air: flat, mouth puff, pin, wall squash, slosh");
+                if (!o.resoniteMode) air = BuildAir(anim, root, sys, rig, right, up, fwd, s, xs, o);
+                BuildAirShapes(root, body, right, up, fwd, s, xs, o);
             }
 
             // ---- vision limiter (first person only)
@@ -969,9 +1030,16 @@ namespace Basaultus.Pooltoy
             }
 
             // ---- animator, parameters, menu
+            if (o.touchSignals && !o.resoniteMode) { Step("touch signals"); BuildTouch(root, proxies, right, up, fwd, s, xs); }
             Step("FX controller");
             var fx = GetOrCreateFX(desc);
             BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, rig, movers, handles, gear, inflatables);
+            if (air != null)
+            {
+                var airWait = WaitClip("BAS_Wait1s", AnimationUtility.CalculateTransformPath(sys, root), 1f);
+                BuildAirLayers(fx, root, air, rig, airWait, o);
+                BuildSquashLayers(fx, root, air, o);
+            }
             if (eyeView != null) BuildEyeViewLayer(fx, root, eyeView, hideChop);
             if (portals != null && portals.Count > 0)
             {
@@ -983,11 +1051,13 @@ namespace Basaultus.Pooltoy
             if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
             if (o.insideBlackout) BuildInsideBlackout(fx, root, body, o);
-            if (restraints != null && !o.resoniteMode) BuildRestraintLayers(fx, root, restraints, o, LockableParams(o));
+            if (!o.resoniteMode && (restraints != null || wear != null || tablet != null)) BuildRestraintLayers(fx, root, restraints ?? new RestraintRig(), wear, o, LockableParams(o));
+            if (wear != null && !o.resoniteMode) BuildWearLayers(fx, root, wear, o);
+            if (tablet != null) BuildTabletLayers(fx, root, tablet, o);
             if (mouthRing != null || gear != null) BuildGearLayers(fx, root, mouthRing, gear != null ? gear.gameObject : null, drool);
             if (o.smoothWalkAnim && o.slowWalking) BuildSmoothLocomotion(desc, o); else RemoveSmoothLocomotion(desc);
             Step("expression parameters and menu");
-            BuildParameters(desc, o);
+            BuildParameters(desc, o, fx);
             BuildMenu(desc, o);
 
             if (o.uploadUpright)
@@ -1493,6 +1563,8 @@ namespace Basaultus.Pooltoy
             if (o.breathingGear) l.Add((P_Gear, false));
             if (o.eyeView) { l.Add((P_EyeView, false)); l.Add((P_EyeViewTest, false)); }
             if (o.blindness) l.Add((P_Blind, false));
+            if (o.visor) l.Add((P_Visor, false));
+            if (o.leash && o.postureCollar) l.Add((P_Leash, false));
             if (o.limbPortals) foreach (var p in LimbPortals) l.Add((PortalParam(p.name), false));
             if (o.limbPortals && o.robotLegs) l.Add((P_RobotLegs, false));
             if (o.limbPortals && o.robotArms) l.Add((P_RobotArms, false));
@@ -1796,6 +1868,8 @@ namespace Basaultus.Pooltoy
                 .Where(a => a != null && a.name.StartsWith(prefix)).OrderBy(a => a.name).ToArray();
         }
 
+        static readonly HashSet<Transform> weightedLegs = new HashSet<Transform>(), weightedHead = new HashSet<Transform>();   // which restricted joints the hobble / collar adds to
+
         static void BuildLayers(AnimatorController fx, Transform root, SkinnedMeshRenderer body, List<(Transform proxy, float strength)> weighted,
                                 Options o, GameObject vision, VRCPositionConstraint voiceMute, AudioSource headAudio, Dictionary<string, AudioSource> limbAudio,
                                 PumpRig rig, List<(Transform t, Vector3 l0, Vector3 l1)> movers, SkinnedMeshRenderer handles, SkinnedMeshRenderer gear = null,
@@ -1833,13 +1907,36 @@ namespace Basaultus.Pooltoy
                 Tr(on, off).AddCondition(AnimatorConditionMode.IfNot, 0f, P_RestrictOn);
             }
 
-            // ---------- restriction (visual): proxy constraint weights
-            if (weighted.Count > 0)
+            // ---------- the hobble adds to walking and the legs, the posture collar to the head: 1 - (1 - a)(1 - b). The tablet's Stay and Sleep stop walking.
+            string WE = RE, HE = RE;
+            void Extra(string layer, string target, string wearing, float amount, params int[] stopCommands)
             {
-                var c0 = Clip("BAS_Restrict_0", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f)).ToArray());
-                var c1 = Clip("BAS_Restrict_100", weighted.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f - w.strength)).ToArray());
-                var sm = NewLayer(fx, "BAS Restriction");
-                sm.defaultState = St(sm, "Restriction", Tree1D(fx, "BAS Restrict Blend", RE, c0, c1), 300, 100);
+                Param(fx, target, AnimatorControllerParameterType.Float);
+                var c0 = Clip(target + "_0", ("", typeof(Animator), target, 0f)); var c1 = Clip(target + "_100", ("", typeof(Animator), target, 1f)); var ca = Clip(target + "_Worn", ("", typeof(Animator), target, amount));
+                var sm = NewLayer(fx, layer); var free = St(sm, "As the limbs", Tree1D(fx, target + " Free", RE, c0, c1), 300, 0); sm.defaultState = free;
+                AnimatorState worn = null, stop = null;
+                if (wearing != null) { Param(fx, wearing, AnimatorControllerParameterType.Bool); worn = St(sm, "Worn", Tree1D(fx, target + " Worn", RE, ca, c1), 300, 120); }
+                if (stopCommands.Length > 0)
+                {
+                    Param(fx, P_Command, AnimatorControllerParameterType.Int); stop = St(sm, "Told to stop", c1, 560, 60);
+                    foreach (var k in stopCommands) foreach (var st in new[] { free, worn }) if (st != null) Tr(st, stop).AddCondition(AnimatorConditionMode.Equals, k, P_Command);
+                    var back = Tr(stop, free); foreach (var k in stopCommands) back.AddCondition(AnimatorConditionMode.NotEqual, k, P_Command);
+                }
+                if (worn != null) { Tr(free, worn).AddCondition(AnimatorConditionMode.If, 0f, wearing); Tr(worn, free).AddCondition(AnimatorConditionMode.IfNot, 0f, wearing); }
+            }
+            if (o.hobble || o.tablet) { WE = P_WalkEff; Extra("BAS Walk Combine", WE, o.hobble ? P_Hobble : null, HobbleAmount, o.tablet ? new[] { CmdStay, CmdSleep } : new int[0]); }
+            if (o.postureCollar) { HE = P_HeadEff; Extra("BAS Head Combine", HE, P_Collar, CollarAmount); }
+
+            // ---------- restriction (visual): proxy constraint weights
+            foreach (var (part, by, list) in new[] { ("", RE, weighted.Where(w => !weightedLegs.Contains(w.proxy) && !weightedHead.Contains(w.proxy)).ToList()),
+                                                     (" Legs", WE, weighted.Where(w => weightedLegs.Contains(w.proxy)).ToList()), (" Head", HE, weighted.Where(w => weightedHead.Contains(w.proxy)).ToList()) })
+            {
+                if (list.Count == 0) continue;
+                string id = part.Trim(); if (id.Length > 0) id += "_";
+                var c0 = Clip("BAS_Restrict_" + id + "0", list.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f)).ToArray());
+                var c1 = Clip("BAS_Restrict_" + id + "100", list.Select(w => (Path(w.proxy), typeof(VRCRotationConstraint), "GlobalWeight", 1f - w.strength)).ToArray());
+                var sm = NewLayer(fx, "BAS Restriction" + part);
+                sm.defaultState = St(sm, "Restriction", Tree1D(fx, "BAS Restrict Blend" + part, by, c0, c1), 300, 100);
             }
             // ---------- restriction (functional): walking slows with the amount, then locks completely.
             // VRChat has no avatar-side walk-speed setting, so below the lock walking is pulsed on and off at a fixed rate
@@ -1854,7 +1951,7 @@ namespace Basaultus.Pooltoy
                 var lck = St(sm, "Walking Locked", wait, 300, 450);
                 lck.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = true;
                 sm.defaultState = free;
-                Tr(free, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, RE);
+                Tr(free, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, WE);
                 float r0 = Mathf.Min(0.08f, lockAt * 0.5f);
                 bool slow = o.slowWalking && lockAt > 0.12f;
                 if (slow)
@@ -1867,7 +1964,7 @@ namespace Basaultus.Pooltoy
 
                     // rate layer: phase speed = 1 / (pulse length x share of the pulse), sampled along the restriction
                     float T = Mathf.Clamp(o.slowPulseMs, 20f, 250f) / 1000f;
-                    var rate = new BlendTree { name = "BAS Walk Pulse Rate", blendType = BlendTreeType.Simple1D, blendParameter = RE,
+                    var rate = new BlendTree { name = "BAS Walk Pulse Rate", blendType = BlendTreeType.Simple1D, blendParameter = WE,
                                                useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
                     AssetDatabase.AddObjectToAsset(rate, AssetDatabase.GetAssetPath(fx));
                     const int N = 9;
@@ -1895,18 +1992,18 @@ namespace Basaultus.Pooltoy
                     Tr(walk, hold, 1f);              // each phase plays the 1 s wait clip once, sped up by its parameter
                     Tr(hold, walk, 1f);
                     var tf = Tr(free, hold);
-                    tf.AddCondition(AnimatorConditionMode.Greater, r0, RE);
-                    tf.AddCondition(AnimatorConditionMode.Less, lockAt, RE);
+                    tf.AddCondition(AnimatorConditionMode.Greater, r0, WE);
+                    tf.AddCondition(AnimatorConditionMode.Less, lockAt, WE);
                     foreach (var st in new[] { walk, hold })
                     {
-                        Tr(st, free).AddCondition(AnimatorConditionMode.Less, r0 - 0.02f, RE);
-                        Tr(st, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, RE);
+                        Tr(st, free).AddCondition(AnimatorConditionMode.Less, r0 - 0.02f, WE);
+                        Tr(st, lck).AddCondition(AnimatorConditionMode.Greater, lockAt, WE);
                     }
                     var tl = Tr(lck, hold);
-                    tl.AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, RE);
-                    tl.AddCondition(AnimatorConditionMode.Greater, r0, RE);
+                    tl.AddCondition(AnimatorConditionMode.Less, lockAt - 0.05f, WE);
+                    tl.AddCondition(AnimatorConditionMode.Greater, r0, WE);
                 }
-                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, slow ? r0 - 0.02f : lockAt - 0.05f, RE);
+                Tr(lck, free).AddCondition(AnimatorConditionMode.Less, slow ? r0 - 0.02f : lockAt - 0.05f, WE);
             }
             // ---------- restriction (functional): full tracking lock, re-applied every second (emotes / jumps reset tracking)
             {
@@ -1944,8 +2041,8 @@ namespace Basaultus.Pooltoy
                 sm.defaultState = a;
                 var t1 = Tr(a, b);
                 t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
-                t1.AddCondition(AnimatorConditionMode.Greater, 0.02f, RE);
-                Tr(b, a).AddCondition(AnimatorConditionMode.Less, 0.015f, RE);
+                t1.AddCondition(AnimatorConditionMode.Greater, 0.02f, HE);
+                Tr(b, a).AddCondition(AnimatorConditionMode.Less, 0.015f, HE);
                 Tr(b, a).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
             }
             // ---------- muscle inflate
@@ -1966,10 +2063,7 @@ namespace Basaultus.Pooltoy
                     k0.Add((Path(extra.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 0f));
                     k1.Add((Path(extra.transform), typeof(SkinnedMeshRenderer), "blendShape.Inflated", 100f));
                 }
-                var i0 = Clip("BAS_Inflate_0", k0.ToArray());
-                var i1 = Clip("BAS_Inflate_100", k1.ToArray());
-                var sm = NewLayer(fx, "BAS Inflate");
-                sm.defaultState = St(sm, "Inflate", Tree1D(fx, "BAS Inflate Blend", P_Inflate, i0, i1), 300, 100);
+                BuildAirLayer(fx, root, k0, k1, movers, o);
             }
             // ---------- nose squeak
             if (o.noseSqueak && headAudio != null)
@@ -2018,8 +2112,8 @@ namespace Basaultus.Pooltoy
             if (o.vinylVoice && voiceMute != null && headAudio != null)
             {
                 string mp = Path(voiceMute.transform);
-                var off = Clip("BAS_VoiceMute_Off", (mp, typeof(VRCPositionConstraint), "IsActive", 0f));
-                var on = Clip("BAS_VoiceMute_On", (mp, typeof(VRCPositionConstraint), "IsActive", 1f));
+                var off = Clip("BAS_VoiceMute_Off", new[] { (mp, typeof(VRCPositionConstraint), "IsActive", 0f) }.Concat(Lit(P_Voice, false)).ToArray());
+                var on = Clip("BAS_VoiceMute_On", new[] { (mp, typeof(VRCPositionConstraint), "IsActive", 1f) }.Concat(Lit(P_Voice, true)).ToArray());
                 var sm = NewLayer(fx, "BAS Vinyl Voice");
                 var a = St(sm, "Voice Normal", off, 300, 0);
                 var b = St(sm, "Voice Muted", on, 300, 100);
@@ -2053,7 +2147,7 @@ namespace Basaultus.Pooltoy
         }
 
         // ============================================================================================ parameters & menu
-        static void BuildParameters(VRCAvatarDescriptor desc, Options o)
+        static void BuildParameters(VRCAvatarDescriptor desc, Options o, AnimatorController fx)
         {
             string gen = Folder("Generated");
             var ep = desc.expressionParameters;
@@ -2100,7 +2194,7 @@ namespace Basaultus.Pooltoy
             if (o.breathingGear)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Gear, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.blindness)
-                list.Add(new VRCExpressionParameters.Parameter { name = P_Blind, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Blind, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = o.tablet });   // synced only so others see the tablet's switch lit
             if (o.eyeView)   // local only: nobody else needs it, and it always starts off
             {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_EyeView, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
@@ -2112,7 +2206,21 @@ namespace Basaultus.Pooltoy
                 list.Add(new VRCExpressionParameters.Parameter { name = P_PumpPlaced, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
                 list.Add(new VRCExpressionParameters.Parameter { name = P_ValveOpen, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             }
+            if (o.flat)
+            {
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Flat, valueType = VRCExpressionParameters.ValueType.Float, defaultValue = 0f, saved = false, networkSynced = true });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_CanFlat, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Refill, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = false });
+                if (o.pump && o.pin)
+                {
+                    list.Add(new VRCExpressionParameters.Parameter { name = P_PinOut, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
+                    list.Add(new VRCExpressionParameters.Parameter { name = P_Popped, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+                }
+            }
+            WearParameters(list, o); TouchParameters(fx, list, o);
+            if (o.tablet) TabletParameters(list);
             ep.parameters = list.ToArray();
+            Debug.Log($"[Basaultus] Synced parameters: {ep.CalcTotalCost()} of {VRCExpressionParameters.MAX_PARAMETER_COST} bits.");
             if (ep.CalcTotalCost() > VRCExpressionParameters.MAX_PARAMETER_COST)
                 Debug.LogError($"[Basaultus] Synced parameters exceed the {VRCExpressionParameters.MAX_PARAMETER_COST}-bit budget. Remove some parameters.");
             EditorUtility.SetDirty(ep);
@@ -2145,7 +2253,17 @@ namespace Basaultus.Pooltoy
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Restrict } } },
             };
             if (o.pump)
-                sub.controls.Add(Sub("Pump", "BAS_Menu_Pump", new List<VRCExpressionsMenu.Control> { Toggle("Show Pump", P_PumpOut), Toggle("Place Pump", P_PumpPlaced) }));
+            {
+                var pump = new List<VRCExpressionsMenu.Control> { Toggle("Show Pump", P_PumpOut), Toggle("Place Pump", P_PumpPlaced) };
+                if (o.flat)
+                {
+                    pump.Add(Toggle("Can Go Flat", P_CanFlat));
+                    if (o.pin) pump.Add(Toggle("Pin", P_PinOut));
+                    pump.Add(new VRCExpressionsMenu.Control { name = "Refill Me", type = VRCExpressionsMenu.Control.ControlType.Button,
+                        parameter = new VRCExpressionsMenu.Control.Parameter { name = P_Refill }, value = 1f });
+                }
+                sub.controls.Add(Sub("Air", "BAS_Menu_Pump", pump));
+            }
             else
                 sub.controls.Add(new VRCExpressionsMenu.Control { name = "Inflate", type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
                     subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = P_Inflate } } });
@@ -2156,6 +2274,7 @@ namespace Basaultus.Pooltoy
             if (o.mouthRing) drone.Add(Toggle("Mouth Ring", P_MouthRing));
             if (o.mouthRing && o.drool) drone.Add(Toggle("Drool", P_Drool));
             if (o.breathingGear) drone.Add(Toggle("Breathing Gear", P_Gear));
+            if (o.visor) drone.Add(Toggle("Visor", P_Visor));
             if (drone.Count > 0) sub.controls.Add(Sub("Drone", "BAS_Menu_Drone", drone));
             var vision = new List<VRCExpressionsMenu.Control>();
             if (o.eyeView) { vision.Add(Toggle("Printed Eye View", P_EyeView)); vision.Add(Toggle("Eye View (Desktop Test)", P_EyeViewTest)); }
@@ -2164,6 +2283,15 @@ namespace Basaultus.Pooltoy
             var restraintsMenu = new List<VRCExpressionsMenu.Control>();
             if (o.armBinder && o.restrictArms) restraintsMenu.Add(Toggle("Arm Binder", P_Binder));
             if (o.ballMitts) restraintsMenu.Add(Toggle("Ball Mitts", P_Mitts));
+            if (o.postureCollar) restraintsMenu.Add(Toggle("Posture Collar", P_Collar));
+            if (o.hobble) restraintsMenu.Add(Toggle("Hobble", P_Hobble));
+            {
+                var lead = new List<VRCExpressionsMenu.Control>();
+                if (o.leash && o.postureCollar) lead.Add(Toggle("Leash", P_Leash));
+                if (o.towing) lead.Add(Toggle("Others can tow me", P_Tow));
+                if (o.tablet) lead.Add(Toggle("Others can control me", P_Tablet));
+                if (lead.Count > 0) restraintsMenu.Add(Sub("Leash and Tablet", "BAS_Menu_Leash", lead));
+            }
             if (o.limbPortals)
             {
                 var pm = LimbPortals.Select(p => Toggle(PortalLabel(p.name), PortalParam(p.name))).ToList();

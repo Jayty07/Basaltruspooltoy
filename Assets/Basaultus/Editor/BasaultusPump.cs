@@ -699,6 +699,12 @@ namespace Basaultus.Pooltoy
                     pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
                     pb.grabMovement = 0.8f;
                     pb.isAnimated = true;
+                    if (o.towing && !o.resoniteMode)
+                    {
+                        // towing by a handle: it gives and stretches towards the hand, which shows where and how hard he is pulled
+                        pb.parameter = "BAS_Tow_" + h.name; pb.maxAngleX = 55f; pb.maxStretch = 0.9f;
+                        handleTows.Add((h.name, mount, pivot, pivot.GetChild(0), pb.parameter));
+                    }
                     grab = Idx(pivot);
                 }
 
@@ -927,6 +933,20 @@ namespace Basaultus.Pooltoy
                 var sFull = St(sm, "Full", wait, 560, 120);
                 Drive(sDown, P_Inflate, o.pumpStep, true);
                 Drive(sFull, P_Inflate, 1f, false);
+                if (o.flat)
+                {
+                    // flat: strokes fill him back up to normal first
+                    Param(fx, P_Flat, AnimatorControllerParameterType.Float);
+                    var sFill = St(sm, "Down (fills him up)", wait, 40, 120); var sRound = St(sm, "Back in Shape", wait, 40, 240);
+                    Drive(sFill, P_Flat, -FillStep, true); Drive(sRound, P_Flat, 0f, false);
+                    PlayAudio(sFill, rig.pumpAudio, root, Sounds("pump_stroke"), new Vector2(0.75f, 0.9f), new Vector2(0.86f, 0.96f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
+                    var tf = Tr(sUp, sFill);
+                    tf.AddCondition(AnimatorConditionMode.Greater, PumpStrokeAt, P_PumpPress); tf.AddCondition(AnimatorConditionMode.If, 0f, P_PumpOut);
+                    tf.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen); tf.AddCondition(AnimatorConditionMode.If, 0f, P_PumpNear);
+                    tf.AddCondition(AnimatorConditionMode.Greater, 0.004f, P_Flat);
+                    Tr(sFill, sRound).AddCondition(AnimatorConditionMode.Less, 0.02f, P_Flat);
+                    foreach (var st in new[] { sFill, sRound }) Tr(st, sUp).AddCondition(AnimatorConditionMode.Less, PumpRearmAt, P_PumpPress);
+                }
                 PlayAudio(sDown, rig.pumpAudio, root, Sounds("pump_stroke"), new Vector2(0.75f, 0.9f), new Vector2(0.94f, 1.06f), VRC_AnimatorPlayAudio.Order.UniqueRandom);
                 sm.defaultState = sUp;
                 var t = Tr(sUp, sDown);
@@ -935,6 +955,7 @@ namespace Basaultus.Pooltoy
                 t.AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
                 t.AddCondition(AnimatorConditionMode.If, 0f, P_PumpNear);       // no hose, no air
                 t.AddCondition(AnimatorConditionMode.Less, 0.995f, P_Inflate);
+                if (o.flat) t.AddCondition(AnimatorConditionMode.Less, 0.004f, P_Flat);
                 Tr(sDown, sFull).AddCondition(AnimatorConditionMode.Greater, 1f, P_Inflate);
                 Tr(sDown, sUp).AddCondition(AnimatorConditionMode.Less, PumpRearmAt, P_PumpPress);
                 Tr(sFull, sUp).AddCondition(AnimatorConditionMode.Less, PumpRearmAt, P_PumpPress);
@@ -978,6 +999,35 @@ namespace Basaultus.Pooltoy
                 }
                 Tr(empty, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
                 Tr(empty, idle).AddCondition(AnimatorConditionMode.Greater, 0.03f, P_Inflate);
+                if (o.mouthPuff)                                        // a mouth on the valve keeps the air in
+                {
+                    Param(fx, P_Mouth, AnimatorControllerParameterType.Bool);
+                    go.AddCondition(AnimatorConditionMode.IfNot, 0f, P_Mouth);
+                    foreach (var st in new[] { ta, tb }) Tr(st, idle).AddCondition(AnimatorConditionMode.If, 0f, P_Mouth);
+                }
+                if (o.flat)
+                {
+                    // left open, the valve goes on until there's nothing left in him
+                    Param(fx, P_Flat, AnimatorControllerParameterType.Float); Param(fx, P_CanFlat, AnimatorControllerParameterType.Bool);
+                    float fs = dt / Mathf.Max(o.deflateSeconds * 0.6f, 0.5f);
+                    var fa = St(sm, "Going Flat A", wait, 680, 240); var fb = St(sm, "Going Flat B", wait, 680, 360); var gone = St(sm, "Flat", wait, 430, 360);
+                    Drive(fa, P_Flat, fs, true); Drive(fb, P_Flat, fs, true); Drive(gone, P_Flat, 1f, false);
+                    foreach (var from in new[] { idle, empty })
+                    {
+                        var tf = Tr(from, fa); tf.AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen); tf.AddCondition(AnimatorConditionMode.If, 0f, P_CanFlat);
+                        tf.AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate); tf.AddCondition(AnimatorConditionMode.Less, 0.98f, P_Flat);
+                        if (o.mouthPuff) tf.AddCondition(AnimatorConditionMode.IfNot, 0f, P_Mouth);
+                    }
+                    foreach (var st in new[] { fa, fb })
+                    {
+                        Tr(st, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                        if (o.mouthPuff) Tr(st, idle).AddCondition(AnimatorConditionMode.If, 0f, P_Mouth);
+                        Tr(st, gone).AddCondition(AnimatorConditionMode.Greater, 0.985f, P_Flat);
+                    }
+                    Tr(fa, fb, dt); Tr(fb, fa, dt);
+                    Tr(gone, idle).AddCondition(AnimatorConditionMode.Less, 0.97f, P_Flat);
+                    Tr(gone, idle).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
+                }
             }
             // ---- valve sounds + air puffs (driven by the synced valve state, so everyone hears and sees them)
             {
@@ -995,8 +1045,18 @@ namespace Basaultus.Pooltoy
                 sm.defaultState = shut;
                 Tr(shut, pop).AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
                 Tr(pop, hiss, 0.25f).AddCondition(AnimatorConditionMode.Greater, 0.012f, P_Inflate);
+                if (o.flat)
+                {
+                    // still hissing while he goes flat
+                    foreach (var (from, exit) in new[] { (pop, 0.25f), (openEmpty, -1f) })
+                    {
+                        var th = Tr(from, hiss, exit); th.AddCondition(AnimatorConditionMode.If, 0f, P_CanFlat); th.AddCondition(AnimatorConditionMode.Less, 0.95f, P_Flat);
+                    }
+                    var te = Tr(hiss, openEmpty); te.AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate); te.AddCondition(AnimatorConditionMode.Greater, 0.98f, P_Flat);
+                    var tn = Tr(hiss, openEmpty); tn.AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate); tn.AddCondition(AnimatorConditionMode.IfNot, 0f, P_CanFlat);
+                }
+                else Tr(hiss, openEmpty).AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate);
                 Tr(pop, openEmpty, 0.25f).AddCondition(AnimatorConditionMode.Less, 0.013f, P_Inflate);
-                Tr(hiss, openEmpty).AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate);
                 Tr(openEmpty, hiss).AddCondition(AnimatorConditionMode.Greater, 0.03f, P_Inflate);
                 foreach (var st in new[] { pop, hiss, openEmpty })
                     Tr(st, close).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);

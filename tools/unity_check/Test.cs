@@ -1,0 +1,34 @@
+using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Text.Json; using UnityEngine; using UnityEditor; using UnityEditor.Animations; using VRC.SDK3.Avatars.Components; using VRC.SDKBase;
+namespace Basaultus.Pooltoy{
+ public static partial class BasaultusBuilder{
+  public static GameObject avatar; static SkinnedMeshRenderer body;
+  static void MakeScene(string dir,float scale){
+   var J=JsonDocument.Parse(File.ReadAllText(dir+"/scene.json")).RootElement; int nv=J.GetProperty("nv").GetInt32(),nt=J.GetProperty("nt").GetInt32(); var r=new BinaryReader(File.OpenRead(dir+"/scene.bin")); Vector3 V3()=>new(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
+   avatar=new GameObject("Basaultus"); var arm=new GameObject("metarig"); arm.transform.SetParent(avatar.transform,false); var T=new Dictionary<string,Transform>();
+   foreach(var b in J.GetProperty("bones").EnumerateArray()){ var g=new GameObject(b.GetProperty("name").GetString()); T[g.name]=g.transform; }
+   foreach(var b in J.GetProperty("bones").EnumerateArray()){ var t=T[b.GetProperty("name").GetString()]; string p=b.GetProperty("parent").GetString(); t.SetParent(p==""?arm.transform:T[p],true); }
+   void Place(JsonElement b){ var t=T[b.GetProperty("name").GetString()]; var p=b.GetProperty("pos"); var m=b.GetProperty("r"); Vector3 A(int i)=>new((float)m[i][0].GetDouble(),(float)m[i][1].GetDouble(),(float)m[i][2].GetDouble()); t.rotation=Quaternion.FromBasis(A(0),A(1),A(2)).normalized; t.position=new((float)p[0].GetDouble(),(float)p[1].GetDouble(),(float)p[2].GetDouble()); }
+   int Depth(JsonElement b){ int k=0; for(var t=T[b.GetProperty("name").GetString()];!(t is null);t=t.parent) k++; return k; } foreach(var b in J.GetProperty("bones").EnumerateArray().OrderBy(Depth)) Place(b);
+   var ms=new Mesh{name="Body"}; var v=Enumerable.Range(0,nv).Select(i=>V3()).ToArray(); ms.vertices=v; ms.normals=Enumerable.Range(0,nv).Select(i=>V3()).ToArray(); ms.uv=Enumerable.Range(0,nv).Select(i=>new Vector2(r.ReadSingle(),r.ReadSingle())).ToArray();
+   var bi=Enumerable.Range(0,nv*4).Select(i=>r.ReadInt32()).ToArray(); var bw=Enumerable.Range(0,nv*4).Select(i=>r.ReadSingle()).ToArray(); ms.boneWeights=Enumerable.Range(0,nv).Select(i=>new BoneWeight{boneIndex0=bi[i*4],boneIndex1=bi[i*4+1],boneIndex2=bi[i*4+2],boneIndex3=bi[i*4+3],weight0=bw[i*4],weight1=bw[i*4+1],weight2=bw[i*4+2],weight3=bw[i*4+3]}).ToArray();
+   var d=Enumerable.Range(0,nv).Select(i=>V3()).ToArray(); ms.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32; ms.tris[0]=Enumerable.Range(0,nt*3).Select(i=>r.ReadInt32()).ToArray(); ms.tangents=new Vector4[nv]; ms.AddBlendShapeFrame("MuscleInflate",100,d,null,null); ms.RecalculateBounds();
+   var bg=new GameObject("Body"); bg.transform.SetParent(avatar.transform,false); body=bg.AddComponent<SkinnedMeshRenderer>(); body.bones=J.GetProperty("skin").EnumerateArray().Select(x=>T[x.GetString()]).ToArray(); ms.bindposes=body.bones.Select(b=>b.worldToLocalMatrix*bg.transform.localToWorldMatrix).ToArray(); body.sharedMesh=ms; body.rootBone=T["spine"]; body.sharedMaterials=new Material[]{null};
+   string fbx=Root+"/Model/Basaultus_Pooltoy_v3.fbx"; var av=new Avatar{name="BasaultusAvatar"}; AssetDatabase.db[fbx]=new(){avatar,av,ms}; var hd=new HumanDescription{human=BuildHumanBones(avatar),skeleton=BuildSkeleton(avatar)}; av.humanDescription=hd;
+   AssetImporter.all[fbx]=new ModelImporter{userData=TPoseMarker}; var an=avatar.AddComponent<Animator>(); an.avatar=av; var names=HumanTrait.BoneName; foreach(var h in hd.human){ int i=Array.IndexOf(names,h.humanName); if(i<0) i=(int)Enum.Parse<HumanBodyBones>(System.Text.RegularExpressions.Regex.Replace(h.humanName,"^(Left|Right) (\\w+) (\\w+)$","$1$2$3")); an.map[(HumanBodyBones)i]=T[h.boneName]; }
+   avatar.AddComponent<VRCAvatarDescriptor>().baseAnimationLayers=Enum.GetValues<VRCAvatarDescriptor.AnimLayerType>().Take(5).Select(t=>new VRCAvatarDescriptor.CustomAnimLayer{type=t,isDefault=true}).ToArray(); avatar.transform.localScale=Vector3.one*scale;
+   SerializedObject.known=new(){{"collisionMode",new[]{"HitWorlds","HitPlayers","HitWorldsAndPlayers","HitCustomLayers"}},{"version",new[]{"Version_1_0","Version_1_1"}},{"behaviorOnMiss",new[]{"Keep","SnapToEnd"}}};
+  }
+  // every mesh as it stands in the scene: world cm, plus its colours, for a look in Blender
+  static void Dump(string file,Func<GameObject,bool> pick){
+   using var w=new BinaryWriter(File.Create(file)); var L=avatar.All().Where(g=>pick(g)).ToList(); var R=new List<(string,Vector3[],Mesh,Material[])>();
+   foreach(var g in L){ var s=g.GetComponent<SkinnedMeshRenderer>(); if(s!=null&&s.sharedMesh!=null) R.Add((g.name,s.Bake(),s.sharedMesh,s.sharedMaterials)); var f=g.GetComponent<MeshFilter>(); var q=g.GetComponent<MeshRenderer>(); if(f!=null&&q!=null&&f.sharedMesh!=null) R.Add((g.name,f.sharedMesh.v.Select(g.transform.TransformPoint).ToArray(),f.sharedMesh,q.sharedMaterials)); }
+   float k=1f/avatar.transform.lossyScale.x; w.Write(R.Count); foreach(var (n,v,m,mt) in R){ w.Write(n); w.Write(v.Length); foreach(var p in v){ w.Write(-p.x*k*100); w.Write(p.y*k*100); w.Write(p.z*k*100); } var u=new List<Vector2>(); m.GetUVs(0,u); for(int i=0;i<v.Length;i++){ var q=u.Count>0?u[i]:default; w.Write(q.x); w.Write(q.y); } w.Write(m.tris.Count); for(int i=0;i<m.tris.Count;i++){ var c=i<mt.Length&&mt[i]!=null?mt[i].GetColor("_Color"):Color.white; w.Write(i<mt.Length&&mt[i]!=null?mt[i].name:"none"); w.Write(i<mt.Length&&mt[i]?.mainTexture!=null?mt[i].mainTexture.name:""); w.Write(c.r); w.Write(c.g); w.Write(c.b); w.Write(m.tris[i].Length); foreach(var t in m.tris[i]) w.Write(t); } }
+   Console.WriteLine($"{file}: {string.Join(", ",R.Select(r=>r.Item1+" "+r.Item3.tris.Sum(t=>t.Length/3)))}"); }
+  static AnimatorController FX=>(AnimatorController)avatar.GetComponent<VRCAvatarDescriptor>().baseAnimationLayers.First(l=>l.type==VRCAvatarDescriptor.AnimLayerType.FX).animatorController;
+  public static void Main(string[] a){
+   Directory.CreateDirectory("Logs"); MakeScene(a[0],a.Length>1?float.Parse(a[1]):1.2f); var o=new Options(); if(a.Contains("resonite")) o.resoniteMode=true;
+   if(a.Contains("resonite")) BuildForResonite(avatar.GetComponent<VRCAvatarDescriptor>(),body,new Options()); else Build(avatar.GetComponent<VRCAvatarDescriptor>(),body,o);
+   foreach(var l in Hand.log.Distinct().Where(l=>!l.StartsWith("log: ")||l.Contains("Synced"))) Console.WriteLine(l.Length>600?l.Substring(0,600):l); if(Hand.errors>0){ Console.WriteLine("BUILD HAD ERRORS"); Console.WriteLine(string.Join("\n",File.ReadAllLines(BuildLogPath).TakeLast(12))); return; }
+   if(a.Contains("sim")){ Checks(); Sims(); return; } Checks(); if(!o.resoniteMode){ Console.WriteLine(FX.L.Count+" layers, "+FX.P.Count+" animator parameters, "+avatar.All().Count()+" objects"); }
+   Look(a); }
+ }}

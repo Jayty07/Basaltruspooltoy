@@ -183,7 +183,13 @@ namespace Basaultus.Pooltoy
                 var sOn = St(sm, "On (local)", on, 300, 120);
                 sm.defaultState = sOff;
                 var t1 = Tr(sOff, sOn); t1.AddCondition(AnimatorConditionMode.If, 0f, P_Blind); t1.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
-                Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Blind);
+                var t2 = Tr(sOn, sOff); t2.AddCondition(AnimatorConditionMode.IfNot, 0f, P_Blind);
+                if (o.tablet)                                    // the tablet's Sleep command blinds him too
+                {
+                    Param(fx, P_Command, AnimatorControllerParameterType.Int);
+                    var t3 = Tr(sOff, sOn); t3.AddCondition(AnimatorConditionMode.Equals, CmdSleep, P_Command); t3.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal");
+                    t2.AddCondition(AnimatorConditionMode.NotEqual, CmdSleep, P_Command);
+                }
                 Tr(sOn, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal");
             }
             // a body part sends rings only while the nearest one of that kind moves faster than the threshold

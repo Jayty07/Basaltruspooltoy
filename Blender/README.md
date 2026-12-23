@@ -34,3 +34,8 @@ The bones stay where they were (your tracking doesn't change); only the skin is 
    kneecap, the long foot (`SHIN`, `MUSC`, `FOOT`). Thigh: quad, hamstring and glute (`LOBES`). Toes, claws and the heel pad keep their shape.
 3. `digi_relax.py`: opens the few triangles that got pinched. `digi_fbx.py`: writes the FBX. `digi_pose.py`: walking and kneeling test poses.
 4. `digi_refit.py`: moves the knee clamps, jiggle, squish zones and thigh handles onto the new skin (start it from the Data files of before the bend: `git show bcb087e:...`).
+
+## Collar, hobble cuffs, visor
+
+`wear_data.py` measures the neck (four rings up from the throat), both feet and the head on the finished model, resting and inflated, and writes
+`Editor/BasaultusWearData.cs`. The parts themselves are built in `Editor/BasaultusWear.cs`. Run it again after any change to the body.

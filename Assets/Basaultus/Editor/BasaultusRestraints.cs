@@ -320,7 +320,7 @@ namespace Basaultus.Pooltoy
             d.parameters.Add(new VRC_AvatarParameterDriver.Parameter { type = VRC_AvatarParameterDriver.ChangeType.Copy, source = from, name = to });
         }
 
-        static void BuildRestraintLayers(AnimatorController fx, Transform root, RestraintRig rig, Options o, List<(string name, bool isFloat)> lockable)
+        static void BuildRestraintLayers(AnimatorController fx, Transform root, RestraintRig rig, WearRig wear, Options o, List<(string name, bool isFloat)> lockable)
         {
             Step("FX: restraint layers");
             string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
@@ -330,17 +330,25 @@ namespace Basaultus.Pooltoy
             // one restraint: Off <-> On (latched: switches itself straight back on) -> Unlocking (a padlock was touched)
             void Restraint(string layer, string param, string[] pads, (string, Type, string, float)[] offC, (string, Type, string, float)[] onC, AudioSource[] audio, float blend)
             {
+                string free = o.tablet ? FreeParam(param) : null;                    // the command tablet opens it like a padlock does
+                if (free != null) pads = pads.Append(free).ToArray();
+                offC = offC.Concat(Lit(param, false)).ToArray(); onC = onC.Concat(Lit(param, true)).ToArray();
                 Param(fx, param, AnimatorControllerParameterType.Bool);
                 foreach (var p in pads) Param(fx, p, AnimatorControllerParameterType.Bool);
                 var off = Clip(layer.Replace(" ", "_") + "_Off", offC);
                 var on = Clip(layer.Replace(" ", "_") + "_On", onC);
                 var sm = NewLayer(fx, layer);
                 var sOff = St(sm, "Off", off, 300, 0);
+                var sC = St(sm, "Closing", on, 80, 120);
                 var sA = St(sm, "On (latched A)", on, 300, 120);
                 var sB = St(sm, "On (latched B)", on, 560, 120);
                 var sU = St(sm, "Unlocking", off, 300, 240);
                 sm.defaultState = sOff;
-                var t = Tr(sOff, sA); t.AddCondition(AnimatorConditionMode.If, 0f, param); t.duration = blend;
+                var t = Tr(sOff, sC); t.AddCondition(AnimatorConditionMode.If, 0f, param); t.duration = blend;
+                Tr(sC, sA, 0f);
+                if (free != null) { Drive(sC, free, 0f, false); }                    // a "let go" from before it was on doesn't count
+                // everyone else follows the synced switch (they may have missed the finger on the padlock)
+                foreach (var st in new[] { sA, sB }) { var tr = Tr(st, sOff); tr.duration = blend; tr.AddCondition(AnimatorConditionMode.IfNot, 0f, param); tr.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsLocal"); }
                 Drive(sA, param, 1f, false); Drive(sB, param, 1f, false);           // can't be switched off from the menu
                 // transitions are tried in order: the padlock first, then the latch loop (which also waits while a padlock is touched)
                 foreach (var st in new[] { sA, sB })
@@ -354,10 +362,12 @@ namespace Basaultus.Pooltoy
                     foreach (var p in pads) tl.AddCondition(AnimatorConditionMode.IfNot, 0f, p);
                 }
                 Drive(sU, param, 0f, false);
+                if (free != null) Drive(sU, free, 0f, false);
                 foreach (var a in audio)
                     if (a != null && clickClips.Length > 0)
                         PlayAudio(sU, a, root, clickClips, new Vector2(0.8f, 0.9f), new Vector2(1.5f, 1.7f), VRC_AnimatorPlayAudio.Order.Random);
                 Tr(sU, sOff).AddCondition(AnimatorConditionMode.IfNot, 0f, param);
+                Tr(sU, sC, 90f).AddCondition(AnimatorConditionMode.If, 0f, param);   // still on after 1.5 s (someone else's view of a finger that didn't open it for him)
             }
 
             if (rig.binder != null)
@@ -395,6 +405,12 @@ namespace Basaultus.Pooltoy
                 Restraint("BAS Ball Mitts", P_Mitts, new[] { P_MittPadL, P_MittPadR }, offC.ToArray(), onC.ToArray(), new[] { rig.mittAudioL, rig.mittAudioR }, 0.3f);
             }
 
+            if (wear != null && wear.collar != null)
+                Restraint("BAS Posture Collar", P_Collar, new[] { P_CollarPad }, Shown(wear.collar, 0f), Shown(wear.collar, 1f), new[] { wear.collarAudio }, 0f);
+            if (wear != null && wear.hobble != null)
+                Restraint("BAS Hobble", P_Hobble, new[] { P_HobblePad }, Shown(wear.hobble, 0f), Shown(wear.hobble, 1f), new[] { wear.hobbleAudio }, 0f);
+            (string, Type, string, float)[] Shown(SkinnedMeshRenderer r, float v) => new[] { (Path(r.transform), typeof(GameObject), "m_IsActive", v) };
+
             // both on: the hands (and the mitts on them) are inside the binder's sleeve, so the mitts don't show. A later layer, so it wins.
             if (rig.binder != null && (rig.mittL != null || rig.mittR != null))
             {
@@ -410,7 +426,13 @@ namespace Basaultus.Pooltoy
 
             // menu lockout: while either restraint is on, every Basaultus menu control is held at the value it had when it
             // went on (copied to a shadow, then copied back every frame, so menu changes snap straight back)
-            if ((rig.binder != null || rig.mittL != null || rig.mittR != null) && lockable.Count > 0)
+            var restraintParams = new List<string>();
+            if (rig.binder != null) restraintParams.Add(P_Binder);
+            if (rig.mittL != null || rig.mittR != null) restraintParams.Add(P_Mitts);
+            if (wear != null && wear.collar != null) restraintParams.Add(P_Collar);
+            if (wear != null && wear.hobble != null) restraintParams.Add(P_Hobble);
+            if (o.tablet) { restraintParams.Add(P_MenuLock); Param(fx, P_MenuLock, AnimatorControllerParameterType.Bool); }
+            if (restraintParams.Count > 0 && lockable.Count > 0)
             {
                 foreach (var (n, isFloat) in lockable)
                 {
@@ -424,9 +446,6 @@ namespace Basaultus.Pooltoy
                 var lb = St(sm, "Locked B", null, 560, 240);
                 sm.defaultState = free;
                 foreach (var (n, _) in lockable) { DriveCopy(cap, n, "BAS_Lk_" + n); DriveCopy(la, "BAS_Lk_" + n, n); DriveCopy(lb, "BAS_Lk_" + n, n); }
-                var restraintParams = new List<string>();
-                if (rig.binder != null) restraintParams.Add(P_Binder);
-                if (rig.mittL != null || rig.mittR != null) restraintParams.Add(P_Mitts);
                 foreach (var p in restraintParams) { var t = Tr(free, cap); t.AddCondition(AnimatorConditionMode.If, 0f, p); t.AddCondition(AnimatorConditionMode.If, 0f, "IsLocal"); }
                 // order matters: leaving (both restraints off) is tried before the loop
                 foreach (var st in new[] { la, lb })
