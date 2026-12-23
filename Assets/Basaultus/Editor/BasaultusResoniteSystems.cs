@@ -27,6 +27,7 @@ namespace Basaultus.Pooltoy
         partial class ResoMenu
         {
             public ResoLink link; public RNode av; public Func<string, RNode> find; public string sys, state, menu;
+            public string inflated, flat;                                          // how full / how flat he is now, 0..1
             public string cmis, sub, setFloat, setBool, setFloat3, toggle, vfBool, vfFloat, copyBool, boolDriverBool, boolDriverFloat3;
 
             public string Item(string parent, string label, Color c)
@@ -181,7 +182,37 @@ namespace Basaultus.Pooltoy
                 link.AddComponent(it, m.toggle, J("TargetValue", Ref(on)), "toggle portal " + p.name);
             }
 
-            // robot sword legs / arms: on sets both clamps on and shows the robot limbs; off takes all three off
+            // the caps keep their size: while one is on, the vinyl next to it is held there, by as much as he is inflated (or flat)
+            string gate = link.ResolveType("BooleanValueDriver", "float"), copyF = link.ResolveType("ValueCopy", "float");
+            foreach (var p in LimbPortals)
+            {
+                if (gate == null || copyF == null || m.inflated == null || !limbOn.TryGetValue(p.name, out var on)) continue;
+                string hold = on;
+                if (p.name.StartsWith("Arm") && limbOn.TryGetValue("Shoulder" + p.name.Substring(3), out var sh) && m.boolDriverBool != null)          // shoulder off too: that cap holds the vinyl
+                {
+                    hold = m.Bool("Hold " + p.name, false);
+                    string b = link.AddComponent(m.state, m.boolDriverBool, J("TargetField", Ref(hold), "TrueValue", J("$type", "bool", "value", false), "FalseValue", J("$type", "bool", "value", false)), p.name + " holds unless the shoulder is off");
+                    m.Copy(sh, link.MemberId(b, "State"), p.name + " (shoulder)"); m.Copy(on, link.MemberId(b, "FalseValue"), p.name + " (cap)");
+                }
+                foreach (var (kind, source) in new[] { ("", m.inflated), ("Flat", m.flat) })
+                {
+                    if (source == null) continue;
+                    string shape = CinchPrefix + kind + p.name; var weights = new List<string>();
+                    foreach (var smr in desc.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    {
+                        int k = smr.sharedMesh != null ? smr.sharedMesh.GetBlendShapeIndex(shape) : -1; if (k < 0) continue;
+                        var r = m.find(smr.name)?.comps.FirstOrDefault(c => c.type.EndsWith("SkinnedMeshRenderer")) ?? default;
+                        if (r.id != null && link.BlendShapeWeightId(r.id, k) is string w) weights.Add(w); else RLog($"  {shape}: no weight on {smr.name}");
+                    }
+                    if (weights.Count == 0) continue;
+                    string v = m.Float(shape, 0f), d = link.AddComponent(m.state, gate, J("TargetField", Ref(v), "TrueValue", RF(0f), "FalseValue", RF(0f)), shape);
+                    m.Copy(hold, link.MemberId(d, "State"), shape + " (cap on)");
+                    link.AddComponent(m.state, copyF, J("Source", Ref(source), "Target", Ref(link.MemberId(d, "TrueValue"))), shape + " (air)");
+                    foreach (var w in weights) link.AddComponent(m.state, copyF, J("Source", Ref(v), "Target", Ref(w)), shape + " drives the vinyl");
+                }
+            }
+
+            // robot sword legs / arms: on sets both caps on and shows the robot limbs; off takes all three off
             foreach (var (slot, label, pair) in new[] { (Prefix + "RobotLegs", "Robot sword legs", new[] { "LegL", "LegR" }), (Prefix + "RobotArms", "Robot sword arms", new[] { "ArmL", "ArmR" }) })
             {
                 var rn = m.find(slot);

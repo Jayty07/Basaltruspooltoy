@@ -213,7 +213,7 @@ namespace Basaultus.Pooltoy
         }
 
         static Dictionary<SkinnedMeshRenderer, HashSet<string>> airShapes;       // this build's shapes per renderer
-        static readonly string[] AirHard = { "BAS_RobotLegs", "BAS_RobotArms" };  // metal blades and joints keep their shape
+        static bool AirHard(string n) => n == "BAS_RobotLegs" || n == "BAS_RobotArms" || n.StartsWith("BAS_Portal");          // metal keeps its shape
 
         static void BuildAirShapes(Transform root, SkinnedMeshRenderer body, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs, Options o)
         {
@@ -227,7 +227,7 @@ namespace Basaultus.Pooltoy
             int n = 0;
             foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                if (smr.sharedMesh == null || AirHard.Contains(smr.name) || smr.name.StartsWith("BAS_Hose") || smr.name.StartsWith("BAS_Pin") || smr.name.StartsWith("BAS_Leash")) continue;
+                if (smr.sharedMesh == null || AirHard(smr.name) || smr.name.StartsWith("BAS_Hose") || smr.name.StartsWith("BAS_Pin") || smr.name.StartsWith("BAS_Leash")) continue;
                 if (smr != body && !smr.name.StartsWith(Prefix)) continue;
                 if (!AssetDatabase.GetAssetPath(smr.sharedMesh).StartsWith(Folder("Generated"))) continue;       // only meshes this kit made
                 Step("air shapes: " + smr.name);

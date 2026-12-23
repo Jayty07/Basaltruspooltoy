@@ -92,6 +92,7 @@ namespace Basaultus.Pooltoy
             m.SetFloat("_SeamDarken", 0f);
             m.SetFloat("_AOStrength", 0f);
             m.SetFloat("_Squish", 0f);
+            m.SetFloat("_Metallic", MetalMaterials.Contains(name) ? (name == "BAS_RobotJoint" ? 0.5f : 0.9f) : 0f);
             EditorUtility.SetDirty(m);
             return m;
         }

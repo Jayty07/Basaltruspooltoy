@@ -1,14 +1,15 @@
-// Basaultus pooltoy - limb portals: a heavy steel clamp just above each knee and elbow, shaped to the limb and pinching it, with
-// a hinge at the back and a bolted clasp at the front; with a limb's portal on, the limb past the clamp is gone and a steel end
-// plate with a big brass padlock emblem caps it. One menu toggle per limb (Restraints > Portals).
+// Basaultus pooltoy - limb portals: with a limb's portal on, the limb past the cut is gone and a smooth, polished steel cap closes
+// it: a rolled rim just above each knee, elbow or shoulder, rounded over like the balloon it holds, with a lock printed in the middle.
+// The caps are modelled in Blender (Blender/mech.py -> Model/Basaultus_Limbs.bytes). One menu toggle per limb (Restraints > Portals).
 //
 // VRChat: every vertex of the body (and of the horns / spikes mesh) carries its signed distance past each limb's cut plane,
 //         baked into UV2 (arms) and UV3 (legs) in the rest pose; the vinyl shader discards whatever lies past an active cut,
 //         per pixel, so the cut is a clean plane that follows the limb, inflated or not.
 // Resonite: the same rings; "Build for Resonite" splits the limbs off at the cuts into renderers of their own (SplitPastCuts), and
 // the toggle switches those off.
-// The rings follow the limb (skinned to the visible upper arm / thigh) and grow with the inflation ("Inflated" blend shape).
-// Cut planes measured on the model: tools/portal_data.py -> BasaultusPortalData.cs.
+// The caps ride the visible upper arm / thigh and never change size: with one on, the vinyl next to it is held at the cap's size and
+// balloons out from its rim ("Cinch..." shapes, the inflation and the flat shape taken back near the cap).
+// Cut planes and outlines measured on the model: Blender/cuts.py -> BasaultusPortalData.cs.
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -19,7 +20,7 @@ namespace Basaultus.Pooltoy
 {
     public static partial class BasaultusBuilder
     {
-        static List<SkinnedMeshRenderer> portalRings;                         // this build's rings (they inflate with the body)
+        static List<SkinnedMeshRenderer> portalRings;                         // this build's boots and gloves (they inflate with the body)
         static string PortalParam(string limb) => "BAS_Portal" + limb;           // BAS_PortalArmL ...
         static string PortalLabel(string limb) => (limb.EndsWith("L") ? "Left " : "Right ") +
             (limb.StartsWith("Shoulder") ? "Shoulder" : limb.StartsWith("Arm") ? "Elbow" : "Knee");
@@ -27,206 +28,21 @@ namespace Basaultus.Pooltoy
         static List<(string limb, SkinnedMeshRenderer smr)> BuildLimbPortals(Transform root, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
         {
             var list = new List<(string, SkinnedMeshRenderer)>();
-            var brass = SolidVinyl("BAS_RestraintLock", new Color(0.82f, 0.68f, 0.32f), 0.9f);
-            var keyDark = SolidVinyl("BAS_RestraintLatex", new Color(0.03f, 0.03f, 0.035f), 0.96f);
-            var steel = SolidVinyl("BAS_PortalSteel", new Color(0.52f, 0.53f, 0.57f), 0.93f);
+            var pieces = LoadPieces("Basaultus_Limbs.bytes", "the limb caps and sword limbs");
+            var plate = SolidVinyl("BAS_PlateSteel", new Color(0.74f, 0.75f, 0.79f), 0.95f);
+            plate.SetTexture("_MainTex", Tex2D(Root + "/Textures/Basaultus_PlateLock.png", true, false));          // white = bare metal, the lock is printed on
+            EditorUtility.SetDirty(plate);
             foreach (var p in LimbPortals)
             {
                 var orig = FindDeep(root, p.bone);
-                if (orig == null) { Debug.LogWarning("[Basaultus] Limb portal: bone " + p.bone + " not found"); continue; }
+                if (orig == null || !pieces.TryGetValue("Cap" + p.name, out var pc)) { Debug.LogWarning("[Basaultus] Limb portal: bone " + p.bone + " or its cap not found"); continue; }
                 var bone = proxies.TryGetValue(orig, out var px) ? px : orig;
-                var go = NewNode(Prefix + "Portal" + p.name, root, root.position, root.rotation);
-                var t = go.transform;
-                // everything is laid out in model cm (basis as in tools/portal_data.py), then mapped to the scene
-                Vector3 nM = p.normal.normalized;
-                Vector3 aM = Vector3.Cross(nM, Mathf.Abs(nM.z) < 0.9f ? Vector3.forward : Vector3.up).normalized, bM = Vector3.Cross(nM, aM);
-                int NO = p.outline.Length;
-                float Outline(float[] o, float th)
-                {
-                    float u = (th + Mathf.PI) / (2f * Mathf.PI) * NO - 0.5f;
-                    int i0 = Mathf.FloorToInt(u); float f = u - i0;
-                    return Mathf.Lerp(o[((i0 % NO) + NO) % NO], o[(((i0 + 1) % NO) + NO) % NO], f);
-                }
-                Vector3 Dir(float th) => Mathf.Cos(th) * aM + Mathf.Sin(th) * bM;
-                // a point on the clamp: angle round the limb, offset out from the limb's surface, height along the limb (cm)
-                Vector3 OnLimb(float th, float dr, float h, bool infl) =>
-                    (infl ? p.centreInflated : p.centre) + Dir(th) * (Outline(infl ? p.outlineInflated : p.outline, th) + dr) + nM * h;
-                // a point in a rigid frame riding the clamp at angle th (radial, tangential, axial cm from the limb surface)
-                Vector3 OnFrame(float th, Vector3 local, bool infl)
-                {
-                    var u = Dir(th); var tg = Vector3.Cross(nM, u);
-                    return (infl ? p.centreInflated : p.centre) + u * (Outline(infl ? p.outlineInflated : p.outline, th) + local.x) + tg * local.y + nM * local.z;
-                }
-
-                var V = new List<Vector3>(); var D = new List<Vector3>(); var UV = new List<Vector2>(); var metal = new List<int>(); var lockT = new List<int>(); var keyT = new List<int>();
-                int Add(Vector3 restM, Vector3 inflM, Vector2 uv)
-                {
-                    var w = ModelPoint(root, right, up, fwd, s, xs, restM); var wi = ModelPoint(root, right, up, fwd, s, xs, inflM);
-                    V.Add(t.InverseTransformPoint(w)); D.Add(t.InverseTransformVector(wi - w)); UV.Add(uv);
-                    return V.Count - 1;
-                }
-                // flips a run of triangles if they face in (checked on the first one against a point that's inside)
-                void Orient(List<int> tris, int from, Vector3 insideM)
-                {
-                    if (from + 2 >= tris.Count) return;
-                    Vector3 w0 = t.TransformPoint(V[tris[from]]), w1 = t.TransformPoint(V[tris[from + 1]]), w2 = t.TransformPoint(V[tris[from + 2]]);
-                    var inside = ModelPoint(root, right, up, fwd, s, xs, insideM);
-                    if (Vector3.Dot(Vector3.Cross(w1 - w0, w2 - w0), (w0 + w1 + w2) / 3f - inside) < 0f)
-                        for (int q = from; q + 2 < tris.Count; q += 3) { int tmp = tris[q + 1]; tris[q + 1] = tris[q + 2]; tris[q + 2] = tmp; }
-                }
-
-                float H = Mathf.Clamp(0.4f * p.radius, 12f, 22f), T = 2.4f;   // a slim strap hugging the limb
-                // ---- the band: a thick steel strap following the limb's outline, raised lips top and bottom, pinching the vinyl
-                var prof = new[] { new Vector2(-0.8f, -H / 2), new Vector2(T + 0.9f, -H / 2), new Vector2(T + 0.9f, -H / 2 + 1.6f), new Vector2(T, -H / 2 + 2.2f),
-                                   new Vector2(T, H / 2 - 2.2f), new Vector2(T + 0.9f, H / 2 - 1.6f), new Vector2(T + 0.9f, H / 2), new Vector2(-0.8f, H / 2) };
-                const int NA = 96; int NP = prof.Length, b0 = V.Count, t0 = metal.Count;
-                for (int i = 0; i < NA; i++)
-                {
-                    float th = -Mathf.PI + 2f * Mathf.PI * i / NA;
-                    foreach (var pr in prof) Add(OnLimb(th, pr.x, pr.y, false), OnLimb(th, pr.x, pr.y, true), new Vector2(i / (float)NA, pr.y / H + 0.5f));
-                }
-                for (int i = 0; i < NA; i++)
-                    for (int j = 0; j < NP; j++)
-                    {
-                        int p0 = b0 + i * NP + j, p1 = b0 + ((i + 1) % NA) * NP + j, p2 = b0 + ((i + 1) % NA) * NP + (j + 1) % NP, p3 = b0 + i * NP + (j + 1) % NP;
-                        metal.AddRange(new[] { p0, p1, p2, p0, p2, p3 });
-                    }
-                // orient on an outer-face triangle (profile segment 3 -> 4 is the strap's outside)
-                {
-                    int tri = t0 + 3 * 6;                                       // i = 0, j = 3
-                    var tmp = metal.GetRange(tri, 3); metal.RemoveRange(tri, 3); metal.InsertRange(t0, tmp);
-                    Orient(metal, t0, p.centre);
-                }
-
-                // ---- the hinge at the back: a fat knuckled pin standing proud of the strap
-                float thH = Mathf.PI / 2f, thC = -Mathf.PI / 2f;
-                {
-                    const int CS = 18, CH = 9; int h0 = V.Count, ht0 = metal.Count;
-                    for (int k = 0; k <= CH; k++)
-                    {
-                        float z = -H * 0.52f + H * 1.04f * k / CH;
-                        float rr = 1.4f + ((k % 3 == 0) ? 0.25f : 0f);           // knuckles
-                        for (int j = 0; j < CS; j++)
-                        {
-                            float a = 2f * Mathf.PI * j / CS;
-                            var loc = new Vector3(T + 1.4f + rr * Mathf.Cos(a), rr * Mathf.Sin(a), z);
-                            Add(OnFrame(thH, loc, false), OnFrame(thH, loc, true), new Vector2(j / (float)CS, k / (float)CH));
-                        }
-                    }
-                    for (int k = 0; k < CH; k++)
-                        for (int j = 0; j < CS; j++)
-                        {
-                            int q0 = h0 + k * CS + j, q1 = h0 + k * CS + (j + 1) % CS, q2 = h0 + (k + 1) * CS + (j + 1) % CS, q3 = h0 + (k + 1) * CS + j;
-                            metal.AddRange(new[] { q0, q1, q2, q0, q2, q3 });
-                        }
-                    for (int e = 0; e < 2; e++)                                   // end caps
-                    {
-                        int ring = h0 + (e == 0 ? 0 : CH * CS);
-                        var cz = new Vector3(T + 1.4f, 0f, e == 0 ? -H * 0.52f : H * 0.52f);
-                        int cc = Add(OnFrame(thH, cz, false), OnFrame(thH, cz, true), new Vector2(0.5f, 0.5f));
-                        int capStart = metal.Count;
-                        for (int j = 0; j < CS; j++) metal.AddRange(new[] { cc, ring + j, ring + (j + 1) % CS });
-                        Orient(metal, capStart, OnFrame(thH, new Vector3(T + 1.4f, 0f, 0f), false));
-                    }
-                    Orient(metal, ht0, OnFrame(thH, new Vector3(T + 1.4f, 0f, -H * 0.52f + H * 1.04f * 0.5f / CH), false));
-                }
-
-                // ---- the clasp at the front: a heavy latch block with two bolt heads
-                {
-                    float w = 6.5f, dep = 2.8f, hh = H * 0.8f;
-                    var c0 = new Vector3(T + dep / 2f, 0f, 0f);
-                    void Box(Vector3 centre, Vector3 size)
-                    {
-                        var corners = new Vector3[8];
-                        for (int k = 0; k < 8; k++)
-                            corners[k] = centre + new Vector3(((k & 1) != 0 ? 0.5f : -0.5f) * size.x, ((k & 2) != 0 ? 0.5f : -0.5f) * size.y, ((k & 4) != 0 ? 0.5f : -0.5f) * size.z);
-                        int[][] faces = { new[] { 0, 2, 3, 1 }, new[] { 4, 5, 7, 6 }, new[] { 0, 1, 5, 4 }, new[] { 2, 6, 7, 3 }, new[] { 0, 4, 6, 2 }, new[] { 1, 3, 7, 5 } };
-                        foreach (var f in faces)
-                        {
-                            int s0 = V.Count;
-                            foreach (int k in f) Add(OnFrame(thC, corners[k], false), OnFrame(thC, corners[k], true), new Vector2((k & 1), (k & 4) >> 2));
-                            int start = metal.Count;
-                            metal.AddRange(new[] { s0, s0 + 1, s0 + 2, s0, s0 + 2, s0 + 3 });
-                            Orient(metal, start, OnFrame(thC, centre, false));
-                        }
-                    }
-                    Box(c0, new Vector3(dep, w, hh));                                       // the latch block
-                    Box(new Vector3(T + dep + 0.5f, 0f, hh * 0.25f), new Vector3(1.0f, 2.2f, 2.2f));     // bolt heads
-                    Box(new Vector3(T + dep + 0.5f, 0f, -hh * 0.25f), new Vector3(1.0f, 2.2f, 2.2f));
-                    Box(new Vector3(T + dep * 0.5f, 0f, 0f), new Vector3(dep * 0.7f, w + 2.4f, 1.6f));  // the seam bar across it
-                }
-
-                // ---- the end plate: steel across the cut, inside the strap, facing out of the stump
-                {
-                    int cc = Add(p.centre + nM * 0.3f, p.centreInflated + nM * 0.3f, new Vector2(0.5f, 0.5f));
-                    const int DS = 64; int pt0 = metal.Count;
-                    for (int i = 0; i < DS; i++)
-                    {
-                        float th = -Mathf.PI + 2f * Mathf.PI * i / DS;
-                        Add(OnLimb(th, 0.2f, 0.3f, false), OnLimb(th, 0.2f, 0.3f, true), new Vector2(0.5f + 0.5f * Mathf.Cos(th), 0.5f + 0.5f * Mathf.Sin(th)));
-                    }
-                    for (int i = 0; i < DS; i++) metal.AddRange(new[] { cc, cc + 1 + i, cc + 1 + (i + 1) % DS });
-                    Orient(metal, pt0, p.centre - nM * 10f);                    // seen from outside the stump
-                }
-
-                // ---- the lock emblem in the middle of the plate: a big raised brass padlock with a dark keyhole
-                {
-                    float kL = Mathf.Clamp(p.radius * 0.09f, 2.5f, 4.5f);                 // padlock size: 5 cm wide x kL
-                    Vector3 wC = ModelPoint(root, right, up, fwd, s, xs, p.centre), wCi = ModelPoint(root, right, up, fwd, s, xs, p.centreInflated);
-                    Vector3 wN = ModelDir(right, up, fwd, xs, nM);
-                    Vector3 refUp = Mathf.Abs(Vector3.Dot(wN, up)) < 0.8f ? up : fwd;      // shackle up on the arms, forward on the legs
-                    Vector3 lockUp = (refUp - wN * Vector3.Dot(refUp, wN)).normalized;
-                    float cmW = 0.01f * s * kL;
-                    var lockC = wC + wN * (0.3f * 0.01f * s + 1.2f * cmW) - lockUp * (0.8f * cmW);  // sits on the plate, centred with its shackle
-                    var tmpV = new List<Vector3>(); var tmpN = new List<Vector3>(); var tmpT = new List<int>();
-                    Padlock(tmpV, tmpN, tmpT, null, lockC, lockUp, wN, cmW);
-                    var move = t.InverseTransformVector(wCi - wC);                         // rides the plate's centre as it inflates
-                    int l0 = V.Count;
-                    foreach (var w in tmpV) { V.Add(t.InverseTransformPoint(w)); D.Add(move); UV.Add(Vector2.zero); }
-                    foreach (int ti in tmpT) lockT.Add(l0 + ti);
-                    // keyhole: a round hole over a tapering slot, just proud of the padlock's face
-                    var side = Vector3.Cross(lockUp, wN);
-                    var kc = lockC + wN * (1.2f * cmW + 0.02f * cmW) + lockUp * (0.35f * cmW);
-                    int k0 = V.Count; V.Add(t.InverseTransformPoint(kc)); D.Add(move); UV.Add(Vector2.zero);
-                    const int KS = 14;
-                    for (int i = 0; i < KS; i++)
-                    {
-                        float ang = 2f * Mathf.PI * i / KS;
-                        V.Add(t.InverseTransformPoint(kc + (side * Mathf.Cos(ang) + lockUp * Mathf.Sin(ang)) * (0.5f * cmW))); D.Add(move); UV.Add(Vector2.zero);
-                    }
-                    int kt0 = keyT.Count;
-                    for (int i = 0; i < KS; i++) keyT.AddRange(new[] { k0, k0 + 1 + i, k0 + 1 + (i + 1) % KS });
-                    int q0 = V.Count;
-                    foreach (var off in new[] { side * 0.22f - lockUp * 0.1f, -side * 0.22f - lockUp * 0.1f, -side * 0.38f - lockUp * 1.35f, side * 0.38f - lockUp * 1.35f })
-                    { V.Add(t.InverseTransformPoint(kc + off * cmW)); D.Add(move); UV.Add(Vector2.zero); }
-                    keyT.AddRange(new[] { q0, q0 + 1, q0 + 2, q0, q0 + 2, q0 + 3 });
-                    // face out of the plate
-                    for (int q = kt0; q + 2 < keyT.Count; q += 3)
-                    {
-                        Vector3 w0 = t.TransformPoint(V[keyT[q]]), w1 = t.TransformPoint(V[keyT[q + 1]]), w2 = t.TransformPoint(V[keyT[q + 2]]);
-                        if (Vector3.Dot(Vector3.Cross(w1 - w0, w2 - w0), wN) < 0f) { int tmp = keyT[q + 1]; keyT[q + 1] = keyT[q + 2]; keyT[q + 2] = tmp; }
-                    }
-                }
-
-                var mesh = new Mesh { name = "BAS_Portal" + p.name + "Mesh" };
-                mesh.SetVertices(V); mesh.SetUVs(0, UV);
-                mesh.subMeshCount = 3; mesh.SetTriangles(metal, 0); mesh.SetTriangles(lockT, 1); mesh.SetTriangles(keyT, 2);
-                mesh.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 0, weight0 = 1f }, V.Count).ToArray();
-                mesh.bindposes = new[] { bone.worldToLocalMatrix * t.localToWorldMatrix };
-                mesh.RecalculateNormals(); mesh.RecalculateBounds();
-                mesh.AddBlendShapeFrame("Inflated", 100f, D.ToArray(), null, null);
-                var saved = SaveMesh(mesh, mesh.name);
-                var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
-                smr.rootBone = bone; smr.bones = new[] { bone };                 // bones first, then the mesh that uses them
-                smr.sharedMesh = saved;
-                smr.sharedMaterials = new[] { steel, brass, keyDark };
-                smr.updateWhenOffscreen = false;
-                float big = p.radiusInflated * 0.03f * s / Mathf.Max(bone.lossyScale.x, 1e-6f);
-                smr.localBounds = new Bounds(Vector3.zero, Vector3.one * big);
-                go.SetActive(false);                                           // shown by its toggle
+                var smr = BuildRestraintPiece(root, pc, "Portal" + p.name, new[] { bone }, new[] { plate },
+                                              m => ModelPoint(root, right, up, fwd, s, xs, m), m => ModelDir(right, up, fwd, xs, m), s);     // hidden until its toggle shows it
+                smr.localBounds = new Bounds(Vector3.zero, Vector3.one * (p.radius * 0.03f * s / Mathf.Max(bone.lossyScale.x, 1e-6f)));
                 list.Add((p.name, smr));
             }
-            Step($"limb portals: {list.Count} rings");
+            Step($"limb portals: {list.Count} caps");
             return list;
         }
 
@@ -257,13 +73,123 @@ namespace Basaultus.Pooltoy
             for (int v = 0; v < verts.Length; v++)
             {
                 var w = l2w.MultiplyPoint3x4(verts[v]);
-                for (int k = 0; k < nl; k++) { d[k] = Wt(bw[v], member[k]) > 0.5f ? Vector3.Dot(w - cut[k], nrm[k]) : -1f; if (d[k] > 0f) past++; }
+                for (int k = 0; k < nl; k++)
+                {
+                    // past the plane and on the limb. How far it belongs to the limb runs out smoothly, so the edge is a clean curve there too; on the
+                    // legs the skin that is partly tail stays, or there'd be a slit between the cap and the tail
+                    d[k] = Mathf.Min(Vector3.Dot(w - cut[k], nrm[k]), (Wt(bw[v], member[k]) - (LimbPortals[k].name.StartsWith("Leg") ? 0.7f : 0.5f)) * 0.4f * s);
+                    if (d[k] > 0f) past++;
+                }
                 uv2.Add(new Vector2(d[0], nl > 1 ? d[1] : -1f)); uv3.Add(new Vector2(nl > 2 ? d[2] : -1f, nl > 3 ? d[3] : -1f));
                 uv4.Add(new Vector2(nl > 4 ? d[4] : -1f, nl > 5 ? d[5] : -1f));
             }
             mesh.SetUVs(2, uv2); mesh.SetUVs(3, uv3); mesh.SetUVs(4, uv4);
             EditorUtility.SetDirty(mesh);
             Step($"limb portal cuts baked into {mesh.name}: {past} vertex-limb pairs past a cut");
+        }
+
+        // ============================================================================================ held at the cap
+        const string CinchPrefix = "Cinch";
+        static Dictionary<SkinnedMeshRenderer, HashSet<string>> cinchShapes;          // this build's holding shapes per renderer
+        static List<(Transform t, Vector3 l0, Vector3 l1)> cinchMovers;                // things riding on the vinyl near a cap (thigh handles)
+
+        // how firmly the vinyl at p (model cm) is held at this cap: 1 at the cap, fading out up the limb. across: sideways and round the limb;
+        // along: towards the end of the limb (held further up, so nothing swells over the rim). Same maths as Blender/cinch.py
+        static void CinchHold(LimbPortal c, Vector3 p, out float across, out float along)
+        {
+            bool leg = c.name.StartsWith("Leg"), arm = c.name.StartsWith("Arm");
+            float reach = leg ? 24f : arm ? 17f : 20f, rim = leg ? 7f : arm ? 6.5f : 6f;
+            Vector3 n = c.normal.normalized, a = Vector3.Cross(n, Mathf.Abs(n.z) < 0.9f ? Vector3.forward : Vector3.up).normalized, b = Vector3.Cross(n, a), q = p - c.centre;
+            float h = Vector3.Dot(q, n), x = Vector3.Dot(q, a), y = Vector3.Dot(q, b), r = Mathf.Sqrt(x * x + y * y);
+            int no = c.outline.Length; float u = (Mathf.Atan2(y, x) + Mathf.PI) / (2f * Mathf.PI) * no - 0.5f; int i0 = Mathf.FloorToInt(u);
+            float R = Mathf.Lerp(c.outline[((i0 % no) + no) % no], c.outline[(((i0 + 1) % no) + no) % no], u - i0);
+            float dh = Mathf.Max(0f, -rim - 2f - h), dr = 0.8f * Mathf.Max(0f, r - R - 3f), d = Mathf.Sqrt(dh * dh + dr * dr);
+            float S(float e) { float t = Mathf.Clamp01(d / e); return 1f - t * t * (3f - 2f * t); }
+            across = S(reach); along = S(reach * 1.5f);
+            if (!leg) return;
+            float m = Mathf.Clamp01((p.x * Mathf.Sign(c.centre.x) + 5f) / 10f); m = m * m * (3f - 2f * m);          // each thigh its own side, shared softly in the middle
+            across *= m; along *= m;
+        }
+
+        // for every cap: a shape that takes the inflation back near it, and one that takes going flat back
+        static void BuildCinchShapes(Transform root, IEnumerable<SkinnedMeshRenderer> renderers, List<(Transform t, Vector3 l0, Vector3 l1)> movers, Vector3 right, Vector3 up, Vector3 fwd, float s, float xs)
+        {
+            cinchShapes = new Dictionary<SkinnedMeshRenderer, HashSet<string>>(); cinchMovers = new List<(Transform t, Vector3 l0, Vector3 l1)>();
+            float cm = 100f / s; int made = 0;
+            Vector3 Model(Vector3 w) { var d = w - root.position; return new Vector3(Vector3.Dot(d, right) * xs, Vector3.Dot(d, up), Vector3.Dot(d, fwd)) * cm; }
+            foreach (var smr in renderers.Where(r => r != null && r.sharedMesh != null).Distinct())
+            {
+                var mesh = smr.sharedMesh; int nv = mesh.vertexCount; var V = mesh.vertices; var l2w = smr.transform.localToWorldMatrix; var w2l = smr.transform.worldToLocalMatrix;
+                var P = V.Select(v => Model(l2w.MultiplyPoint3x4(v))).ToArray(); var names = new HashSet<string>();
+                int inf = mesh.GetBlendShapeIndex("MuscleInflate"); if (inf < 0) inf = mesh.GetBlendShapeIndex("Inflated");
+                var src = new List<(string name, Vector3[] dv, Vector3[] dn)>();
+                foreach (var (name, k) in new[] { ("", inf), ("Flat", mesh.GetBlendShapeIndex("Flat")) })
+                {
+                    if (k < 0) continue;
+                    var dv = new Vector3[nv]; var dn = new Vector3[nv]; mesh.GetBlendShapeFrameVertices(k, mesh.GetBlendShapeFrameCount(k) - 1, dv, dn, null); src.Add((name, dv, dn));
+                }
+                foreach (var c in LimbPortals)
+                {
+                    var f = new float[nv]; var g = new float[nv]; bool near = false;
+                    for (int i = 0; i < nv; i++) { CinchHold(c, P[i], out f[i], out g[i]); if (g[i] > 0.01f) near = true; }
+                    if (!near) continue;
+                    var ax = w2l.MultiplyVector(ModelDir(right, up, fwd, xs, c.normal)).normalized; float least = 0.03f * w2l.MultiplyVector(up * (s / 100f)).magnitude;
+                    foreach (var (name, dv, dn) in src)
+                    {
+                        var cv = new Vector3[nv]; var cn = new Vector3[nv]; bool any = false;
+                        for (int i = 0; i < nv; i++)
+                        {
+                            if (g[i] <= 0.001f) continue;
+                            var al = ax * Vector3.Dot(dv[i], ax); var o = (dv[i] - al) * f[i] + al * g[i];
+                            if (o.magnitude < least) continue;
+                            cv[i] = -o; cn[i] = -dn[i] * f[i]; any = true;
+                        }
+                        if (!any) continue;
+                        if (mesh.GetBlendShapeIndex(CinchPrefix + name + c.name) < 0) mesh.AddBlendShapeFrame(CinchPrefix + name + c.name, 100f, cv, cn, null);
+                        names.Add(CinchPrefix + name + c.name); made++;
+                    }
+                }
+                if (names.Count > 0) { cinchShapes[smr] = names; EditorUtility.SetDirty(mesh); }
+            }
+            foreach (var m in movers ?? new List<(Transform, Vector3, Vector3)>())
+                if (m.t != null && m.t.name.StartsWith(Prefix + "Handle_") && LimbPortals.Any(c => { CinchHold(c, Model(m.t.position), out _, out float g); return g > 0.03f; })) cinchMovers.Add(m);
+            Step($"held at the caps: {made} shapes on {cinchShapes.Count} meshes, {cinchMovers.Count} handle pivots");
+        }
+
+        static IEnumerable<(string, System.Type, string, float)> CinchCurves(Transform root, string limb, float inflated, float flat)
+        {
+            foreach (var kv in cinchShapes ?? new Dictionary<SkinnedMeshRenderer, HashSet<string>>())
+                foreach (var (name, v) in new[] { (CinchPrefix + limb, inflated), (CinchPrefix + "Flat" + limb, flat) })
+                    if (kv.Value.Contains(name)) yield return (AnimationUtility.CalculateTransformPath(kv.Key.transform, root), typeof(SkinnedMeshRenderer), "blendShape." + name, v);
+        }
+
+        // "cap on": the hold follows his air, so it takes back exactly as much as there is
+        static Motion CinchMotion(AnimatorController fx, Transform root, string name, string[] limbs, List<(string, System.Type, string, float)> keys)
+        {
+            if (cinchShapes == null || cinchShapes.Count == 0) return Clip(name, keys.ToArray());
+            var (right, up, fwd, s, xs) = frameNow;
+            AnimationClip At(string suffix, float inflated, float flat)
+            {
+                var k = new List<(string, System.Type, string, float)>(keys);
+                foreach (var l in limbs) k.AddRange(CinchCurves(root, l, inflated * 100f, flat * 100f));
+                foreach (var (t, l0, l1) in cinchMovers)                       // a thigh handle stays on its vinyl
+                {
+                    Vector3 w0 = t.parent.TransformPoint(l0), d = w0 - root.position; float cm = 100f / s; var p = new Vector3(Vector3.Dot(d, right) * xs, Vector3.Dot(d, up), Vector3.Dot(d, fwd)) * cm;
+                    var mv = t.parent.TransformPoint(l1) - w0; var o = mv; bool mine = false;
+                    foreach (var c in LimbPortals.Where(c => limbs.Contains(c.name)))
+                    {
+                        CinchHold(c, p, out float f, out float g); if (g <= 0.03f) continue;
+                        mine = true; var ax = ModelDir(right, up, fwd, xs, c.normal).normalized; var al = ax * Vector3.Dot(mv, ax); o -= (mv - al) * f + al * g;
+                    }
+                    if (!mine) continue;
+                    var lp = t.parent.InverseTransformPoint(w0 + o * inflated); string path = AnimationUtility.CalculateTransformPath(t, root);
+                    k.Add((path, typeof(Transform), "m_LocalPosition.x", lp.x)); k.Add((path, typeof(Transform), "m_LocalPosition.y", lp.y)); k.Add((path, typeof(Transform), "m_LocalPosition.z", lp.z));
+                }
+                return Clip(name + suffix, k.ToArray());
+            }
+            bool goesFlat = cinchShapes.Values.Any(v => v.Any(n => n.StartsWith(CinchPrefix + "Flat")));
+            var c0 = At("", 0f, 0f); var c1 = At("_Inflated", 1f, 0f);
+            return goesFlat ? (Motion)Tree2D(fx, name + " hold", P_Inflate, P_Flat, c0, c1, At("_Flat", 0f, 1f), At("_Both", 1f, 1f)) : Tree1D(fx, name + " hold", P_Inflate, c0, c1);
         }
 
         // Resonite has no shader that can hide one limb (its slicing material cuts the whole body along an endless plane), so there
@@ -342,6 +268,7 @@ namespace Basaultus.Pooltoy
                     nt[k][i] = map[v];
                 }
             }
+            bool Moves(Vector3[] a) { foreach (int k in keep) if (a[k] != Vector3.zero) return true; return false; }
             T[] Pick<T>(T[] a) { var r = new T[keep.Count]; for (int i = 0; i < r.Length; i++) r[i] = a[keep[i]]; return r; }
             var m = new Mesh();
             if (keep.Count > 65535) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
@@ -357,6 +284,7 @@ namespace Basaultus.Pooltoy
                 for (int f = 0; f < src.GetBlendShapeFrameCount(b); f++)
                 {
                     src.GetBlendShapeFrameVertices(b, f, dv, dn, dt);
+                    if (src.GetBlendShapeName(b).StartsWith(CinchPrefix) && !Moves(dv)) continue;          // this piece is nowhere near that cap
                     m.AddBlendShapeFrame(src.GetBlendShapeName(b), src.GetBlendShapeFrameWeight(b, f), Pick(dv), Pick(dn), Pick(dt));
                 }
             m.RecalculateBounds();
@@ -393,7 +321,7 @@ namespace Basaultus.Pooltoy
                     if (r != null) k1.Add((AnimationUtility.CalculateTransformPath(r.transform, root), r.GetType(), "material._Portal" + limb, 1f));
             }
             var off = Clip(param + "_Off", (rp, typeof(GameObject), "m_IsActive", 0f));
-            var on = Clip(param + "_On", k1.ToArray());
+            var on = CinchMotion(fx, root, param + "_On", limbs, k1);
             var sm = NewLayer(fx, "BAS " + param.Replace("BAS_", ""));
             var sOff = St(sm, "Off", off, 300, 0);
             var sOn = St(sm, "On", on, 300, 120);
@@ -419,8 +347,10 @@ namespace Basaultus.Pooltoy
                     string path = AnimationUtility.CalculateTransformPath(r.transform, root);
                     k0.Add((path, r.GetType(), "material._Portal" + limb, 0f)); k1.Add((path, r.GetType(), "material._Portal" + limb, 1f));
                 }
+                k0.AddRange(CinchCurves(root, limb, 0f, 0f));
+                if (limb.StartsWith("Shoulder")) k1.AddRange(CinchCurves(root, "Arm" + limb.Substring(8), 0f, 0f));          // the elbow is gone too: its hold would pull twice (this layer comes after it)
                 var off = Clip("BAS_Portal" + limb + "_Off", k0.ToArray());
-                var on = Clip("BAS_Portal" + limb + "_On", k1.ToArray());
+                var on = CinchMotion(fx, root, "BAS_Portal" + limb + "_On", new[] { limb }, k1);
                 var sm = NewLayer(fx, "BAS Portal " + limb);
                 var sOff = St(sm, "Off", off, 300, 0);
                 var sOn = St(sm, "On", on, 300, 120);

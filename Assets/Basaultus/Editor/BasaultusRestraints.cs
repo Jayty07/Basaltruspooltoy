@@ -169,18 +169,22 @@ namespace Basaultus.Pooltoy
             public Vector3[] v, n, d;                        // model cm: rest position, normal, how far it moves when fully inflated
             public float[] w;                                // one weight per bone and vertex
             public int[][] tris;                             // latex, straps, brass, orange trim
+            public Vector2[] uv;                             // parts with a print on them
             public Vector3 lockPos, lockInflated;            // padlock centre (the binder's: in the binder pose)
         }
 
         // Blender/pack.py writes this file: positions etc. are little-endian floats in model space (cm, x = character left, y up, z forward)
-        static Dictionary<string, RestraintPiece> LoadRestraintPieces()
+        // (version 2, Blender/pack_limbs.py: the same with UVs and without a padlock)
+        static Dictionary<string, RestraintPiece> LoadRestraintPieces() => LoadPieces("Basaultus_Restraints.bytes", "the arm binder and ball mitts");
+        static Dictionary<string, RestraintPiece> LoadPieces(string file, string what)
         {
-            string path = Root + "/Model/Basaultus_Restraints.bytes";
-            if (!File.Exists(path)) throw new Exception("Missing " + path + " (the arm binder and ball mitts): copy the whole Assets/Basaultus folder again.");
+            string path = Root + "/Model/" + file;
+            if (!File.Exists(path)) throw new Exception("Missing " + path + " (" + what + "): copy the whole Assets/Basaultus folder again.");
             var all = new Dictionary<string, RestraintPiece>();
             using (var r = new BinaryReader(File.OpenRead(path)))
             {
-                if (new string(r.ReadChars(4)) != "BASR" || r.ReadInt32() != 1) throw new Exception(path + " isn't a restraints file this version can read.");
+                int ver = new string(r.ReadChars(4)) == "BASR" ? r.ReadInt32() : 0;
+                if (ver != 1 && ver != 2) throw new Exception(path + " isn't a parts file this version can read.");
                 string Str8() => System.Text.Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte()));
                 Vector3 V3() { float x = r.ReadSingle(), y = r.ReadSingle(), z = r.ReadSingle(); return new Vector3(x, y, z); }
                 Vector3[] Many(int n) { var a = new Vector3[n]; for (int i = 0; i < n; i++) a[i] = V3(); return a; }
@@ -194,13 +198,14 @@ namespace Basaultus.Pooltoy
                     p.v = Many(nv); p.n = Many(nv); p.d = Many(nv);
                     p.w = new float[nv * p.bones.Length];
                     for (int i = 0; i < p.w.Length; i++) p.w[i] = r.ReadSingle();
+                    if (ver >= 2) { p.uv = new Vector2[nv]; for (int i = 0; i < nv; i++) { float u = r.ReadSingle(); p.uv[i] = new Vector2(u, r.ReadSingle()); } }
                     p.tris = new int[ns][];
                     for (int m = 0; m < ns; m++)
                     {
                         p.tris[m] = new int[r.ReadInt32()];
                         for (int i = 0; i < p.tris[m].Length; i++) p.tris[m][i] = nv < 65536 ? r.ReadUInt16() : r.ReadInt32();
                     }
-                    p.lockPos = V3(); p.lockInflated = V3(); V3();
+                    if (ver < 2) { p.lockPos = V3(); p.lockInflated = V3(); V3(); }
                     all[p.name] = p;
                 }
             }
@@ -232,6 +237,7 @@ namespace Basaultus.Pooltoy
             for (int i = 0; i < t0.Length; i += 3) facing += Vector3.Dot(Vector3.Cross(V[t0[i + 1]] - V[t0[i]], V[t0[i + 2]] - V[t0[i]]).normalized, N[t0[i]]);
             var mesh = new Mesh { subMeshCount = pc.tris.Length };
             mesh.vertices = V; mesh.normals = N;
+            if (pc.uv != null) mesh.uv = pc.uv;
             for (int m = 0; m < pc.tris.Length; m++)
             {
                 var t = (int[])pc.tris[m].Clone();
@@ -241,7 +247,7 @@ namespace Basaultus.Pooltoy
             mesh.boneWeights = BW;
             mesh.bindposes = bones.Select(b => b.worldToLocalMatrix * ht.localToWorldMatrix).ToArray();
             var zero = new Vector3[nv];
-            mesh.AddBlendShapeFrame("Inflated", 100f, D, zero, zero);
+            if (pc.d.Any(d => d != Vector3.zero)) mesh.AddBlendShapeFrame("Inflated", 100f, D, zero, zero);          // steel parts don't swell
             mesh.RecalculateBounds();
             var saved = SaveMesh(mesh, Prefix + name + "Mesh");
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);

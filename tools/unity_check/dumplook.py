@@ -25,7 +25,20 @@ for _ in range(rd('i')):
             elif mn=='BAS_Panel': M[mn]=flat(mn,TX+'Basaultus_Panel.png')
             elif 'VisorScreen' in mn: M[mn]=flat(mn,TX+'Basaultus_Visor.png',(.25,.25),(0,.75))
             elif n=='Body': M[mn]=mat(mn,(.16,.17,.19),.2,0,.6,T['Basaultus_BaseColor'])
-            else: M[mn]=mat(mn,tuple(c),.12 if 'Latex' in mn else .3,.6 if 'Lock' in mn or 'Steel' in mn else 0,.5)
+            else: M[mn]=mat(mn,tuple(c),.12 if 'Latex' in mn or 'Blade' in mn or 'Plate' in mn else .3,.9 if 'Steel' in mn or 'Blade' in mn else 0,.0 if 'Steel' in mn or 'Blade' in mn else .5)
+            if 'Plate' in mn: M[mn]=mat(mn+'p',tuple(c),.14,.9,0,'/tmp/plate_tint.png')
+        if n=='Body' and os.environ.get('CUT'):          # what the shader cuts away past the knee clamps (measured in the model's own pose)
+            sys.path.insert(0,'/home/claude/bl'); s0=np.fromfile('/home/claude/chk/run/scene.bin','<f4',len(V)*3).reshape(-1,3)*[-100,100,100]; dd=np.load('/tmp/cutdist.npy')[[int(x) for x in os.environ['CUT'].split(',')]]; V=V.astype(float); U=U.astype(float)
+            for d0 in dd:          # per pixel, like the shader: triangles crossing the cut are trimmed along it
+                d0=np.r_[d0,np.full(len(V)-len(d0),-1.)]; pos=d0[F]>0; keep=F[~pos.any(1)]; NV=[];NU=[];NF=[];o=len(V)
+                for f in F[pos.any(1)&~pos.all(1)]:
+                    P=[]
+                    for i in range(3):
+                        x,y=f[i],f[(i+1)%3]
+                        if d0[x]<=0: P.append((V[x],U[x]))
+                        if (d0[x]>0)!=(d0[y]>0): t=d0[x]/(d0[x]-d0[y]); P.append((V[x]+(V[y]-V[x])*t,U[x]+(U[y]-U[x])*t))
+                    k=o+len(NV); NV+=[p[0] for p in P]; NU+=[p[1] for p in P]; NF+=[[k,k+i,k+i+1] for i in range(1,len(P)-1)]
+                dd=np.c_[dd,np.full((len(dd),len(NV)),-1.)] if len(NV) else dd; V=np.vstack([V]+([NV] if NV else [])); U=np.vstack([U]+([NU] if NU else [])); F=np.vstack([keep]+([NF] if NF else []))
         mesh(n+str(k),V.astype(float),F,[M[mn]],U[F].reshape(-1,2))
 if os.environ.get('FLOOR','1')=='1':
     bpy.ops.mesh.primitive_plane_add(size=400,location=(0,0,0)); bpy.context.object.data.materials.append(mat('g',(.8,.8,.82),.6))

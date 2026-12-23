@@ -441,6 +441,7 @@ namespace Basaultus.Pooltoy
             string inflateField = link.MemberId(inflate, "Value"), flatField = null;
             var m = new ResoMenu { link = link, av = av, find = find, sys = sys, state = state, cmis = cmis, sub = sub, setFloat = setFloat, toggle = toggle, vfBool = vfBool, vfFloat = vfFloat, copyBool = copyBool };
             if (inflateField != null && !ResoAirValue(m, inflateField, out flatField)) RLog("air: a component type is missing, so he inflates but can't go flat or be pumped");
+            m.inflated = inflateField; m.flat = flatField;
             var toggles = new List<(string label, string slotName)>();
             if (o.hornsSpikes) toggles.Add(("Horns", "BAS_HornsSpikes"));
             if (o.breathingGear) toggles.Add(("Breathing gear", "BAS_DroneGear"));
@@ -459,11 +460,10 @@ namespace Basaultus.Pooltoy
             {
                 var targets = new List<(string what, string slot)> { ("body", body != null ? body.gameObject.name : null), ("horns", "BAS_HornsSpikes"),
                                                                      ("handles", "BAS_Handles"), ("breathing gear", "BAS_DroneGear") };
-                foreach (var lp in LimbPortals) targets.Add(("portal ring " + lp.name, "BAS_Portal" + lp.name));
                 foreach (var limb in SplitOrder) foreach (var kind in new[] { "Body", "Handles" }) targets.Add(($"{kind.ToLowerInvariant()} past {limb}", SplitName(limb, kind)));
                 targets.Add(("arm binder", "BAS_ArmBinder")); targets.Add(("left ball mitt", "BAS_BallMittL")); targets.Add(("right ball mitt", "BAS_BallMittR"));
                 targets.Add(("posture collar", "BAS_PostureCollar")); targets.Add(("hobble", "BAS_Hobble")); targets.Add(("visor", "BAS_Visor")); targets.Add(("visor screen", "BAS_VisorScreen"));
-                targets.Add(("robot legs", "BAS_RobotLegs")); targets.Add(("robot arms", "BAS_RobotArms")); targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
+                targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
                 foreach (var (what, sn) in targets)
                 {
                     var n = sn != null ? find(sn) : null;

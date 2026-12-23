@@ -17,19 +17,7 @@ def outline(pts,n,near=None,NA=48):
     for _ in range(3): q=pts-c; x,y=q@a,q@b; c=c+a*(x.max()+x.min())/2+b*(y.max()+y.min())/2
     q=pts-c; c=c+n*(q@n).mean(); q=pts-c; q-=np.outer(q@n,n); r=np.linalg.norm(q,axis=1); th=np.arctan2(q@b,q@a); bins=((th+np.pi)/(2*np.pi)*NA).astype(int)%NA; prof=np.array([r[bins==k].max() if (bins==k).any() else np.nan for k in range(NA)]); g=~np.isnan(prof); ix=np.arange(NA); prof=np.interp(ix,np.r_[ix[g]-NA,ix[g],ix[g]+NA],np.tile(prof[g],3)); prof=np.array([prof[[(k-1)%NA,k,(k+1)%NA]].mean() for k in range(NA)]); return c,prof,float(np.percentile(r,95))
 fa=lambda p:'new float[] { '+', '.join(f'{x:.2f}f' for x in p)+' }'
-# ---- knee clamps
-f=ED+'BasaultusPortalData.cs'; t=open(f).read()
-for nm in('LegL','LegR'):
-    s=nm[-1]; old=re.search(r'            new LimbPortal \{ name = "'+nm+r'".*?\} \},',t,re.S).group(0); m=re.search(r'centre = '+V3+', normal = '+V3,old); c0=np.array([float(x) for x in m.groups()[:3]]); n0=np.array([float(x) for x in m.groups()[3:]]); n0/=np.linalg.norm(n0)
-    c1=np.array([(1 if s=='L' else -1)*35.,92.,6.]); n=np.array([0,-.993,.118]);       # just above the fold between thigh and calf, which now runs level
-    mem=W[:,[BN.index(f'{b}.{s}') for b in('thigh','shin','foot','toe','heel.02')]].sum(1)>.5
-    # the strap is 19 cm tall and rides on the thigh: it has to clear the skin over all of its height, where that skin sits when the avatar stands
-    import stand; Tm=np.linalg.inv(stand.bones(True)['thigh.'+s]); onthigh=lambda X:(lambda y:y@Tm[:3,:3].T+Tm[:3,3])(stand.skin(X.astype(float),W.astype(float),BN,stand.bones(True)))
-    tall=lambda X:np.vstack([(lambda p:p-np.outer((p-c1)@n,n))(slice_(X,c1+n*h,n,mem)) for h in(-9.7,-7,-4.5,-2,0)])
-    c,prof,r=outline(tall(onthigh(v)),n); ci,profi,ri=outline(tall(onthigh(vi)),n)
-    print(nm,'clamp',c0.round(1),'->',c.round(1),'normal',n.round(2),'radius %.1f outline %.1f-%.1f inflated %.1f-%.1f'%(r,prof.min(),prof.max(),profi.min(),profi.max()))
-    t=t.replace(old,f'            new LimbPortal {{ name = "{nm}", bone = "thigh.{s}", centre = {v3(c)}, normal = {v3(n,4)}, radius = {r:.2f}f, centreInflated = {v3(ci)}, radiusInflated = {ri:.2f}f,\n                outline = {fa(prof)},\n                outlineInflated = {fa(profi)} }},')
-open(f,'w').write(t)
+# (knee cuts: cuts.py)
 def ray(o,d):
     p0,p1,p2=v[F[:,0]],v[F[:,1]],v[F[:,2]]; e1,e2=p1-p0,p2-p0; h=np.cross(d,e2); a=(e1*h).sum(1); ok=np.abs(a)>1e-9; g=np.where(ok,1/np.where(ok,a,1),0); q0=o-p0; u=g*(q0*h).sum(1); q=np.cross(q0,e1); w=g*(q@d); tt=g*(e2*q).sum(1); return tt[ok&(u>=0)&(w>=0)&(u+w<=1)&(tt>.5)].min()
 # ---- jiggle: anchors and surface spots move with the vinyl

@@ -41,7 +41,7 @@ BAS_SQUISH_REGIONS_DECLARE
 sampler2D _MainTex; float4 _MainTex_ST; float4 _Color;
 sampler2D _BumpMap; float _BumpScale;
 sampler2D _MaskMap;
-float _Smoothness, _AOStrength, _SeamDarken;
+float _Smoothness, _AOStrength, _SeamDarken, _Metallic;
 float _SpecStrength, _Clearcoat, _ClearcoatSmoothness, _FresnelStrength, _EnvStrength, _FakeEnv;
 float4 _FakeEnvTop, _FakeEnvHorizon, _FakeEnvBottom, _RimColor;
 float _RimStrength, _MinLight, _Wrap;

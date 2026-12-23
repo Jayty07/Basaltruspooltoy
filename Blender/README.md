@@ -6,7 +6,7 @@ The scripts rebuild everything; model space is cm (x = character's left, y up, z
 
 | Step | Scripts |
 |---|---|
-| Separate balloon thighs | `cutter.py` (the gap between two balloons) -> `cut.py` (Blender boolean) -> `prep.py`, `flips.py` (clean the seam) -> `fair.py` (rest and inflated shapes, weights) -> `wallbake.py` (stripes onto the new walls) -> `legs_fbx.py` -> `portal_legs.py` (knee clamp outlines) |
+| Separate balloon thighs | `cutter.py` (the gap between two balloons) -> `cut.py` (Blender boolean) -> `prep.py`, `flips.py` (clean the seam) -> `fair.py` (rest and inflated shapes, weights) -> `wallbake.py` (stripes onto the new walls) -> `legs_fbx.py` |
 | Arm binder | `posebody.py` (the pose: `UPD`, `AIM`) -> `sdfs.py` -> `glove.py` (the sleeve) -> `binder.py` (Blender: straps, lacing, hardware) -> `binder_finish.py` (skinning, inflated shape) |
 | Ball mitts | `mitt.py` (Blender) -> `mitt_finish.py` |
 | Unity data | `pack.py` -> `Assets/Basaultus/Model/Basaultus_Restraints.bytes` |
@@ -35,7 +35,15 @@ The bones stay where they were (your tracking doesn't change); only the skin is 
 3. `digi_relax.py`: opens the few triangles that got pinched. `digi_fbx.py`: writes the FBX. `digi_pose.py`: walking and kneeling test poses.
 4. `knee_stand.py` (uses `stand.py` and `knee_blend.py`): the knee as one round joint. It is shaped in the pose the avatar stands in in game, not in the model file's bent pose, and the bend is spread over the whole knee (new thigh/shin weights).
 5. `ao_bake.py` (needs `ao.c` compiled) and `texclean.py`: new crease shadows; the old weld line, bumps and shading come off the legs, and all plain leg skin points to one clean patch of the texture, so no small texture pieces bleed into each other at a distance. Run `digi_fbx.py` after this one.
-6. `digi_refit.py`: moves the knee clamps, jiggle, squish zones and thigh handles onto the new skin (start it from the Data files of before the bend: `git show bcb087e:...`).
+6. `digi_refit.py`: moves the jiggle, squish zones and thigh handles onto the new skin (start it from the Data files of before the bend: `git show bcb087e:...`).
+
+## Limb caps and sword limbs
+
+1. `cuts.py` (uses `stand.py`, `edge.py`): where knees, elbows and shoulders come off and the limb's outline there -> `Editor/BasaultusPortalData.cs`, `cuts.npz`. Run it again after any change to the body.
+2. `mech.py` (Blender): models the six caps and the mechanical arms and legs -> `mech.npz`. `mechlook.py` shows them on the body (`POSE=elbow,knee,hip` bends them).
+3. `pack_limbs.py`: -> `Model/Basaultus_Limbs.bytes`, which the build loads. `lock_decal.py` draws the lock print (`Textures/Basaultus_PlateLock.png`).
+
+The caps never change size. `cinch.py` is the maths for how the inflated vinyl is held at them; the build uses the same in `Editor/BasaultusPortals.cs` (`CinchHold`).
 
 ## Collar, hobble cuffs, visor
 

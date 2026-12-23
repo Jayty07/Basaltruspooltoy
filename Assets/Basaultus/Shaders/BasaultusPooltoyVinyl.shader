@@ -13,6 +13,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         _Smoothness ("Smoothness Multiplier", Range(0, 1.2)) = 1
         _AOStrength ("Occlusion Strength", Range(0, 1)) = 0.7
         _SeamDarken ("Seam Darkening", Range(0, 1)) = 0.12
+        _Metallic ("Metal (plates, blades)", Range(0, 1)) = 0
 
         [Header(Vinyl Reflections)]
         _SpecStrength ("Specular Strength", Range(0, 2)) = 1
@@ -140,6 +141,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
                 float4 mask = tex2D(_MaskMap, i.uv);
                 float3 albedo = baseTex.rgb * (1 - _SeamDarken * mask.g);
+                float3 metal = albedo * _Metallic; albedo *= 1 - 0.8 * _Metallic;       // metal: its colour goes into the reflection instead
                 float smooth = saturate(mask.r * _Smoothness);
 
                 // per-pixel dent shading (smooth even on a coarse mesh)
@@ -172,6 +174,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float probeLum = dot(probe, float3(0.3, 0.59, 0.11));
                 float3 env = probe * _EnvStrength + StudioEnv(R) * lightLevel * _FakeEnv * saturate(1 - probeLum * 1.5);
                 float3 envSpec = env * EnvBRDFApprox(0.045, pr, NdotV) * _FresnelStrength * _SpecStrength;
+                envSpec += env * metal * (EnvBRDFApprox(1.0, pr, NdotV) - EnvBRDFApprox(0.0, pr, NdotV));
                 float prc = 1 - _ClearcoatSmoothness;
                 float mipc = prc * (1.7 - 0.7 * prc) * UNITY_SPECCUBE_LOD_STEPS;
                 float3 probeC = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, R, mipc), unity_SpecCube0_HDR);
@@ -305,6 +308,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
                 float4 mask = tex2D(_MaskMap, i.uv);
                 float3 albedo = baseTex.rgb * (1 - _SeamDarken * mask.g);
+                albedo *= 1 - 0.8 * _Metallic;
                 float smooth = saturate(mask.r * _Smoothness);
                 float3 n0 = normalize(i.nOrig);
                 DentAccum dent = ComputeDents(i.posOrig, n0);

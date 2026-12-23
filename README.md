@@ -225,32 +225,28 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 
 ### Limb portals
 
-*Restraints › Portals* has a toggle for each elbow, knee and shoulder (six in all, plus the robot limbs below; on rejoin they're off). With one on:
+*Restraints › Portals* has a toggle for each elbow, knee and shoulder (six in all, plus the sword limbs below; on rejoin they're off). With one on:
 
-- a heavy steel clamp sits at that spot, shaped to the limb so it pinches the vinyl, with a hinge at the back and a bolted clasp at the front
-- the limb past the clamp is gone, and a steel end plate with a big raised brass padlock emblem (dark keyhole) caps it. The shackle points up on the arms and forward on the legs.
-- the clamps grow with the inflation
+- the limb past that spot is gone, and a smooth, polished steel cap closes the end: a rolled rim that hugs the vinyl, rounded over, with a lock printed in the middle (shackle up on the arms, forward on the legs)
+- the cap never changes size. When he inflates, the vinyl next to it is held at the cap's size and balloons out from its rim; when he goes flat it stays held there too. With the cap off, the limb inflates like before.
 - the handles, binder sleeves and mitts past the cut vanish with the limb (in VRChat)
 
-**Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) turn on both knee or both elbow clamps, and replace the lower limbs with robot joints and blades:
+**Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) put both knee or both elbow caps on and bolt a mechanical limb onto each:
 
-- glossy black latex **thigh-high boots** and **upper-arm gloves** run from the joint up to just short of the hip or shoulder, with a rolled cuff and an orange trim stripe. They're lifted off the body's own surface and use its skinning and muscle inflation, so they hug the limb in every pose.
-- a slim steel joint housing, with an orange stripe, encloses each clamp and swells with it when inflated
-- big hinge knuckles with orange bolts sit on its sides at the knee or elbow (outer side only on the legs, so they don't collide)
-- below the joint, a short socket with an orange band holds a diamond-section blade somewhat narrower than the shin or forearm it replaces, ending in a sharp point:
-  - **legs:** the point is on the ground under your ankle, and the broad side faces front and back
-  - **arms:** the point is well past where the fingertips were (about a third longer than the old forearm and hand), and the broad side spans across the elbow hinge
-- the blades are detailed: bright mirror-polished bevels along both edges, a dark fuller groove down each face near the base, and saw-tooth serrations on the back edge
-- the hands and feet are gone. The blade rides the shin or forearm bone, so it swings at the knee or elbow exactly like the real limb.
+- glossy black latex **thigh-high boots** and **upper-arm gloves** run from the cap up to just short of the hip or shoulder, with a rolled cuff and an orange trim stripe. They use the body's own skinning and inflation, so they hug the limb in every pose.
+- a bolted mounting plate on the cap, a fork hinge with a cog and orange axle bolts at the real knee or elbow, and three hoses that bend across the joint
+- an armoured frame with louvres, hydraulic rams along both edges and a collar, and out of the collar the sword: polished edges, saw teeth on the back, a dark groove with steel rungs and an orange line
+- they follow his own silhouette: the **arms** are as thick as a forearm and end about where his fingertips were; the **legs** go back to the hock and down to a sharp point on the ground under your ankle, like his digitigrade legs
+- everything below the joint rides the shin or forearm bone, so it swings exactly like the real limb. The metal never changes size.
 
-They're separate toggles from the single-limb portals. In Resonite, they're *on* / *off* items that set the clamps too.
+They're separate toggles from the single-limb portals. In Resonite, they're *on* / *off* items that set the caps too.
 
 How the cut works:
 
 - **VRChat:** the build bakes each vertex's distance past every cut into the mesh, and the vinyl shader hides everything past an active cut, pixel by pixel. The cut is a clean plane that follows the limb, inflated or not.
-- **Resonite:** *Build for Resonite* splits the body and handles at the clamps, so each limb past a cut is its own piece, and the toggle hides that piece. After updating from a version that used slicing (it could cut away nearly the whole avatar), build for Resonite and send the avatar again.
+- **Resonite:** *Build for Resonite* splits the body and handles at the caps, so each limb past a cut is its own piece, and the toggle hides that piece. After updating from a version that used slicing (it could cut away nearly the whole avatar), build for Resonite and send the avatar again.
 
-The cut positions are measured on the model (`tools/portal_data.py`): the elbow cut is 80% of the way down the upper arm, the knee cut 82% down the thigh, and the shoulder cut 30% down the upper arm.
+The cuts are measured on the finished model in the pose he stands in (`Blender/cuts.py`): just above each joint, where the skin hardly moves with the lower limb, so nothing slides out of the cap when a knee or elbow bends.
 
 ## Performance notes
 

@@ -181,16 +181,16 @@ namespace Basaultus.Pooltoy
                 "Adds Drone > Breathing Gear: thick ribbed hoses from the sides of the snout over the shoulders to big twin tanks on the back. " +
                 "They follow your head and ride out with the inflation. Synced and saved."), opt.breathingGear);
             opt.limbPortals = EditorGUILayout.Toggle(new GUIContent("Limb portals",
-                "Restraints > Portals: a toggle per spot (each elbow, knee and shoulder). On, a heavy steel clamp shaped to the limb sits there and " +
-                "the limb past it is gone, the clamp's swirling portal surface capping it. The clamps grow with the inflation. Not saved (off when you rejoin)."), opt.limbPortals);
+                "Restraints > Portals: a toggle per spot (each elbow, knee and shoulder). On, the limb past it is gone and a smooth " +
+                "steel cap with a printed lock closes the end. The cap keeps its size: when he inflates, the vinyl is held there and balloons out around it. Not saved (off when you rejoin)."), opt.limbPortals);
             using (new EditorGUI.DisabledScope(!opt.limbPortals))
             {
                 opt.robotLegs = EditorGUILayout.Toggle(new GUIContent("Robot sword legs",
-                    "Portals > Robot Sword Legs: both knee clamps on, and from under each plate a robot knee joint with a blade running from the " +
-                    "knee to a sharp point on the ground under your ankle, replacing shin and foot."), opt.robotLegs);
+                    "Portals > Robot Sword Legs: both knee caps on, and bolted onto each a mechanical leg: hinge, hoses, armoured frame and a blade that goes back to the " +
+                    "hock and down to a sharp point on the ground under your ankle."), opt.robotLegs);
                 opt.robotArms = EditorGUILayout.Toggle(new GUIContent("Robot sword arms",
-                    "Portals > Robot Sword Arms: both elbow clamps on, and from under each plate a robot elbow joint with a blade running from the " +
-                    "elbow to a sharp point, replacing forearm and hand."), opt.robotArms);
+                    "Portals > Robot Sword Arms: both elbow caps on, and bolted onto each a mechanical forearm with a sword that ends about where the " +
+                    "fingertips were."), opt.robotArms);
             }
             opt.hornsSpikes = EditorGUILayout.Toggle(new GUIContent("Inflated horns",
                 "Big inflated dragon horns on the head: seamed vinyl tubes with round tips, " +
@@ -319,7 +319,7 @@ namespace Basaultus.Pooltoy
             public float resoniteGravity = 9.81f;
             public bool restrainite = true;          // Resonite: restraints also flip the Restrainite mod's switches (needs the mod)
             public bool limbPortals = true;
-            public bool robotLegs = true, robotArms = true;   // Portals > Robot Sword Legs / Arms (needs limb portals)          // Restraints > Portals: a portal ring above each knee and elbow, limb hidden past it    // gravity on the Resonite jiggle bones, tail and pecs (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
+            public bool robotLegs = true, robotArms = true;   // Portals > Robot Sword Legs / Arms (needs limb portals)          // Restraints > Portals: a steel cap above each knee, elbow and shoulder, limb hidden past it    // gravity on the Resonite jiggle bones, tail and pecs (m/s^2)                // set by Build for Resonite: nothing that needs VRChat components to work
             public bool restrictArms = true, restrictLegs = true, restrictHead = true;
             public float armStrength = 1f, legStrength = 1f, headStrength = 1f;
             public float armRestDown = 30f;          // restricted arms rest raised out from the body (negative = above horizontal)
@@ -952,7 +952,7 @@ namespace Basaultus.Pooltoy
             {
                 Step("limb portals");
                 portals = BuildLimbPortals(root, proxies, right, up, fwd, s, xs);
-                portalRings = portals.Select(x => x.smr).ToList();
+                portalRings = new List<SkinnedMeshRenderer>();                  // the caps and metal limbs keep their size; the boots and gloves swell
                 EnsureBodyMeshCopy(body);
                 BakePortalUVs(body, root, proxies, right, up, fwd, s, xs);
                 if (inflatables != null) BakePortalUVs(inflatables, root, proxies, right, up, fwd, s, xs);
@@ -972,12 +972,12 @@ namespace Basaultus.Pooltoy
                 if (o.robotLegs)
                 {
                     Step("robot sword legs"); robotLegs = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, false);
-                    if (robotLegs != null) { portalRings.Add(robotLegs); var sl = BuildRobotSleeves(robotLegs, body, root, proxies, right, up, fwd, s, xs, false); if (sl != null) portalRings.Add(sl); }
+                    if (robotLegs != null) { var sl = BuildRobotSleeves(robotLegs, body, root, proxies, right, up, fwd, s, xs, false); if (sl != null) portalRings.Add(sl); }
                 }
                 if (o.robotArms)
                 {
                     Step("robot sword arms"); robotArms = BuildRobotLegs(root, proxies, right, up, fwd, s, xs, true);
-                    if (robotArms != null) { portalRings.Add(robotArms); var sl = BuildRobotSleeves(robotArms, body, root, proxies, right, up, fwd, s, xs, true); if (sl != null) portalRings.Add(sl); }
+                    if (robotArms != null) { var sl = BuildRobotSleeves(robotArms, body, root, proxies, right, up, fwd, s, xs, true); if (sl != null) portalRings.Add(sl); }
                 }
             }
 
@@ -989,6 +989,12 @@ namespace Basaultus.Pooltoy
                 Step("air: flat, mouth puff, pin, wall squash, slosh");
                 if (!o.resoniteMode) air = BuildAir(anim, root, sys, rig, right, up, fwd, s, xs, o);
                 BuildAirShapes(root, body, right, up, fwd, s, xs, o);
+            }
+            cinchShapes = null;
+            if (portals != null && portals.Count > 0)
+            {
+                Step("vinyl held at the caps");
+                BuildCinchShapes(root, new[] { body, handles }.Concat(portalRings), movers, right, up, fwd, s, xs);
             }
 
             // ---- vision limiter (first person only)
