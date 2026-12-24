@@ -8,13 +8,14 @@ What Basaultus needs a program for in Resonite, for whoever wears him: an avatar
 - **By mouth:** another player's head at the valve blows him up, a puff every 0.8 seconds.
 - **Pin:** pops him when somebody holds it and pricks him.
 - **Towing:** another player holding the leash or a vinyl handle pulls him along once it's taut. Walls still stop him; falling and jumping stay his own.
+- **Limb creaks:** elbows and knees creak like stretched vinyl as they bend, louder and higher the faster he moves. Walking about with still limbs is silent.
 
 **Only for the wearer**
 
 - **Touch:** in VR, the controller on that side buzzes when another player's hand presses into him.
 
 - **Blindness:** everything goes black, except rings that spread from every sound another player makes (their voice, or a sound from their avatar). Walls, floors and people light up where a ring passes over them. Louder sounds carry further: about 8 m for a whisper, 12 m for talking and 17 m for a shout. Other players' rings are blue, your own voice's are orange.
-- **Printed eye view:** each of your eyes sees from the printed eye on that side of the snout. On desktop you see from the left one.
+- **Printed eye view:** each of your eyes sees from the printed eye on that side of the snout, turned a little outward. On desktop you see from the left one.
 
 It runs only on your PC and does nothing unless you're wearing the avatar. What the two effects draw is local, so nobody else sees it.
 
@@ -37,16 +38,17 @@ Settings (`rml_config/BasaultusSenses.json`, or in game with ResoniteModSettings
 | Setting | Default | What it does |
 |---|---|---|
 | `enabled` | true | the effects may run |
-| `gear` | true | valve, mouth, pin, towing and touch may run |
+| `gear` | true | valve, mouth, pin, towing, touch and limb creaks may run |
 | `sound_threshold` | 0.008 | how loud a sound must be to send out a ring |
 | `ring_speed` | 9 | metres per second |
 | `ring_reach` | 22 | higher = sounds carry further |
 | `eye_resolution` | 2048 | pixels per eye; lower it if the eye view costs too many frames |
 | `eye_fov` | 110 | eye view in VR, degrees |
+| `eye_outward` | 6 | eye view in VR: degrees each eye is turned outward (0 = straight ahead, up to 25). More shows more to the sides but is harder on your own eyes |
 | `eye_fov_desktop` | 90 | eye view on desktop, top to bottom |
 
 ## Build
 
-`BasaultusSenses.cs` (the mod and its two effects) and `BasaultusGear.cs` (air, towing, touch): C# 12, compiled against Resonite's own `FrooxEngine.dll`, `Elements.Core.dll`, `Renderite.Shared.dll`, and `ResoniteModLoader.dll` and `0Harmony.dll` from the mod loader.
+`BasaultusSenses.cs` (the mod and its two effects) and `BasaultusGear.cs` (air, towing, touch, creaks): C# 12, compiled against Resonite's own `FrooxEngine.dll`, `Elements.Core.dll`, `Renderite.Shared.dll`, and `ResoniteModLoader.dll` and `0Harmony.dll` from the mod loader.
 
 `tools/mod_check/` runs both in a small stand-in for the engine.

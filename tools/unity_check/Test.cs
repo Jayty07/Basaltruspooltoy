@@ -27,7 +27,7 @@ namespace Basaultus.Pooltoy{
   static AnimatorController FX=>(AnimatorController)avatar.GetComponent<VRCAvatarDescriptor>().baseAnimationLayers.First(l=>l.type==VRCAvatarDescriptor.AnimLayerType.FX).animatorController;
   public static void Main(string[] a){
    Directory.CreateDirectory("Logs"); MakeScene(a[0],a.Length>1?float.Parse(a[1]):1.2f); var o=new Options(); if(a.Contains("resonite")) o.resoniteMode=true;
-   if(a.Contains("resonite")) BuildForResonite(avatar.GetComponent<VRCAvatarDescriptor>(),body,new Options()); else Build(avatar.GetComponent<VRCAvatarDescriptor>(),body,o);
+   if(a.Contains("resonite")) BuildForResonite(avatar.GetComponent<VRCAvatarDescriptor>(),body,new Options{muscleJiggle=!a.Contains("nomuscle")}); else Build(avatar.GetComponent<VRCAvatarDescriptor>(),body,o);
    foreach(var l in Hand.log.Distinct().Where(l=>!l.StartsWith("log: ")||l.Contains("Synced"))) Console.WriteLine(l.Length>600?l.Substring(0,600):l); if(Hand.errors>0){ Console.WriteLine("BUILD HAD ERRORS"); Console.WriteLine(string.Join("\n",File.ReadAllLines(BuildLogPath).TakeLast(12))); return; }
    if(a.Contains("sim")){ Checks(); Sims(); return; } Checks(); if(!o.resoniteMode){ Console.WriteLine(FX.L.Count+" layers, "+FX.P.Count+" animator parameters, "+avatar.All().Count()+" objects"); }
    if(a.Contains("resotest")){ ResoTests(a); return; } Look(a); }

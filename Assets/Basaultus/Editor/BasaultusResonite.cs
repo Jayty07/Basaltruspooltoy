@@ -75,6 +75,10 @@ namespace Basaultus.Pooltoy
                     "Resizes the avatar in Resonite to this height (top of the head), every time you click a Resonite button below. 0 = leave its size alone. " +
                     "Basaultus is about 2.7 m at his own size; around 1.8 m is human height."), h);
                 if (!Mathf.Approximately(nh, h)) EditorPrefs.SetFloat("Basaultus.ResoniteHeight", Mathf.Max(0f, nh));
+                float wh = EditorPrefs.GetFloat(WearerHeightPref, 1.80f) * 100f;
+                float nwh = EditorGUILayout.FloatField(new GUIContent("Your own height (cm)",
+                    "So his arms are straight when yours are: your hands are stretched out to where his would be. 5 ft 11 is 180. In Resonite: Basaultus > Arm reach."), wh);
+                if (!Mathf.Approximately(nwh, wh)) EditorPrefs.SetFloat(WearerHeightPref, Mathf.Clamp(nwh, 50f, 250f) * 0.01f);
                 using (new EditorGUI.DisabledScope(!sdk))
                     if (GUILayout.Button(new GUIContent("Build, send and set up in Resonite", "Everything in one click. Asks before it deletes an older copy of him from the world."), GUILayout.Height(34)))
                     {
@@ -145,6 +149,7 @@ namespace Basaultus.Pooltoy
             r.wallPress = r.slosh = r.touchSignals = false;   // the pump, binder, mitts, collar... stay: Resonite drives them (BasaultusResoniteGear.cs)
             r.latexSkin = false; r.limbCreaks = false; r.noseSqueak = false; r.physBones = false; r.touchFollowsVisibleHands = false;
             r.handleGrab = false; r.uploadUpright = true; r.resoniteMode = true;
+            r.muscleJiggle = false;                           // the squish bones wobble all over (BasaultusResoniteBody.cs)
             Build(desc, body, r);
             if (r.limbPortals)
             {
@@ -184,7 +189,7 @@ namespace Basaultus.Pooltoy
         class RNode
         {
             public string id, name, activeId; public RNode parent;
-            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity; public string scaleId, posId;
+            public Vector3 pos, scl = Vector3.one; public Quaternion rot = Quaternion.identity; public string scaleId, posId, rotId;
             public List<(string type, string id)> comps = new List<(string, string)>();
             public List<RNode> children = new List<RNode>();
         }
@@ -242,7 +247,7 @@ namespace Basaultus.Pooltoy
 
                 // ---- physics
                 int made = 0, i = 0;
-                reportedChains.Clear(); madeChains.Clear();
+                reportedChains.Clear(); madeChains.Clear(); madeSquish.Clear();
                 string dbcType = link.ResolveType("DynamicBoneChain");
                 foreach (var (node, p) in chains)
                 {
@@ -331,6 +336,7 @@ namespace Basaultus.Pooltoy
             public float swing;      // furthest swing, degrees
             public float carry;      // 0..1, how much of the body's movement the part simply follows
             public float lean;       // sag at rest, degrees
+            public float ball;       // squish: what a hand bumps into, as a share of the segment's length
             public bool grab, hangs; // hangs: a drip, free to swing right down
             public string what;
             public float Elasticity { get { float w = 2f * Mathf.PI * hz; return w * w; } }
@@ -349,7 +355,8 @@ namespace Basaultus.Pooltoy
             var horn = new BoneFeel { hz = Mathf.Lerp(1.9f, 1.2f, w), damping = Mathf.Lerp(0.4f, 0.13f, w), swing = 20f, carry = 0.3f, lean = 0f, grab = true, what = "horn" };
             if (o.hornsSpikes) foreach (var n in new[] { "BAS_HornL", "BAS_HornR" }) Add(n, horn);
             Add("spine.006", new BoneFeel { hz = 0.9f, damping = 0.3f, swing = 22f, carry = 0.3f, lean = 6f, grab = true, what = "tail" });
-            foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { hz = 1.9f, damping = 0.075f, swing = 28f, carry = 0.2f, lean = 6f, grab = true, what = "pec" });
+            if (!byName.Keys.Any(k => k.StartsWith(SquishPrefix))) foreach (var n in new[] { "breast.L", "breast.L.001" }) Add(n, new BoneFeel { hz = 1.9f, damping = 0.075f, swing = 28f, carry = 0.2f, lean = 6f, grab = true, what = "pec" });
+            foreach (var p in SquishSpots) if (byName.TryGetValue(SquishPrefix + p.name, out var l)) list.Add((l[0], SquishFeel(p)));
             if (o.muscleJiggle)
             {
                 var jig = new BoneFeel { hz = 2.5f, damping = 0.085f, swing = 24f, carry = 0.2f, lean = 4f, grab = false, what = "muscle" };
@@ -372,11 +379,12 @@ namespace Basaultus.Pooltoy
         // this run's chains, for the in-game Jiggle menu
         static readonly List<(string id, BoneFeel feel)> madeChains = new List<(string, BoneFeel)>();
         static readonly HashSet<string> reportedChains = new HashSet<string>();
+        static readonly Dictionary<string, string> madeSquish = new Dictionary<string, string>();   // spot -> its chain
         static bool AddBoneChain(ResoLink link, string dbcType, RNode node, BoneFeel f, float gravity, JObj extra = null)
         {
             var def = link.Def(dbcType);
             var m = new JObj();
-            void F(string name, string kind, object v) { if (def.HasMember(name)) m.Set(name, J("$type", kind, "value", v)); }
+            void F(string name, string kind, object v) { if (!def.HasMember(name)) return; m.RemoveAll(kv => kv.Key == name); m.Set(name, J("$type", kind, "value", v)); }
             float seg = SegmentLength(node), g = f.Gravity(seg, gravity);
             F("Inertia", "float", f.carry); F("InertiaForce", "float", f.InertiaForce); F("Damping", "float", f.Damping);
             F("Elasticity", "float", f.Elasticity); F("Stiffness", "float", f.Stiffness); F("IsGrabbable", "bool", f.grab);
@@ -389,6 +397,13 @@ namespace Basaultus.Pooltoy
                 F("CollideWithLeftHand", "bool", false); F("CollideWithRightHand", "bool", false);
                 F("BaseBoneRadius", "float", 0.01f);
             }
+            if (f.what.StartsWith("squish"))
+            {
+                // anyone's hands, head and body press in; his own hands count where you see them (ResoHandTouch), not where the controllers are
+                foreach (var n in new[] { "DynamicPlayerCollision", "CollideWithLeftHand", "CollideWithRightHand", "CollideWithHead", "CollideWithBody", "IgnoreOwnLeftHand", "IgnoreOwnRightHand" }) F(n, "bool", true);
+                F("BaseBoneRadius", "float", f.ball * node.children[0].pos.magnitude);
+            }
+            if (f.what == "binder") { F("DynamicPlayerCollision", "bool", false); F("CollideWithLeftHand", "bool", false); F("CollideWithRightHand", "bool", false); }
             if (def.HasMember("Gravity"))                                     // Resonite's default is none: set it, down
             {
                 string gt = Str(Get(def.Members["Gravity"], "valueType"), "type") ?? "";
@@ -396,13 +411,13 @@ namespace Basaultus.Pooltoy
                 else if (gt.Contains("float") || gt.Contains("Single")) m.Set("Gravity", J("$type", "float", "value", g));
                 else RLog($"  Gravity member type {gt}: left at default");
             }
-            if (extra != null) foreach (var kv in extra) if (def.HasMember(kv.Key)) m.Set(kv.Key, kv.Value);
+            if (extra != null) foreach (var kv in extra) if (def.HasMember(kv.Key)) { m.RemoveAll(x => x.Key == kv.Key); m.Set(kv.Key, kv.Value); }
             for (var b = node; b.children.Count > 0; b = b.children[0])
                 if (b.children.Count > 1) RLog($"  note: {b.name} has {b.children.Count} children ({string.Join(", ", b.children.Select(c => c.name))}); Resonite only turns a bone that has one");
             string cid = link.NewId("dbc");
             if (!link.Op(J("$type", "addComponent", "containerSlotId", node.id, "data", J("id", cid, "componentType", dbcType, "members", m)), $"Dynamic Bone Chain ({f.what}) on {node.name}"))
                 return false;
-            madeChains.Add((cid, f));
+            madeChains.Add((cid, f)); if (f.what.StartsWith("squish")) madeSquish[node.name.Substring(SquishPrefix.Length)] = cid;
             // "Setup From Children" fills the bone list from the chain under this slot
             var method = def.Method("SetupFromChildren");
             if (method == null) { RLog("  no SetupFromChildren method on DynamicBoneChain; methods: " + string.Join(", ", def.MethodNames())); return true; }
@@ -545,7 +560,7 @@ namespace Basaultus.Pooltoy
                 float Num(object o, string k) => Get(o, k) is double dv ? (float)dv : 0f;
                 var pv = Get(s, "position", "value"); if (pv != null) n.pos = new Vector3(Num(pv, "x"), Num(pv, "y"), Num(pv, "z"));
                 var sv = Get(s, "scale", "value"); if (sv != null) n.scl = new Vector3(Num(sv, "x"), Num(sv, "y"), Num(sv, "z"));
-                n.scaleId = Str(Get(s, "scale"), "id"); n.posId = Str(Get(s, "position"), "id");
+                n.scaleId = Str(Get(s, "scale"), "id"); n.posId = Str(Get(s, "position"), "id"); n.rotId = Str(Get(s, "rotation"), "id");
                 var rv = Get(s, "rotation", "value"); if (rv != null) n.rot = new Quaternion(Num(rv, "x"), Num(rv, "y"), Num(rv, "z"), Num(rv, "w"));
                 if (n.rot.x == 0f && n.rot.y == 0f && n.rot.z == 0f && n.rot.w == 0f) n.rot = Quaternion.identity;
                 if (Get(s, "components") is List<object> cs)

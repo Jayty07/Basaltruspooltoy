@@ -816,14 +816,13 @@ namespace Basaultus.Pooltoy
             // ---- restriction proxies
             var proxies = new Dictionary<Transform, Transform>();
             var weighted = new List<(Transform proxy, float strength)>();
-            weightedLegs.Clear(); weightedHead.Clear();
+            weightedLegs.Clear(); weightedHead.Clear(); girdleNow = null;
             var bones = new HashSet<Transform>(root.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(r => r.bones).Where(b => b != null));
             restPoseLocal = RestPoseFromAvatar(anim);
             Step(restPoseLocal != null ? $"restriction rest pose: straightened humanoid pose ({restPoseLocal.Count} bones)" : "restriction rest pose: model bind pose (no humanoid skeleton found)");
             if (o.restrictArms)
             {
-                ProxyChain(anim, HumanBodyBones.LeftUpperArm, bones, proxies, up, o.armRestDown);
-                ProxyChain(anim, HumanBodyBones.RightUpperArm, bones, proxies, up, o.armRestDown);
+                ArmProxies(anim, bones, proxies, up, o.armRestDown);
                 foreach (var hb in new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
                                            HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand })
                     AddWeighted(anim, hb, proxies, weighted, o.armStrength);
@@ -935,13 +934,14 @@ namespace Basaultus.Pooltoy
             if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
             RestraintRig restraints = null;
             restraintRenderers = null;
-            if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(root, sys, proxies, right, up, fwd, s, xs, o, movers); }
+            if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(anim, root, sys, proxies, right, up, fwd, s, xs, o, movers); }
             restraintRenderers = new List<SkinnedMeshRenderer>(restraints != null ? restraints.renderers : new List<SkinnedMeshRenderer>());
             WearRig wear = null; tabletLit.Clear();
             if (o.postureCollar || o.hobble || o.visor || o.towing) { Step("collar, hobble, visor, leash"); wear = BuildWear(anim, root, sys, proxies, right, up, fwd, s, xs, o, movers); restraintRenderers.AddRange(wear.All); }
             TabletRig tablet = null;
             if (o.tablet && !o.resoniteMode) tablet = BuildTablet(root, HumanBone(anim, HumanBodyBones.Hips), visHead, right, up, fwd, s, xs, o);
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
+            if (o.resoniteMode) { Step("squish bones"); int ns = BuildSquishBones(root, body, right, up, fwd, s, xs); Step($"squish: {ns} spots"); }
             SkinnedMeshRenderer inflatables = null;
             if (o.resoniteMode && (o.restrainite || o.tablet)) BuildControlPanel(root, HumanBone(anim, HumanBodyBones.Hips), right, up, fwd, s, xs, o);
             if (o.hornsSpikes) { Step("inflated horns"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
@@ -965,7 +965,7 @@ namespace Basaultus.Pooltoy
                 {
                     foreach (var r in restraints.renderers)
                     {
-                        if (r.gameObject == restraints.binder) BakeBinderPortalUVs(r); else BakePortalUVs(r, root, proxies, right, up, fwd, s, xs);
+                        if (r.gameObject == restraints.binder) BakeBinderPortalUVs(r, restraints.binderLeft); else BakePortalUVs(r, root, proxies, right, up, fwd, s, xs);
                         portalRenderers.Add(r);
                     }
                 }
@@ -1042,7 +1042,7 @@ namespace Basaultus.Pooltoy
             if (o.touchSignals && !o.resoniteMode) { Step("touch signals"); BuildTouch(root, proxies, right, up, fwd, s, xs); }
             Step("FX controller");
             var fx = GetOrCreateFX(desc);
-            if (o.resoniteMode) SaveResoniteMovers(root, movers);
+            if (o.resoniteMode) { SaveResoniteMovers(root, movers); int tw = BuildBinderPose(root, restraints); if (tw > 0) Step($"binder pose: {tw} arm bones"); }
             BuildLayers(fx, root, body, weighted, o, vision, voiceMute, headAudio, limbAudio, o.resoniteMode ? null : rig, movers, handles, gear, inflatables);
             if (air != null)
             {
@@ -1191,19 +1191,18 @@ namespace Basaultus.Pooltoy
             if (Mathf.Abs(lowerAngle) > 0.01f)
             {
                 // arms rest pose: angled down from the T-pose (or up, for negative angles)
-                var child = HumanBone(anim, rootBone == HumanBodyBones.LeftUpperArm ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
-                if (child != null)
-                {
-                    var dir = (child.position - src.position).normalized;
-                    var axis = Vector3.Cross(dir, -up);
-                    if (axis.sqrMagnitude > 1e-6f)
-                    {
-                        var restWorld = Quaternion.AngleAxis(lowerAngle, axis.normalized) * src.rotation;
-                        var restLocal = Quaternion.Inverse(src.parent.rotation) * restWorld;
-                        proxyRoot.GetComponent<VRCRotationConstraint>().RotationAtRest = restLocal.eulerAngles;
-                    }
-                }
+                ArmRest(anim, src, rootBone == HumanBodyBones.LeftUpperArm ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm, proxyRoot, up, lowerAngle);
             }
+        }
+
+        static void ArmRest(Animator anim, Transform src, HumanBodyBones lower, Transform proxy, Vector3 up, float angle)
+        {
+            var child = HumanBone(anim, lower);
+            if (child == null || Mathf.Abs(angle) <= 0.01f) return;
+            var axis = Vector3.Cross((child.position - src.position).normalized, -up);
+            if (axis.sqrMagnitude <= 1e-6f) return;
+            var restWorld = Quaternion.AngleAxis(angle, axis.normalized) * src.rotation;
+            proxy.GetComponent<VRCRotationConstraint>().RotationAtRest = (Quaternion.Inverse(src.parent.rotation) * restWorld).eulerAngles;
         }
 
         static Dictionary<string, Quaternion> restPoseLocal;     // bone name -> local rotation of the humanoid setup's straightened pose

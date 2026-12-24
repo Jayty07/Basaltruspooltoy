@@ -5,6 +5,7 @@
 //           out, a head at the valve blows him up puff by puff, and the pin pops him.
 //  Towing   another player holding the leash, or one of the vinyl handles, pulls him along once it's taut.
 //  Touch    his controllers buzz when another player's hand presses into him.
+//  Creaks   his elbows and knees creak like stretched vinyl as they bend, louder the faster he moves.
 //
 // Unlike the vision effects these are seen by everybody: the air is an ordinary synced value, sounds are played for all, and he really moves.
 using System;
@@ -47,6 +48,7 @@ class Gear
         Air(root, now, MathX.Clamp(world.Time.Delta, 0f, 0.1f));
         Tow(root, MathX.Clamp(world.Time.Delta, 0f, 0.1f));
         Touch(root, now);
+        Creaks(now, MathX.Clamp(world.Time.Delta, 0.001f, 0.1f));
     }
 
     Slot? Part(string name) => parts.TryGetValue(name, out var s) && !s.IsRemoved ? s : null;
@@ -59,8 +61,8 @@ class Gear
         var holder = root.Slot.FindChildInHierarchy("BAS_Air");
         if (holder == null) return;
         parts["BAS_Air"] = holder; air = holder.GetComponent<ValueField<float>>();
-        foreach (var n in new[] { "Valve", "CanFlat", "Mouth", "Pin", "Sounds" }) if (holder.FindChild(n) is { } s) parts[n] = s;
-        foreach (var n in new[] { "BAS_Tow", "BAS_Touch", "BAS_Valve", "BAS_PinHook", "BAS_PinPoint", "BAS_LeashRing", "BAS_Leash0", "BAS_Leash1" }.Concat(Sticks.SelectMany(x => new[] { x.a, x.b })).Distinct())
+        foreach (var n in new[] { "Valve", "CanFlat", "Mouth", "Pin", "Creaks", "Sounds" }) if (holder.FindChild(n) is { } s) parts[n] = s;
+        foreach (var n in new[] { "BAS_Tow", "BAS_Touch", "BAS_Valve", "BAS_PinHook", "BAS_PinPoint", "BAS_LeashRing", "BAS_Leash0", "BAS_Leash1" }.Concat(Sticks.SelectMany(x => new[] { x.a, x.b })).Concat(Limbs.SelectMany(x => new[] { x.body, x.a, x.b, x.c })).Distinct())
             if (root.Slot.FindChildInHierarchy(n) is { } s) parts[n] = s;
         if (Part("BAS_LeashRing") is { } ring && Part("BAS_Leash0") is { } l0 && Part("BAS_Leash1") is { } l1 && l0.GetComponent<DynamicBoneChain>() is { } leash)
             lines.Add((leash, ring, 7f * MathX.Distance(l0.GlobalPosition, l1.GlobalPosition)));
@@ -100,11 +102,11 @@ class Gear
         }
     }
 
-    void Play(string kind, Slot? at, float volume)
+    void Play(string kind, Slot? at, float volume, float pitch = 1f)
     {
         var clips = Part("Sounds")?.FindChild(kind)?.GetComponentsInChildren<StaticAudioClip>();
         if (clips == null || clips.Count == 0 || at == null) return;
-        world.PlayOneShot(at.GlobalPosition, clips[random.Next(clips.Count)], volume, speed: 0.95f + 0.1f * (float)random.NextDouble());
+        world.PlayOneShot(at.GlobalPosition, clips[random.Next(clips.Count)], volume, speed: pitch * (0.95f + 0.1f * (float)random.NextDouble()));
     }
 
     // how far inside him a point is (m), 0 or less = outside
@@ -142,6 +144,36 @@ class Gear
             walk.LinearVelocity = new float3(v.x + (pull.x - v.x) * k, v.y, v.z + (pull.z - v.z) * k);
         }
         else root.Slot.GlobalPosition += pull * dt;                                   // flying, or no walking at all
+    }
+
+    // ------------------------------------------------------------------------------------------------ creaks
+    // each limb: what it hangs on, its two bones and its end. Turning or walking as a whole doesn't count, only bending does
+    static readonly (string body, string a, string b, string c)[] Limbs =
+    {
+        ("spine.003", "upper_arm.L", "forearm.L", "hand.L"), ("spine.003", "upper_arm.L.001", "forearm.L.001", "hand.L.001"),
+        ("spine", "thigh.L", "shin.L", "foot.L"), ("spine", "thigh.R", "shin.R", "foot.R"),
+    };
+    readonly (float3 up, float3 low, float speed, float bent, float need, double next, bool known)[] creak = new (float3, float3, float, float, float, double, bool)[4];
+
+    void Creaks(double now, float dt)
+    {
+        if (!On("Creaks")) return;
+        for (int i = 0; i < Limbs.Length; i++)
+        {
+            var (n0, na, nb, nc) = Limbs[i]; ref var k = ref creak[i];
+            if (Part(n0) is not { } body || Part(na) is not { } a || Part(nb) is not { } b || Part(nc) is not { } c) { k.known = false; continue; }
+            float3 up = body.GlobalDirectionToLocal((b.GlobalPosition - a.GlobalPosition).Normalized), low = body.GlobalDirectionToLocal((c.GlobalPosition - b.GlobalPosition).Normalized);
+            if (!k.known) { k = (up, low, 0f, 0f, 20f, now, true); continue; }
+            float turned = MathX.Angle(k.up, up) + MathX.Angle(k.low, low); k.up = up; k.low = low;
+            if (turned > 120f) continue;                   // a jump, not a movement (just equipped, or tracking came back)
+            k.speed += (turned / dt - k.speed) * (1f - MathX.Exp(-12f * dt));
+            if (k.speed < 25f) { k.bent *= MathX.Exp(-3f * dt); continue; }
+            k.bent += turned;
+            if (k.bent < k.need || (now < k.next && k.next < now + 2)) continue;
+            float hard = MathX.Clamp01((k.speed - 25f) / 450f);
+            Play("creak", b, 0.35f + 0.65f * hard, 0.86f + 0.22f * hard);
+            k.bent = 0f; k.need = 26f + 34f * (float)random.NextDouble(); k.next = now + 0.22 + 0.25 * random.NextDouble();
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ touch

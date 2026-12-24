@@ -4,8 +4,9 @@
 //               imported straight from this project), Mouth ring (its hole and throat drawn as a dark opening; Resonite has no
 //               stencil shaders), Drool (Dynamic Bone Chain strand).
 // Restraints:   Arm binder and Ball mitts, put on from your Basaultus menu. While on, your Basaultus menu locks, and only
-//               another player can take them off by touching (or clicking) a padlock. The binder holds your hands behind your
-//               back with avatar pose filters on your hand nodes; the mitts shrink your fingers into the balls.
+//               another player can take them off by touching (or clicking) a padlock. The binder's arms are a solid piece that
+//               only sways a little (BasaultusResoniteBody.cs), with your hands held behind your back by avatar pose filters;
+//               the mitts shrink your fingers into the balls.
 //               With the Restrainite mod installed (and allowed) by the wearer, being locked in also blocks switching avatar
 //               and opening the dash, the mitts block grabbing, and the Full lockout toggle blocks the context menu too.
 // Restriction:  Off / 25 / 50 / 75 / 100 %: pose filters on your hands keep them in a shrinking box around a rest pose beside
@@ -86,12 +87,19 @@ namespace Basaultus.Pooltoy
             try { ResoJiggle(m); } catch (Exception e) { RLog("jiggle menu FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("shine menu", 0.715f);
             try { ResoShine(m); } catch (Exception e) { RLog("shine menu FAILED: " + e.Message + "\n" + e.StackTrace); }
+            try { ResoSquishAir(m, body, right, up, fwd, s, xs, desc.transform); } catch (Exception e) { RLog("squish and air FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("limb portals", 0.72f);
             try { ResoPortals(m, desc, body, o); } catch (Exception e) { RLog("limb portals FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("drone", 0.75f);
             try { ResoDrone(m, desc, body, o); } catch (Exception e) { RLog("drone FAILED: " + e.Message); }
             Progress("restraints and restriction", 0.85f);
             try { ResoRestraints(m, desc, anim, o, right, up, fwd, s, xs); } catch (Exception e) { RLog("restraints FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("arm binder pose", 0.88f);
+            try { ResoBinderBones(m, desc); ResoBinderParts(m); } catch (Exception e) { RLog("arm binder pose FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("arm reach", 0.89f);
+            try { ResoReach(m, desc, anim, up, fwd); ResoHandTouch(m, anim, s); } catch (Exception e) { RLog("arm reach FAILED: " + e.Message + "\n" + e.StackTrace); }
+            Progress("vinyl voice", 0.895f);
+            try { ResoVinylVoice(m); } catch (Exception e) { RLog("vinyl voice FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("pump and valve", 0.9f);
             try { ResoAir(m, desc, o); } catch (Exception e) { RLog("air FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("control panel and command tablet", 0.92f);
@@ -127,6 +135,7 @@ namespace Basaultus.Pooltoy
                 BoneFeel With(float damping, float swing) { var q = f; q.damping = Mathf.Min(1f, f.damping * damping); q.swing = f.swing * swing; return q; }
                 foreach (var (member, get) in new (string, Func<BoneFeel, float>)[] { ("Damping", q => q.Damping), ("InertiaForce", q => q.InertiaForce), ("Stiffness", q => q.Stiffness) })
                 {
+                    if (member == "Stiffness" && kind.Key.StartsWith("squish")) continue;                                // how far his skin gives way has its own switch
                     string field = m.Float($"Jiggle {kind.Key} {member}", get(f));
                     if (field == null) continue;
                     foreach (var (id, _) in kind)
@@ -141,6 +150,7 @@ namespace Basaultus.Pooltoy
                 }
             }
             RLog($"jiggle menu: {madeChains.Count} chains, {driven} values driven");
+            ResoSquish(m, menu);
         }
 
         // ============================================================================================ limb portals
@@ -363,7 +373,7 @@ namespace Basaultus.Pooltoy
                 string sd = left ? "Left" : "Right";
                 return nodes.TryGetValue(sd + "Hand", out var n) ? n : nodes.TryGetValue(sd + "Controller", out n) ? n : null;
             }
-            var hands = new[] { HandNode(true), HandNode(false) };
+            var hands = m.hands = new[] { HandNode(true), HandNode(false) };
             bool poseOk = boxType != null && smoothType != null && installType != null && hands.All(h => h != null);
             if (!poseOk) RLog("pose filters unavailable (types or hand nodes missing): restriction and the binder pose are skipped");
 
@@ -413,11 +423,11 @@ namespace Basaultus.Pooltoy
             const float FreeBox = 1000f;                                            // metres: a box this big holds nothing
             // what an earlier run put on the hands
             foreach (var h in hands.Where(h => h != null))
-                foreach (var c in h.comps.Where(c => c.type.Contains("AvatarPoseBoxConstraint") || c.type.Contains("AvatarPoseSmoothLerp") || c.type.Contains("AvatarPoseFilterInstaller")).ToList())
+                foreach (var c in h.comps.Where(c => c.type.Contains("AvatarPoseBoxConstraint") || c.type.Contains("AvatarPoseSmoothLerp") || c.type.Contains("AvatarPoseOffset") || c.type.Contains("AvatarPoseFilterInstaller")).ToList())
                     link.Op(J("$type", "removeComponent", "componentId", c.id), "remove old hand filter");
             var hipsNode = hips != null ? m.find(hips.name) : null;
             if (hipsNode != null)
-                foreach (var ch in hipsNode.children.Where(c => c.name != null && (c.name.EndsWith(" hand rest") || c.name.EndsWith(" hand binder"))).ToList())
+                foreach (var ch in hipsNode.children.Where(c => c.name != null && (c.name.EndsWith(" hand rest") || c.name.EndsWith(" hand binder") || c.name.EndsWith(" hand struggles"))).ToList())
                     link.Op(J("$type", "removeSlot", "slotId", ch.id), "remove old " + ch.name);
 
             // ---------------------------------------------------------------- restriction: rest pose beside the hips
@@ -474,7 +484,8 @@ namespace Basaultus.Pooltoy
                 m.Copy(binder, binderNode.activeId, "binder shows");
                 if (poseOk && hips != null)
                 {
-                    // hands held behind the back, exactly where the sleeve was modelled round them
+                    // his real hands are kept behind his back (out of sight: the sleeve and the arms in it have bones of their own), free to move a little
+                    var rest = new (Vector3 pos, bool ok)[2]; float box = BinderBox(hipsNode, hips, s, hipsNode != null ? GlobalScale(hipsNode) : 1f);
                     for (int i = 0; i < 2; i++)
                     {
                         bool left = i == 0; string sd = left ? "left" : "right";
@@ -482,25 +493,16 @@ namespace Basaultus.Pooltoy
                         if (hd == null || !BinderHand(desc, left, right, up, fwd, s, xs, out var bp, out var br)) { RLog($"  {sd} hand: the binder pose couldn't be worked out"); continue; }
                         var (np, nr) = NodeFor(hands[i], hd, bp, br);
                         string r = RefSlot(hips, np, nr, (left ? "Left" : "Right") + " hand binder");
+                        rest[i] = (hips.InverseTransformPoint(np), r != null);
                         if (r == null || m.boolDriverFloat3 == null) continue;
                         // last in line, so nothing moves the hand after it. Off, its box is endless
                         string f = Filter(hands[i], r, boxType, J("BoxSize", V3(FreeBox), "DefaultPoseReference", Ref(r), "ProcessSimulatedPoses", Yes()), 1, sd + " hand binder");
                         string size = link.MemberId(f, "BoxSize");
                         if (size == null) continue;
-                        string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(size), "FalseValue", V3(FreeBox), "TrueValue", V3(0.03f)), "binder holds the " + sd + " hand");
+                        string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(size), "FalseValue", V3(FreeBox), "TrueValue", V3(box)), "binder holds the " + sd + " hand");
                         m.Copy(binder, link.MemberId(d, "State"), "binder -> " + sd + " hand hold");
                     }
-                }
-                // the hands tuck up small inside the sleeve, so turning them never pokes through it
-                foreach (var hn in new[] { "hand.L", "hand.L.001" })
-                {
-                    var n = m.find(hn);
-                    if (n?.scaleId == null || m.boolDriverFloat3 == null) continue;
-                    var s0 = n.scl; var s1 = n.scl * 0.35f;
-                    string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(n.scaleId),
-                        "FalseValue", J("$type", "float3", "value", J("x", s0.x, "y", s0.y, "z", s0.z)),
-                        "TrueValue", J("$type", "float3", "value", J("x", s1.x, "y", s1.y, "z", s1.z))), "binder tucks " + hn);
-                    m.Copy(binder, link.MemberId(d, "State"), "binder -> " + hn);
+                    if (hipsNode != null) ResoStruggle(m, hipsNode, rest);
                 }
                 string it = m.Item(rsub, "Put on arm binder", ResoDark);
                 link.AddComponent(it, m.setBool, J("TargetValue", Ref(binder), "SetValue", J("$type", "bool", "value", true)), "binder on");
@@ -541,7 +543,8 @@ namespace Basaultus.Pooltoy
             m.binder = binder; m.mitts = mitts;
             try { ResoWear(m, desc, o); } catch (Exception e) { RLog("collar, hobble, leash, visor FAILED: " + e.Message + "\n" + e.StackTrace); }
 
-            // ---- lockout: while restrained, your own Basaultus menu is hidden (binder) or greyed out (the rest). "Basaultus: who may" stays
+            // ---- lockout: with the binder on your own Basaultus menu is hidden, with the mitts (or while another player keeps it locked with the
+            // tablet's Lock menu) greyed out. Collar, hobble and leash leave it alone. "Basaultus: who may" always stays
             string rootItem = null, menuItem = null;
             var menuSlotComps = link.SlotComponents(m.menu);
             foreach (var c in menuSlotComps)
@@ -550,14 +553,14 @@ namespace Basaultus.Pooltoy
                 if (c.type.EndsWith("ContextMenuItemSource")) menuItem = c.id;
             }
             if (binder != null && rootItem != null) m.CopyInverted(binder, link.MemberId(rootItem, "Enabled"), "binder locks your menu");
-            string locked = m.Join("Locked in", false, mitts, m.collar, m.hobble, m.menuLock);
+            string locked = m.Join("Locked in", false, mitts, m.menuLock);
             if (locked != null && menuItem != null) m.CopyInverted(locked, link.MemberId(menuItem, "ButtonEnabled"), "restraints lock your menu");
 
             if (o.restrainite)
             {
                 ResoRestrainite(m, rsub, binder, mitts);
-                ResoRestrainiteSpace(m, "posture collar", m.collar, ("Prevent Equipping Avatar", -1f), ("Prevent Opening Dash", -1f));
-                ResoRestrainiteSpace(m, "hobble", m.hobble, ("Prevent Equipping Avatar", -1f), ("Prevent Opening Dash", -1f), ("Movement Speed Multiplier", 0.35f), ("Prevent Running", -1f), ("Prevent Jumping", -1f));
+                ResoRestrainiteSpace(m, "posture collar", m.collar, ("Prevent Equipping Avatar", -1f));
+                ResoRestrainiteSpace(m, "hobble", m.hobble, ("Prevent Equipping Avatar", -1f), ("Movement Speed Multiplier", 0.35f), ("Prevent Running", -1f), ("Prevent Jumping", -1f));
             }
             else RLog("Restrainite switches: turned off in the Basaultus window");
         }

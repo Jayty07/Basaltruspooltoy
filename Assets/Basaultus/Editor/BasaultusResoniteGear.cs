@@ -169,6 +169,16 @@ namespace Basaultus.Pooltoy
             float Global(RNode n) { float g = 1f; for (var x = n; x != null; x = x.parent) g *= x.scl.y; return g; }
             string open = m.Bool("Valve open", false), canFlat = m.Bool("Valve can empty him", true), mouth = m.Bool("Blown up by mouth", true);
             m.Marker(m.airSlot, "Valve", open); m.Marker(m.airSlot, "CanFlat", canFlat); m.Marker(m.airSlot, "Mouth", mouth);
+            // sounds the mod plays for everyone
+            string snd = link.AddSlot(m.airSlot, "Sounds"), clipType = link.ResolveType("StaticAudioClip");
+            if (clipType != null)
+                foreach (var (name, prefix) in new[] { ("hiss", "valve_hiss"), ("puff", "mouth_puff"), ("pop", "air_pop"), ("creak", "limb_creak") })
+                {
+                    string sl = link.AddSlot(snd, name);
+                    foreach (var f in Directory.GetFiles(Root + "/Sounds", prefix + "*.wav", SearchOption.AllDirectories).OrderBy(x => x).Take(3)) link.Clip(sl, clipType, Path.GetFullPath(f));
+                }
+            // his elbows and knees creak as they bend: the mod listens to them while this is on
+            string creaks = m.Bool("Limbs creak", true); m.Marker(m.airSlot, "Creaks", creaks); m.Toggle(m.Item(menu, "Limbs creak", ResoGrey), creaks, "limb creaks");
             if (valve == null) { RLog("pump and valve: not in the avatar (tick 'Pump' and Build for Resonite again)"); return; }
             TouchArea(m, valve, Vector3.zero, 0.09f / Mathf.Max(Global(valve), 1e-6f), false, false, "valve");
             m.Toggle(valve.id, open, "valve opens and closes"); m.Sound(valve.id, "valve_open", 0.9f, 1f, "valve");
@@ -198,15 +208,7 @@ namespace Basaultus.Pooltoy
                 string pin = m.Bool("Pin", false); m.Copy(pin, pinHolder.activeId, "pin shows"); m.Marker(m.airSlot, "Pin", pin); m.Toggle(m.Item(menu, "Pin", ResoGrey), pin, "pin");
                 AddBoneChain(link, dbc, hook, new BoneFeel { hz = 0.8f, damping = 0.25f, swing = 40f, carry = 0.3f, hangs = true, grab = true, what = "pin" }, o.resoniteGravity, J("MaxStretchRatio", RF(6f), "GrabReleaseDistance", RF(8f), "CollideWithLeftHand", RB(false), "CollideWithRightHand", RB(false), "DynamicPlayerCollision", RB(false)));
             }
-            // sounds the mod plays for everyone
-            string snd = link.AddSlot(m.airSlot, "Sounds"), clipType = link.ResolveType("StaticAudioClip");
-            if (clipType != null)
-                foreach (var (name, prefix) in new[] { ("hiss", "valve_hiss"), ("puff", "mouth_puff"), ("pop", "air_pop") })
-                {
-                    string sl = link.AddSlot(snd, name);
-                    foreach (var f in Directory.GetFiles(Root + "/Sounds", prefix + "*.wav", SearchOption.AllDirectories).OrderBy(x => x).Take(3)) link.Clip(sl, clipType, Path.GetFullPath(f));
-                }
-            RLog("air: pump, valve" + (pinHolder != null ? ", pin" : "") + ". The valve, mouth and pin need the BasaultusSenses mod on the wearer's PC.");
+            RLog("air: pump, valve" + (pinHolder != null ? ", pin" : "") + ". The valve, mouth, pin and creaking limbs need the BasaultusSenses mod on the wearer's PC.");
         }
         // parts are built in Unity world units (NewNode): this is how many of them one metre of the 2.5 m model takes
         static float ResoUnit(VRCAvatarDescriptor desc) { Frame(desc.GetComponent<Animator>(), desc.transform, out _, out _, out var s); return s; }
@@ -280,7 +282,7 @@ namespace Basaultus.Pooltoy
             }
             void Picture(string slot, int cell) { if (m.visorOffset != null && set2 != null) link.AddComponent(slot, set2, J("TargetValue", Ref(m.visorOffset), "SetValue", RF2(cell % 4 * 0.25f, 0.75f - cell / 4 * 0.25f)), "visor picture " + cell); }
 
-            m.panelState.TryGetValue("Mute", out var mute); m.panelState.TryGetValue("Blindfold", out var blind);
+            m.panelState.TryGetValue("Mute", out var mute); mute = m.vinylVoice ?? mute; m.panelState.TryGetValue("Blindfold", out var blind);
             for (int k = 1; k <= 8; k++)
             {
                 string b = Button(TabletButtons[k - 1], cmd[k - 1]); if (b == null) continue;

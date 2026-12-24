@@ -30,7 +30,7 @@ public class SensesMod : ResoniteMod
 {
     public override string Name => "BasaultusSenses";
     public override string Author => "Jayty07 and Claude";
-    public override string Version => "1.1.0";
+    public override string Version => "1.2.0";
     public override string Link => "https://github.com/Jayty07/Basaltruspooltoy";
 
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> Enabled = new("enabled", "The mod's effects may run", () => true);
@@ -41,7 +41,8 @@ public class SensesMod : ResoniteMod
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> EyeFov = new("eye_fov", "Printed eye view in VR: field of view (degrees)", () => 110f);
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> EyeFovDesktop = new("eye_fov_desktop", "Printed eye view on desktop: field of view, top to bottom (degrees)", () => 90f);
 
-    [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> GearOn = new("gear", "Valve, blowing up by mouth, pin, towing and touch buzz may run", () => true);
+    [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> EyeOutward = new("eye_outward", "Printed eye view in VR: each eye turned outward by this much (degrees, 0 = straight ahead). More shows more to the sides but is harder on your own eyes", () => 6f);
+    [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> GearOn = new("gear", "Valve, blowing up by mouth, pin, towing, touch buzz and limb creaks may run", () => true);
 
     static ModConfiguration? config;
     internal static T Get<T>(ModConfigurationKey<T> key, T fallback) => config != null && config.TryGetValue(key, out var v) && v != null ? v : fallback;
@@ -382,6 +383,9 @@ class EyeView
         holder.GlobalScale = float3.One * scale;
         // the body has already been posed this frame, so these are the printed eyes where they will be drawn
         camL.GlobalPosition = eyeL.GlobalPosition; camR.GlobalPosition = eyeR.GlobalPosition;
+        // turned a little outward, the way the printed eyes sit on the round sides of the snout (the one desktop eye keeps looking ahead)
+        float outward = vr ? MathX.Clamp(SensesMod.Get(SensesMod.EyeOutward, 6f), 0f, 25f) : 0f;
+        camL.LocalRotation = floatQ.Euler(0f, -outward, 0f); camR.LocalRotation = floatQ.Euler(0f, outward, 0f);
         foreach (var c in new[] { left, right })
         {
             Set(c.FieldOfView, fov);

@@ -21,6 +21,7 @@ using VRC.Dynamics;
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDK3.Dynamics.Contact.Components;
+using VRC.SDK3.Dynamics.PhysBone.Components;
 using VRC.SDKBase;
 
 namespace Basaultus.Pooltoy
@@ -37,9 +38,9 @@ namespace Basaultus.Pooltoy
             public Transform ua, fa, ha;                         // proxies (visible arm)
             public VRCRotationConstraint uaC, faC, haC;
             public Vector3 uaRestNormal, faRestNormal, uaRestBinder, faRestBinder;   // RotationAtRest (euler)
-            public Quaternion R; public Vector3 pivot, elbow;   // forearm/hand world delta in the binder pose: x' = R (x - pivot) + elbow
-            public Vector3 Posed(Vector3 x) => R * (x - pivot) + elbow;
-            public Vector3 Unposed(Vector3 x) => pivot + Quaternion.Inverse(R) * (x - elbow);
+            public Quaternion R, Ru; public Vector3 joint, pivot, elbow;   // how the binder pose moves the forearm and hand, x' = R (x - pivot) + elbow, and the upper arm, x' = Ru (x - joint) + joint
+            public Matrix4x4 Fore => Matrix4x4.TRS(elbow, R, Vector3.one) * Matrix4x4.Translate(-pivot);
+            public Matrix4x4 Upper => Matrix4x4.TRS(joint, Ru, Vector3.one) * Matrix4x4.Translate(-joint);
         }
         class RestraintRig
         {
@@ -48,6 +49,7 @@ namespace Basaultus.Pooltoy
             public List<Transform> fingers = new List<Transform>();
             public AudioSource binderAudio, mittAudioL, mittAudioR;
             public List<SkinnedMeshRenderer> renderers = new List<SkinnedMeshRenderer>();
+            public float[] binderLeft;                       // how much each point of the sleeve belongs to the left arm
         }
         static List<SkinnedMeshRenderer> restraintRenderers;                  // this build's restraints (they inflate with the body)
 
@@ -65,7 +67,7 @@ namespace Basaultus.Pooltoy
         static float Unwrap(float a, float reference) { while (a - reference > 180f) a -= 360f; while (a - reference < -180f) a += 360f; return a; }
         static Vector3 Unwrap(Vector3 a, Vector3 r) => new Vector3(Unwrap(a.x, r.x), Unwrap(a.y, r.y), Unwrap(a.z, r.z));
 
-        static RestraintRig BuildRestraints(Transform root, Transform sys, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd,
+        static RestraintRig BuildRestraints(Animator anim, Transform root, Transform sys, Dictionary<Transform, Transform> proxies, Vector3 right, Vector3 up, Vector3 fwd,
                                            float s, float xs, Options o, List<(Transform t, Vector3 l0, Vector3 l1)> movers)
         {
             var rig = new RestraintRig();
@@ -95,7 +97,7 @@ namespace Basaultus.Pooltoy
                     if (!o.resoniteMode && (a.uaC == null || a.faC == null)) return null;
                     Vector3 p1 = a.ua.position, p2 = a.fa.position, p3 = a.ha.position;
                     BinderTurn(left, p1, p2, p3, MP, MD, out var R1, out var Rf, out var e);
-                    a.R = Rf; a.pivot = p2; a.elbow = e;
+                    a.R = Rf; a.Ru = R1; a.joint = p1; a.pivot = p2; a.elbow = e;
                     var uaPosed = R1 * a.ua.rotation; var faPosed = Rf * a.fa.rotation;
                     a.uaRestNormal = a.uaC != null ? a.uaC.RotationAtRest : a.ua.localEulerAngles; a.faRestNormal = a.faC != null ? a.faC.RotationAtRest : a.fa.localEulerAngles;
                     a.uaRestBinder = Unwrap((Quaternion.Inverse(a.ua.parent.rotation) * uaPosed).eulerAngles, a.uaRestNormal);
@@ -103,7 +105,12 @@ namespace Basaultus.Pooltoy
                     return a;
                 }
                 rig.L = Side(true); rig.R = Side(false);
-                if (rig.L == null || rig.R == null)
+                if (rig.L != null && rig.R != null)
+                {
+                    if (o.resoniteMode) BuildResoniteGirdle(anim, root, right, up, fwd, s, xs, rig.L.Fore.MultiplyPoint3x4(rig.L.ha.position), rig.R.Fore.MultiplyPoint3x4(rig.R.ha.position));
+                    else BuildGirdleMotion(anim, root, sys, right, up, fwd, s, xs);
+                }
+                if (rig.L == null || rig.R == null || girdleNow == null)
                 {
                     Debug.LogWarning("[Basaultus] Arm binder needs the arm restriction (Restrict arms) for its pose: skipped.");
                     rig.L = rig.R = null;
@@ -112,14 +119,17 @@ namespace Basaultus.Pooltoy
                 {
                     Step("arm binder");
                     var pc = pieces["ArmBinder"];
-                    var smr = BuildRestraintPiece(root, pc, "ArmBinder", new[] { rig.L.ua, rig.L.fa, rig.R.ua, rig.R.fa }, mats, MP, MD, s);
+                    // the file has the sleeve straightened out along both arms: folded into its pose here, once, and then one solid piece on the girdle
+                    var hold = girdleNow.hold;
+                    var smr = BuildRestraintPiece(root, pc, "ArmBinder", new[] { hold }, mats, MP, MD, s, new[] { rig.L.Upper, rig.L.Fore, rig.R.Upper, rig.R.Fore });
                     rig.binder = smr.gameObject; rig.renderers.Add(smr);
-                    // the padlock's contact and click sound ride the left forearm, placed so the pose carries them onto the padlock
-                    var at = rig.L.Unposed(MP(pc.lockPos)); var atInflated = rig.L.Unposed(MP(pc.lockInflated));
-                    var pad = NewNode(Prefix + "BinderPadlock", rig.L.fa, at, rig.L.fa.rotation);
+                    int nv = pc.v.Length, nb = pc.bones.Length; rig.binderLeft = new float[nv];
+                    for (int i = 0; i < nv; i++) rig.binderLeft[i] = pc.w[i * nb] + pc.w[i * nb + 1];
+                    var at = MP(pc.lockPos);
+                    var pad = NewNode(Prefix + "BinderPadlock", hold, at, hold.rotation);
                     PadlockReceiver(pad, P_BinderPad, s);
-                    movers?.Add((pad.transform, pad.transform.localPosition, rig.L.fa.InverseTransformPoint(atInflated)));
-                    rig.binderAudio = MakeAudio(NewNode(Prefix + "BinderLockAudio", rig.L.fa, at, rig.L.fa.rotation), 2f, 8f, s);
+                    movers?.Add((pad.transform, pad.transform.localPosition, hold.InverseTransformPoint(MP(pc.lockInflated))));
+                    rig.binderAudio = MakeAudio(NewNode(Prefix + "BinderLockAudio", hold, at, hold.rotation), 2f, 8f, s);
                 }
             }
 
@@ -213,14 +223,22 @@ namespace Basaultus.Pooltoy
         }
 
         static SkinnedMeshRenderer BuildRestraintPiece(Transform root, RestraintPiece pc, string name, Transform[] bones, Material[] mats,
-                                                       Func<Vector3, Vector3> MP, Func<Vector3, Vector3> MD, float s)
+                                                       Func<Vector3, Vector3> MP, Func<Vector3, Vector3> MD, float s, Matrix4x4[] pose = null)
         {
             var go = NewNode(Prefix + name, root, root.position, root.rotation);
             var ht = go.transform;
             int nv = pc.v.Length, nb = pc.bones.Length;
             var V = new Vector3[nv]; var N = new Vector3[nv]; var D = new Vector3[nv]; var BW = new BoneWeight[nv];
             var order = new int[nb]; var w = new float[nb];
-            for (int i = 0; i < nv; i++)
+            if (pose != null)
+                for (int i = 0; i < nv; i++)                                       // every point carried by the parts that hold it, by their share
+                {
+                    var m = Matrix4x4.zero;
+                    for (int b = 0; b < nb; b++) for (int q = 0; q < 16; q++) m[q] += pose[b][q] * pc.w[i * nb + b];
+                    V[i] = ht.InverseTransformPoint(m.MultiplyPoint3x4(MP(pc.v[i]))); D[i] = ht.InverseTransformPoint(m.MultiplyPoint3x4(MP(pc.v[i] + pc.d[i]))) - V[i];
+                    N[i] = ht.InverseTransformDirection(m.MultiplyVector(MD(pc.n[i]))).normalized; BW[i] = new BoneWeight { weight0 = 1f };
+                }
+            else for (int i = 0; i < nv; i++)
             {
                 V[i] = ht.InverseTransformPoint(MP(pc.v[i]));
                 N[i] = ht.InverseTransformDirection(MD(pc.n[i])).normalized;
@@ -251,7 +269,7 @@ namespace Basaultus.Pooltoy
             mesh.RecalculateBounds();
             var saved = SaveMesh(mesh, Prefix + name + "Mesh");
             var smr = Undo.AddComponent<SkinnedMeshRenderer>(go);
-            smr.rootBone = bones[nb > 2 ? 1 : 0]; smr.bones = bones;              // bones first, then the skinned mesh that uses them
+            smr.rootBone = bones[0]; smr.bones = bones;              // bones first, then the skinned mesh that uses them
             smr.sharedMesh = saved;
             smr.sharedMaterials = mats.Take(pc.tris.Length).ToArray();
             smr.updateWhenOffscreen = false;
@@ -262,15 +280,13 @@ namespace Basaultus.Pooltoy
 
         // the binder past a limb portal: each half of the sleeve goes with its own arm, cut down the middle (its rest-pose shape is only
         // meaningful in the binder pose, so distances to the cut planes can't be measured on it)
-        static void BakeBinderPortalUVs(SkinnedMeshRenderer smr)
+        static void BakeBinderPortalUVs(SkinnedMeshRenderer smr, float[] leftShare)
         {
-            var mesh = smr.sharedMesh; var bw = mesh.boneWeights;
+            var mesh = smr.sharedMesh;
             int Limb(string n) => Array.FindIndex(LimbPortals, p => p.name == n);
             var uv = new[] { new List<Vector2>(), new List<Vector2>(), new List<Vector2>() };
-            foreach (var b in bw)
+            foreach (float left in leftShare)
             {
-                float left = 0f;                                                   // bones 0, 1 = left arm; 2, 3 = right arm
-                foreach (var (i, w) in new[] { (b.boneIndex0, b.weight0), (b.boneIndex1, b.weight1), (b.boneIndex2, b.weight2), (b.boneIndex3, b.weight3) }) if (i < 2) left += w;
                 float side = Mathf.Clamp((left - 0.5f) * 4f, -1f, 1f);
                 var d = new[] { -1f, -1f, -1f, -1f, -1f, -1f };
                 foreach (var (n, v) in new[] { ("ArmL", side), ("ShoulderL", side), ("ArmR", -side), ("ShoulderR", -side) }) { int k = Limb(n); if (k >= 0) d[k] = v; }
@@ -390,10 +406,24 @@ namespace Basaultus.Pooltoy
                         offC.Add((up, typeof(VRCRotationConstraint), c, a.uaRestNormal[k])); onC.Add((up, typeof(VRCRotationConstraint), c, a.uaRestBinder[k]));
                         offC.Add((fp, typeof(VRCRotationConstraint), c, a.faRestNormal[k])); onC.Add((fp, typeof(VRCRotationConstraint), c, a.faRestBinder[k]));
                     }
+                    // the shoulder and every finger as modelled too, or the skin round them would still follow the real ones
+                    foreach (var rc in a.ha.GetComponentsInChildren<VRCRotationConstraint>(true).Where(q => q != a.haC).Append(a.ua.parent.GetComponent<VRCRotationConstraint>()))
+                    {
+                        if (rc == null) continue; string p = Path(rc.transform);
+                        offC.Add((p, typeof(VRCRotationConstraint), "GlobalWeight", 1f)); onC.Add((p, typeof(VRCRotationConstraint), "GlobalWeight", 0f));
+                    }
                     // held fully on the binder pose (the restriction layer sets these the rest of the time)
                     onC.Add((up, typeof(VRCRotationConstraint), "GlobalWeight", 0f));
                     onC.Add((fp, typeof(VRCRotationConstraint), "GlobalWeight", 0f));
                     if (a.haC != null) onC.Add((hp, typeof(VRCRotationConstraint), "GlobalWeight", 0f));
+                }
+                // the whole of it moves a little: with his hands, and with a swing
+                if (girdleNow?.struggle != null)
+                {
+                    string gp = Path(girdleNow.move), sp = Path(girdleNow.sway.transform); var c0 = girdleNow.struggle.PositionAtRest; var c1 = girdleNow.struggleRest;
+                    offC.Add((gp, typeof(VRCPositionConstraint), "GlobalWeight", 0f)); onC.Add((gp, typeof(VRCPositionConstraint), "GlobalWeight", StruggleShare));
+                    for (int k = 0; k < 3; k++) { offC.Add((gp, typeof(VRCPositionConstraint), "PositionAtRest." + "xyz"[k], c0[k])); onC.Add((gp, typeof(VRCPositionConstraint), "PositionAtRest." + "xyz"[k], c1[k])); }
+                    offC.Add((sp, typeof(VRCPhysBone), "m_Enabled", 0f)); onC.Add((sp, typeof(VRCPhysBone), "m_Enabled", 1f));
                 }
                 Restraint("BAS Arm Binder", P_Binder, new[] { P_BinderPad }, offC.ToArray(), onC.ToArray(), new[] { rig.binderAudio }, 0.6f);
             }
@@ -430,13 +460,11 @@ namespace Basaultus.Pooltoy
                 Tr(sHide, sShow).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Mitts);
             }
 
-            // menu lockout: while either restraint is on, every Basaultus menu control is held at the value it had when it
+            // menu lockout: while the arm binder or the ball mitts are on (or another player pressed the tablet's Lock menu; not the collar or hobble), every Basaultus menu control is held at the value it had when it
             // went on (copied to a shadow, then copied back every frame, so menu changes snap straight back)
             var restraintParams = new List<string>();
             if (rig.binder != null) restraintParams.Add(P_Binder);
             if (rig.mittL != null || rig.mittR != null) restraintParams.Add(P_Mitts);
-            if (wear != null && wear.collar != null) restraintParams.Add(P_Collar);
-            if (wear != null && wear.hobble != null) restraintParams.Add(P_Hobble);
             if (o.tablet) { restraintParams.Add(P_MenuLock); Param(fx, P_MenuLock, AnimatorControllerParameterType.Bool); }
             if (restraintParams.Count > 0 && lockable.Count > 0)
             {
