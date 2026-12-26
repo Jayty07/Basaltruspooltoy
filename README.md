@@ -56,12 +56,24 @@ The build works on copies of any FX controller, expression parameters and menu y
 | Air › Can Go Flat | Toggle | On (the default): the open valve empties you completely. Off: it stops at your normal shape. |
 | Air › Pin | Toggle | Off by default. Hangs a pin on the pump; pricked with it, you pop. |
 | Air › Refill Me | Button | Back to your normal shape at once. |
+| Drone › Null Drone Latex | Toggle | Black latex spreads over the vinyl from your chest until you're a drone. See *Latex drone*. Saved. |
+| Drone › Lights | Toggle | The drone's lines of light. On by default, saved. |
 | Drone › Visor | Toggle | The dark band over your eyes. |
 | Restraints › Posture Collar, Hobble | Toggles | See *Restraints*. |
 | Restraints › Leash and Tablet | Submenu | Leash, *Others can tow me*, *Others can control me*. |
 | Vinyl Voice | Toggle | Mutes your voice for others; talking plays vinyl squeaks instead. |
 | Printed Eye View | Toggle | VR, off by default, only you see it. Each eye sees from the printed eye on that side of the snout, turned a little outward, with your head visible. See below. |
 | Blindness | Toggle | Off by default, only you see it. You're blind except near your hands and where sound-wave rings pass. See below. |
+
+### Latex drone
+
+*Drone › Null Drone Latex* doesn't just switch skins. Black latex grows over the vinyl from the middle of your chest, hexagon by hexagon, each one flaring up as it flips, with a stretching sound. After about nine seconds everything down to the tip of the tail is covered and the lights come up with a chime. Switched off, it draws back in four. Whoever comes by later sees the finished drone at once.
+
+- **Skin:** wet black latex, flat glued seams, satin panels with a hexagon grid on chest, belly, inner thighs, palms, soles and tail, and single hexagons that thin out over the black.
+- **Light:** the grin and eyes on the face, the chevron, the seams of arms, legs, tail and neck, a ring round the valve, an emblem on the chest and left arm, and your **number** on the chest, right arm and thighs. The lines breathe, a pulse runs out from the chest every seven seconds, and they brighten as you talk. AFK, they go to standby.
+- **Horns:** black, with five rings of light and a lit tip that climb with your voice.
+- **Your number:** *Drone number* in the setup window, up to four characters (A-Z, 0-9, - and .), "07" to begin with. Build again after changing it.
+- Other players can switch it with *Drone latex* on the command tablet.
 
 ### Restraints
 
@@ -196,7 +208,7 @@ There are two ways to bring Basaultus to Resonite.
    - **Shine ›** Soft vinyl / Vinyl / Latex / Mirror: how wet every vinyl part looks, live. He starts on **Vinyl**, which reflects like real PVC. The build gives them a glossy coat the SDK can send, and the welds and folds follow his air there too; metal parts reflect in their own colour. VRChat keeps the vinyl shader
    - **Control panel for other players:** a round padlock badge at his belt opens a floating board of 19 switches (Freeze, Slow walk, Mute, Deafen, No grabbing, No menu, Lock avatar...) and *Release all*. They work through [Restrainite](https://restrainite.github.io) on the wearer's PC, and only for what the wearer allows in its settings. Only other players can press them. *Basaultus › Restrainite › Others can control me* turns it all off, *Release all* there clears it, and Resonite's emergency respawn is never blocked
    - **Vision ›** Blindness (black, with echo rings from every sound other players make), My voice echoes too, and Printed eye view (each eye sees from its printed eye, turned 6° outward). The panel's *Blindfold* switch drives the same blindness. These need the small BasaultusSenses mod on the wearer's PC: see [ResoniteMod](ResoniteMod/README.md)
-   - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics), **Vinyl Voice** (others hear squeaks that follow how loud he speaks, instead of his voice)
+   - **Drone ›** **Null Drone latex** spreads over him from the chest, hexagon by hexagon behind an edge of light, as in VRChat (built from Resonite's own materials in three layers, so everybody sees it without mods), then the lines light up and breathe; the rings on his horns follow his voice. *Lights* switches the lines. Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics), **Vinyl Voice** (others hear squeaks that follow how loud he speaks, instead of his voice)
    - **Limb creaks:** elbows and knees creak as they bend, louder the faster they move, for everyone to hear. *Air › Limbs creak* turns it off. Needs the BasaultusSenses mod on his PC
    - **Restraints ›** Put on arm binder / ball mitts / bapper paws. Only another player can take them off, by touching or clicking a padlock. Your Basaultus menu locks while the binder or the mitts are on; paws, collar, hobble and leash leave it open. The binder's arms have bones of their own in exactly the pose it was modelled on, so it can't stretch; your real hands are kept in a small box behind your back by avatar pose filters, and tugging there moves the whole binder a few centimetres. Mitts and paws shrink your fingers into them.
    - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar
@@ -294,6 +306,7 @@ Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRC
 Assets/Basaultus/
   Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape), Basaultus_Restraints.bytes (arm binder, ball mitts, bapper paws)
   Textures/   BaseColor, Normal (welds), Wrinkles (folds next to them, 2048), NormalResonite (both in one), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
+              Latex_*: BaseColor (alpha = how near the chest, per hexagon), Mask, Normal, Glow (distance to the lines of light), Horns; SpecularSmoothness (Resonite)
   Shaders/    Pooltoy Vinyl Squish, Vision Limit
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6, voice_loop (Resonite's Vinyl Voice, made from voice_creak by tools/voice_loop.py)
   Editor/     BasaultusSetup.cs (one-click setup), BasaultusPump.cs (pump, valve, handles), BasaultusHandleData.cs (measured
@@ -301,10 +314,11 @@ Assets/Basaultus/
               BasaultusGirdle.cs (what the arm binder hangs on), BasaultusResoniteBody.cs + BasaultusSquishBoneData.cs
               (Resonite: squish, arm reach, binder pose, vinyl voice; spots made by tools/squish_bones.py),
               BasaultusResonitePaws.cs (Resonite: stiff paws, the pointer in them, slower with every restraint),
+              BasaultusDrone.cs + BasaultusDroneData.cs + BasaultusResoniteDrone.cs (latex drone skin, lights, number),
               BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
 Blender/      sources of the thighs, arm binder, ball mitts and bapper paws
-tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
+tools/        the Python generators used to bake the textures, blend shape and sounds (for reference); drone_skin paints the latex drone
 ```
 
 ## Extra sounds

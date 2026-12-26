@@ -187,7 +187,7 @@ namespace Basaultus.Pooltoy
                 if (k >= 0) return k;
                 bones.Add(t); binds.Add(restWorld.inverse * smrT.localToWorldMatrix); return bones.Count - 1;
             }
-            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>(); var DV = new List<Vector3>();
+            var V = new List<Vector3>(); var N = new List<Vector3>(); var BW = new List<BoneWeight>(); var DV = new List<Vector3>(); var UV = new List<Vector2>();
             var tris = new List<int>();
             const int seg = 20;
 
@@ -283,7 +283,7 @@ namespace Basaultus.Pooltoy
                         V.Add(lp);
                         DV.Add(smrT.InverseTransformPoint(ModelPoint(root, right, up, fwd, s, xs, Inflated(pm))) - lp);
                         N.Add(smrT.InverseTransformDirection(ModelDir(right, up, fwd, xs, nmod)));
-                        BW.Add(w);
+                        BW.Add(w); UV.Add(new Vector2((float)j / seg, arc[i] / total));                  // v = how far along: the drone skin's rings of light
                     }
                 }
                 // faces, wound so they face outward (checked against the normals: the model frame may be mirrored)
@@ -335,9 +335,10 @@ namespace Basaultus.Pooltoy
 
             var mesh = new Mesh { name = "BAS_HornsSpikes" };
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetTriangles(tris, 0);
+            mesh.SetVertices(V); mesh.SetNormals(N); mesh.SetUVs(0, UV); mesh.SetTriangles(tris, 0);
             mesh.boneWeights = BW.ToArray();
             mesh.bindposes = binds.ToArray();
+            mesh.RecalculateTangents();
             mesh.AddBlendShapeFrame("Inflated", 100f, DV.ToArray(), null, null);
             mesh.RecalculateBounds();
             string path = Folder("Generated") + "/BAS_HornsSpikes.asset";

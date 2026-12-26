@@ -238,6 +238,55 @@ float3 VinylNormal(float2 uv)
     return normalize(float3(weld.xy / max(weld.z, 0.05) + fold.xy / max(fold.z, 0.05) * _WrinkleStrength, 1));
 }
 
+static float basCoat = 1;                                   // how much of the clear coat is on this spot (the drone's satin panels have none)
+
+// ---------------------------------------------------------------------------------------------
+// Latex drone: black latex with lines of light. _Spread lets it grow over the vinyl from the chest outwards, hexagon by hexagon: the base colour's
+// alpha holds for every hexagon how near the chest it is. One flips when the front passes it, flares up in the light's colour and settles to black.
+// The lines are stored as the distance to their edge (0.5 = the edge, 1.6 cm of the model either way), so they stay sharp at any size.
+// ---------------------------------------------------------------------------------------------
+#if defined(_DRONE)
+sampler2D _GlowMap, _VinylTex, _VinylMask, _VinylBump;
+float4 _GlowColor, _VinylTint;
+float _Glow, _GlowOn, _GlowPulse, _GlowVoice, _GlowVoiceGain, _GlowMeter, _Spread, _VinylSmoothness;
+
+// way = how far from the chest this spot is (0..1). Mixes the vinyl below back in where the latex hasn't arrived yet; returns how much latex is here, and way
+float2 DroneSkin(float2 uv, float way, inout float3 albedo, inout float smooth, inout float3 nTS)
+{
+    float satin = smoothstep(0.6, 0.9, smooth);              // the satin panels have no clear coat
+    float latex = 1;
+    float3 vinyl = tex2D(_VinylTex, uv).rgb * _VinylTint.rgb;
+    float vinylSmooth = saturate(tex2D(_VinylMask, uv).r * _VinylSmoothness);
+    float3 vinylNormal = UnpackNormal(tex2D(_VinylBump, uv));
+    if (_Spread < 0.9995)
+    {
+        latex = smoothstep(0, 0.012, _Spread * 1.25 - way);
+        albedo = lerp(vinyl, albedo, latex);
+        smooth = lerp(vinylSmooth, smooth, latex);
+        nTS = normalize(lerp(vinylNormal, nTS, latex));
+    }
+    basCoat = lerp(0.6, satin, latex);
+    return float2(latex, way);
+}
+
+float3 DroneLight(float2 uv, float2 drone)
+{
+    float v = tex2D(_GlowMap, uv).r;
+    float edge = max(fwidth(v), 1e-4);
+    float lit = saturate((v - 0.5) / edge + 0.5);
+    float away = max(0.5 - v, 0) * 3.2;                     // cm from the line
+    float halo = max(exp(-away * 1.4) - 0.107, 0) * 0.12;
+    float breath = 0.82 + 0.18 * sin(_Time.y * 1.3);
+    float run = (drone.y - (frac(_Time.y / 7.0) * 1.7 - 0.15)) * 13.0;
+    float body = breath + exp(-run * run) * _GlowPulse + _GlowVoice * _GlowVoiceGain;
+    float rings = breath * 0.35 + 1.5 * smoothstep(0, 0.05, _GlowVoice - 0.02 - saturate((uv.y - 0.25) / 0.75) * 0.5);        // one after the other, base to tip
+    float power = _Glow * _GlowOn * lerp(body, rings, _GlowMeter);
+    float fresh = _Spread * 1.25 - drone.y;                 // hexagons that have just flipped flare up
+    float flare = _Spread < 0.9995 && _Spread > 0.0005 ? exp(-max(fresh, 0) * 26.0) * 0.9 : 0;
+    return _GlowColor.rgb * drone.x * ((lit + halo * (1 - lit)) * power + flare);
+}
+#endif
+
 float D_GGX(float NdotH, float a)
 {
     float a2 = a * a;
@@ -280,8 +329,8 @@ float3 DirectVinyl(float3 albedo, float smooth, float3 N, float3 V, float3 L, fl
     float prc = 1 - _ClearcoatSmoothness;
     float ac = max(prc * prc, 0.002);
     float Fc = 0.04 + 0.96 * pow(1 - VdotH, 5);
-    float coat = D_GGX(NdotH, ac) * V_SmithJoint(NdotV, nl, ac) * Fc * _Clearcoat;
-    float3 diff = albedo * wrapped * (1 - F) * (1 - Fc * _Clearcoat);
+    float coat = D_GGX(NdotH, ac) * V_SmithJoint(NdotV, nl, ac) * Fc * _Clearcoat * basCoat;
+    float3 diff = albedo * wrapped * (1 - F) * (1 - Fc * _Clearcoat * basCoat);
     return (diff + (spec + coat) * nl * UNITY_PI) * lightCol;
 }
 

@@ -172,8 +172,15 @@ namespace Basaultus.Pooltoy
                 "(and a foot 1.1) relative to your chest / hips; the default 2 halves that. Check the live values in VRChat's Action Menu > " +
                 "Options > Debug (BasLimb_HandL_SenderVelocityMagnitude) to tune it."), opt.creakSensitivity, 0.5f, 5f);
             opt.latexSkin = EditorGUILayout.Toggle(new GUIContent("Null drone latex skin toggle",
-                "Adds a Drone > Null Drone Latex toggle: glossy black latex instead of the grey vinyl, orange accents and the light underbelly " +
-                "kept, no printed face. Seams and wrinkles stay. Synced and saved."), opt.latexSkin);
+                "Adds a Drone > Null Drone Latex toggle: wet black latex with hexagon panels and lines of light spreads over the vinyl from the chest, " +
+                "hexagon by hexagon, until he's a drone. Drone > Lights switches the lines; they breathe, brighten with your voice and dim while you're " +
+                "AFK. Synced and saved."), opt.latexSkin);
+            using (new EditorGUI.DisabledScope(!opt.latexSkin))
+            {
+                string was = EditorPrefs.GetString(BasaultusBuilder.DroneNumberPref, "07"), now = EditorGUILayout.DelayedTextField(new GUIContent("Drone number",
+                    "Stands on his chest, thighs and right arm, in light. Up to 4 characters: A-Z, 0-9, - and . (empty = none). Build again after changing it."), was);
+                if (now != was) EditorPrefs.SetString(BasaultusBuilder.DroneNumberPref, BasaultusBuilder.DroneNumber(now));
+            }
             opt.mouthRing = EditorGUILayout.Toggle(new GUIContent("Mouth ring toggle",
                 "Adds Drone > Mouth Ring: a rubber hole where the mouth is, with a thick rubber ring round the rim. Synced and saved."), opt.mouthRing);
             using (new EditorGUI.DisabledScope(!opt.mouthRing))
@@ -440,9 +447,7 @@ namespace Basaultus.Pooltoy
             Tex(Root + "/Textures/Basaultus_Wrinkles.png", false, true);
             Tex(Root + "/Textures/Basaultus_Mask.png", false, false);
             Tex(Root + "/Textures/Basaultus_MetallicSmoothness.png", false, false);
-            Tex(Root + "/Textures/Basaultus_Latex_BaseColor.png", true, false);
-            Tex(Root + "/Textures/Basaultus_Latex_Mask.png", false, false);
-            Tex(Root + "/Textures/Basaultus_Latex_MetallicSmoothness.png", false, false);
+            DroneImports();
             foreach (var guid in AssetDatabase.FindAssets("t:AudioClip", new[] { Root + "/Sounds" }))
             {
                 var ai = AssetImporter.GetAtPath(AssetDatabase.GUIDToAssetPath(guid)) as AudioImporter;
@@ -458,7 +463,7 @@ namespace Basaultus.Pooltoy
             Debug.Log("[Basaultus] Imports configured (humanoid rig mapped explicitly; the right side of this rig uses *.L.001 names).");
         }
 
-        static void Tex(string path, bool srgb, bool normal)
+        static void Tex(string path, bool srgb, bool normal, bool clamp = false)
         {
             var ti = AssetImporter.GetAtPath(path) as TextureImporter;
             if (ti == null) { Debug.LogWarning("[Basaultus] Missing texture " + path); return; }
@@ -471,6 +476,7 @@ namespace Basaultus.Pooltoy
             ti.textureCompression = TextureImporterCompression.CompressedHQ;
             ti.crunchedCompression = false;
             ti.streamingMipmaps = true;
+            ti.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             ti.SaveAndReimport();
         }
 
@@ -894,7 +900,7 @@ namespace Basaultus.Pooltoy
             if (o.squish) BuildSquishRegions(root, proxies, hips, up, fwd, s, body);
             var nosePos = realHead.position + up * (0.184f * s) + fwd * (0.538f * s);
             var mouthPos = realHead.position + up * (0.07f * s) + fwd * (0.45f * s);
-            AudioSource headAudio = null;
+            AudioSource headAudio = null, droneAudio = null;
             if (o.noseSqueak || o.vinylVoice)
                 headAudio = MakeAudio(NewNode(Prefix + "HeadAudio", visHead, mouthPos, root.rotation), 6f, 16f, s);
             if (o.noseSqueak)
@@ -947,6 +953,8 @@ namespace Basaultus.Pooltoy
             if (o.muscleJiggle) { Step("muscle jiggle"); int nj = BuildMuscleJiggle(root, sys, body, right, up, fwd, s, xs, o.jiggleAmount); Step($"muscle jiggle: {nj} muscles"); }
             if (o.resoniteMode) { Step("squish bones"); int ns = BuildSquishBones(root, body, right, up, fwd, s, xs); Step($"squish: {ns} spots"); }
             SkinnedMeshRenderer inflatables = null;
+            if (latexMat != null && !o.resoniteMode && (HumanBone(anim, HumanBodyBones.UpperChest) ?? HumanBone(anim, HumanBodyBones.Chest) ?? HumanBone(anim, HumanBodyBones.Spine)) is Transform chestBone)
+                droneAudio = MakeAudio(NewNode(Prefix + "DroneAudio", chestBone, ModelPoint(root, right, up, fwd, s, xs, new Vector3(0f, 178f, 20f)), root.rotation), 4f, 12f, s);      // the latex spreading, and coming online
             if (o.resoniteMode && (o.restrainite || o.tablet)) BuildControlPanel(root, HumanBone(anim, HumanBodyBones.Hips), right, up, fwd, s, xs, o);
             if (o.hornsSpikes) { Step("inflated horns"); inflatables = BuildInflatables(root, sys, proxies, right, up, fwd, s, xs, movers, o.hornWobble); }
             List<(string limb, SkinnedMeshRenderer smr)> portals = null;
@@ -1062,7 +1070,7 @@ namespace Basaultus.Pooltoy
                 if (robotArms != null) BuildRobotLayer(fx, root, robotArms, P_RobotArms, new[] { "ArmL", "ArmR" }, portalRenderers, portals);
             }
             if (blind != null) BuildBlindLayers(fx, root, blind, o);
-            if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView);
+            if (latexMat != null) BuildSkinLayer(fx, root, body, mat, latexMat, eyeView, inflatables, handles, droneAudio);
             if (o.squish && o.worldSquish) BuildWorldSquish(fx, root, body, fwd, up);
             if (o.insideBlackout) BuildInsideBlackout(fx, root, body, o);
             if (!o.resoniteMode && (restraints != null || wear != null || tablet != null)) BuildRestraintLayers(fx, root, restraints ?? new RestraintRig(), wear, o, LockableParams(o));
@@ -1585,7 +1593,7 @@ namespace Basaultus.Pooltoy
             if (o.pump) { l.Add((P_PumpOut, false)); l.Add((P_PumpPlaced, false)); } else l.Add((P_Inflate, true));
             if (o.vinylVoice) l.Add((P_Voice, false));
             if (o.squish && o.worldSquish) l.Add((P_WorldSquish, false));
-            if (o.latexSkin) l.Add((P_Latex, false));
+            if (o.latexSkin) { l.Add((P_Latex, false)); l.Add((P_DroneLights, false)); }
             if (o.mouthRing) l.Add((P_MouthRing, false));
             if (o.mouthRing && o.drool) l.Add((P_Drool, false));
             if (o.breathingGear) l.Add((P_Gear, false));
@@ -1641,23 +1649,6 @@ namespace Basaultus.Pooltoy
         }
 
         // the null drone latex skin: the vinyl material's settings (squish included), latex colours, a little glossier
-        static Material BuildLatexMaterial(Material vinyl)
-        {
-            string path = Folder("Generated") + "/Basaultus_Latex.mat";
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null) { mat = new Material(vinyl); AssetDatabase.CreateAsset(mat, path); }
-            mat.shader = vinyl.shader;
-            mat.CopyPropertiesFromMaterial(vinyl);
-            mat.SetTexture("_MainTex", Tex2D(Root + "/Textures/Basaultus_Latex_BaseColor.png", true, false));
-            mat.SetTexture("_MaskMap", Tex2D(Root + "/Textures/Basaultus_Latex_Mask.png", false, false));
-            if (mat.HasProperty("_Clearcoat")) mat.SetFloat("_Clearcoat", 0.6f);
-            if (mat.HasProperty("_ClearcoatSmoothness")) mat.SetFloat("_ClearcoatSmoothness", 0.96f);
-            if (mat.HasProperty("_SpecStrength")) mat.SetFloat("_SpecStrength", 1.25f);
-            EditorUtility.SetDirty(mat);
-            AssetDatabase.SaveAssetIfDirty(mat);
-            return mat;
-        }
-
         // clip with object-reference curves (material swaps), held for one frame
         static AnimationClip ObjClip(string name, params (string path, Type type, string prop, UnityEngine.Object value)[] refs)
         {
@@ -1671,43 +1662,6 @@ namespace Basaultus.Pooltoy
                     new[] { new ObjectReferenceKeyframe { time = 0f, value = val }, new ObjectReferenceKeyframe { time = 1f / 60f, value = val } });
             EditorUtility.SetDirty(clip);
             return clip;
-        }
-
-        // vinyl <-> latex: swaps every material slot on the body (and the Printed Eye View head copy's texture material)
-        static void BuildSkinLayer(AnimatorController fx, Transform root, SkinnedMeshRenderer body, Material vinyl, Material latex, GameObject eyeView)
-        {
-            Step("FX: skin layer");
-            Param(fx, P_Latex, AnimatorControllerParameterType.Bool);
-            string Path(Transform t) => AnimationUtility.CalculateTransformPath(t, root);
-            int slots = Mathf.Max(1, body.sharedMaterials.Length);
-            var v = new List<(string, Type, string, UnityEngine.Object)>(); var l = new List<(string, Type, string, UnityEngine.Object)>();
-            for (int i = 0; i < slots; i++)
-            {
-                v.Add((Path(body.transform), typeof(SkinnedMeshRenderer), $"m_Materials.Array.data[{i}]", vinyl));
-                l.Add((Path(body.transform), typeof(SkinnedMeshRenderer), $"m_Materials.Array.data[{i}]", latex));
-            }
-            var head = eyeView != null ? eyeView.transform.Find(Prefix + "EyeViewHead") : null;
-            var headSmr = head != null ? head.GetComponent<SkinnedMeshRenderer>() : null;
-            if (headSmr != null && headSmr.sharedMaterial != null)
-            {
-                string hp = AssetDatabase.GetAssetPath(headSmr.sharedMaterial);
-                string lp = hp.Replace(".mat", "Latex.mat");
-                var hl = AssetDatabase.LoadAssetAtPath<Material>(lp);
-                if (hl == null) { hl = new Material(headSmr.sharedMaterial); AssetDatabase.CreateAsset(hl, lp); }
-                hl.CopyPropertiesFromMaterial(headSmr.sharedMaterial);
-                hl.SetTexture("_MainTex", latex.GetTexture("_MainTex"));
-                EditorUtility.SetDirty(hl);
-                v.Add((Path(head), typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]", headSmr.sharedMaterial));
-                l.Add((Path(head), typeof(SkinnedMeshRenderer), "m_Materials.Array.data[0]", hl));
-            }
-            var cv = ObjClip("BAS_Skin_Vinyl", v.ToArray());
-            var cl = ObjClip("BAS_Skin_Latex", l.ToArray());
-            var sm = NewLayer(fx, "BAS Skin");
-            var sV = St(sm, "Vinyl", cv, 300, 0);
-            var sL = St(sm, "Null Drone Latex", cl, 300, 120);
-            sm.defaultState = sV;
-            Tr(sV, sL).AddCondition(AnimatorConditionMode.If, 0f, P_Latex);
-            Tr(sL, sV).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Latex);
         }
 
         // loads a texture as Texture2D; if it was imported as a Cube (or with the wrong type) it is re-imported first
@@ -2216,7 +2170,10 @@ namespace Basaultus.Pooltoy
             if (o.squish && o.worldSquish)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_WorldSquish, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
             if (o.latexSkin)
+            {
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Latex, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
+                list.Add(new VRCExpressionParameters.Parameter { name = P_DroneLights, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 1f, saved = true, networkSynced = true });
+            }
             if (o.mouthRing)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_MouthRing, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = true, networkSynced = true });
             if (o.mouthRing && o.drool)
@@ -2300,7 +2257,7 @@ namespace Basaultus.Pooltoy
             if (o.vinylVoice) sub.controls.Add(Toggle("Vinyl Voice", P_Voice));
             if (o.squish && o.worldSquish) sub.controls.Add(Toggle("World Squish", P_WorldSquish));
             var drone = new List<VRCExpressionsMenu.Control>();
-            if (o.latexSkin) drone.Add(Toggle("Null Drone Latex", P_Latex));
+            if (o.latexSkin) { drone.Add(Toggle("Null Drone Latex", P_Latex)); drone.Add(Toggle("Lights", P_DroneLights)); }
             if (o.mouthRing) drone.Add(Toggle("Mouth Ring", P_MouthRing));
             if (o.mouthRing && o.drool) drone.Add(Toggle("Drool", P_Drool));
             if (o.breathingGear) drone.Add(Toggle("Breathing Gear", P_Gear));

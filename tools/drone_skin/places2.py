@@ -1,0 +1,7 @@
+from tools2 import *
+def spot(c,d,r=3.,avg=7.):
+    """the outermost skin along a ray, and the average way it faces there"""
+    c=np.array(c,np.float32); d=np.array(d,np.float32); d/=np.linalg.norm(d); X=P[::5]; w=X-c; a=w@d; q=np.linalg.norm(w-a[:,None]*d,axis=1); m=(q<r)&(a>0)&((N[::5]@d)>.2); i=np.flatnonzero(m); j=i[a[i].argmax()]; k=np.flatnonzero((np.linalg.norm(X-X[j],axis=1)<avg)&((N[::5]@d)>.2)); n=N[::5][k].mean(0); n/=np.linalg.norm(n); return X[j].astype(float).round(1),n.astype(float).round(3)
+if __name__=='__main__':
+    for nm,c,d,u,r in [('pec L',(27,176,10),(0,0,1),(0,1,0),8),('pec R',(-27,176,10),(0,0,1),(0,1,0),8),('pec L out',(33,172,10),(.35,0,1),(0,1,0),8),('thigh L',(38,98,5),(1,0,.25),(0,1,0),12),('thigh L low',(40,86,8),(1,0,.35),(0,1,0),12),('thigh L up',(38,108,5),(1,0,.6),(0,1,0),12),('upper arm L out-front',(82,195,-2),(0,.55,1),(0,1,0),9),('upper arm L top',(82,195,-2),(0,1,.1),(0,0,-1),9),('fore L front',(122,197,-2),(0,.3,1),(0,1,0),9),('fore L top',(122,197,-2),(0,1,.2),(0,0,-1),9),('tail L 112',(0,112,-112),(1,.35,0),(0,1,0),20),('tail L 215',(0,112,-215),(1,.35,0),(0,1,0),20),('cheek L',(0,222,40),(1,-.1,.2),(0,1,0),6),('calf L',(38,40,-15),(1,0,.1),(0,1,0),8),('butt L',(32,112,-10),(.6,.1,-1),(0,1,0),10)]:
+        p,n=spot(c,d); i,x,y=decal(p,n,u,r); pn,k=np.unique(panel[i],return_counts=True); print('%-22s'%nm,'at',p,'normal',n,'panels',dict(zip(pn.tolist(),k.tolist())))

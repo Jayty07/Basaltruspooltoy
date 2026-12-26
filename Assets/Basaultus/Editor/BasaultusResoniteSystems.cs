@@ -1,7 +1,6 @@
 // Basaultus pooltoy -> Resonite: the systems beyond physics and inflation, added over ResoniteLink (see BasaultusResonite.cs).
 //
-// Drone:        Latex skin (swaps the body material's albedo + metallic maps between the vinyl and Null Drone latex textures,
-//               imported straight from this project), Mouth ring (its hole and throat drawn as a dark opening; Resonite has no
+// Drone:        Latex skin (BasaultusResoniteDrone.cs), Mouth ring (its hole and throat drawn as a dark opening; Resonite has no
 //               stencil shaders), Drool (Dynamic Bone Chain strand).
 // Restraints:   Arm binder and Ball mitts, put on from your Basaultus menu. While on, your Basaultus menu locks, and only
 //               another player can take them off by touching (or clicking) a padlock. The binder's arms are a solid piece that
@@ -101,6 +100,7 @@ namespace Basaultus.Pooltoy
             try { ResoReach(m, desc, anim, up, fwd); ResoHandTouch(m, anim, s); } catch (Exception e) { RLog("arm reach FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("vinyl voice", 0.895f);
             try { ResoVinylVoice(m); } catch (Exception e) { RLog("vinyl voice FAILED: " + e.Message + "\n" + e.StackTrace); }
+            try { ResoHornRings(m); } catch (Exception e) { RLog("horn rings FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("pump and valve", 0.9f);
             try { ResoAir(m, desc, o); } catch (Exception e) { RLog("air FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("control panel and command tablet", 0.92f);
@@ -275,38 +275,7 @@ namespace Basaultus.Pooltoy
             var link = m.link;
             string drone = m.drone = m.Submenu(m.menu, "Drone", ResoDark);
 
-            // ---- latex skin: swap the body material's textures
-            var bodyNode = body != null ? m.find(body.gameObject.name) : null;
-            var smr = bodyNode?.comps.FirstOrDefault(c => c.type.EndsWith("SkinnedMeshRenderer")) ?? default;
-            string matId = smr.id != null ? Str(Get(link.Component(smr.id), "members", "Materials", "elements") is List<object> ml && ml.Count > 0 ? ml[0] : null, "targetId") : null;
-            if (matId == null) RLog("latex skin: couldn't find the body material, skipped");
-            else
-            {
-                var mat = link.Component(matId);
-                RLog($"body material: {Str(mat, "componentType")}");
-                string texType = link.ResolveType("StaticTexture2D");
-                string refDriver = link.ResolveType("BooleanReferenceDriver", "[FrooxEngine]FrooxEngine.IAssetProvider<[FrooxEngine]FrooxEngine.ITexture2D>");
-                if (texType != null && refDriver != null)
-                {
-                    string assets = link.AddSlot(m.sys, "Assets");
-                    string latex = m.latex = m.Bool("Latex skin", false);
-                    foreach (var (member, vinylFile, latexFile) in new[] {
-                        ("AlbedoTexture", "Basaultus_BaseColor.png", "Basaultus_Latex_BaseColor.png"),
-                        ("MetallicMap", "Basaultus_MetallicSmoothness.png", "Basaultus_Latex_MetallicSmoothness.png") })
-                    {
-                        var field = Get(mat, "members", member);
-                        if (field == null) { if (member != "MetallicMap") RLog($"  latex skin: material has no {member}"); continue; }      // the glossy coat has no metallic map
-                        string current = Str(field, "targetId");
-                        string vinyl = !string.IsNullOrEmpty(current) ? current : link.Texture(assets, texType, Path.GetFullPath(Root + "/Textures/" + vinylFile));
-                        string lat = link.Texture(assets, texType, Path.GetFullPath(Root + "/Textures/" + latexFile));
-                        if (vinyl == null || lat == null) { RLog($"  latex skin: {member} textures missing"); continue; }
-                        string d = link.AddComponent(m.state, refDriver, J("TargetReference", Ref(Str(field, "id")), "FalseTarget", Ref(vinyl), "TrueTarget", Ref(lat)), "latex skin drives " + member);
-                        m.Copy(latex, link.MemberId(d, "State"), "latex toggle -> " + member);
-                    }
-                    string it = m.Item(drone, "Null Drone latex", ResoDark);
-                    link.AddComponent(it, m.toggle, J("TargetValue", Ref(latex)), "toggle latex");
-                }
-            }
+            try { ResoLatex(m, body); } catch (Exception e) { RLog("latex skin FAILED: " + e.Message + "\n" + e.StackTrace); }                 // BasaultusResoniteDrone.cs
 
             // ---- mouth ring: the hole and throat as a dark opening (no stencil shaders in Resonite)
             var ring = m.find("BAS_MouthRing");

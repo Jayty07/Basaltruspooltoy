@@ -360,7 +360,7 @@ namespace Basaultus.Pooltoy
             string meter = link.AddComponent(slot, meterT, J("Smoothing", RF(0.55f), "Power", RF(1f)), "how loud he speaks"); link.AddComponent(slot, assignT, J("TargetReference", Ref(link.MemberId(meter, "Source"))), "listens to his voice");
             string clip = link.Clip(slot, clipT, System.IO.Path.GetFullPath(file)), player = link.AddComponent(slot, playT, J("Clip", Ref(clip), "playback", J("$type", "playback", "play", true, "loop", true, "position", 0f, "speed", 1f)), "squeaks, over and over");
             string squeak = link.AddComponent(slot, outT, J("Source", Ref(player), "Volume", RF(0f), "Spatialize", RB(true), "AudioTypeGroup", J("$type", "enum", "value", "Voice", "enumType", "[FrooxEngine]FrooxEngine.AudioTypeGroup")), "squeaks for everyone");
-            string loud = link.MemberId(meter, "Volume");
+            string loud = m.loud = link.MemberId(meter, "Volume");
             foreach (var (field, from, to, a, b) in new[] { ("Volume", 0.006f, 0.09f, 0f, 1f), ("Pitch", 0.01f, 0.16f, 0.86f, 1.22f) })
                 link.AddComponent(slot, mapT, J("Source", Ref(loud), "Target", Ref(link.MemberId(squeak, field)), "SourceMin", RF(from), "SourceMax", RF(to), "TargetMin", RF(a), "TargetMax", RF(b), "Clamp", RB(true)), "his voice sets the squeaks' " + field.ToLowerInvariant());
             m.Copy(on, link.MemberId(squeak, "Enabled"), "squeaks only while it's on"); m.Toggle(m.Item(m.drone ?? m.menu, "Vinyl Voice", ResoDark), on, "vinyl voice"); m.released.Add(on);

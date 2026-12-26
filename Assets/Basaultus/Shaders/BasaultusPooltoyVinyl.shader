@@ -32,6 +32,23 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
         _Wrap ("Soft Light Wrap", Range(0, 0.5)) = 0.15
         _MinLight ("Minimum Ambient", Range(0, 0.5)) = 0.08
 
+        [Header(Latex Drone (light lines, and the latex spreading over the vinyl))]
+        [Toggle(_DRONE)] _Drone ("Latex Drone", Float) = 0
+        [NoScaleOffset] _GlowMap ("Light Lines (distance to the nearest line)", 2D) = "black" {}
+        [HDR] _GlowColor ("Light Color", Color) = (1.9, 0.42, 0.03, 1)
+        _Glow ("Lights Coming Up", Range(0, 1)) = 1
+        _GlowOn ("Lights Switch", Range(0, 1)) = 1
+        _GlowPulse ("Pulse From the Chest", Range(0, 2)) = 0.7
+        _GlowVoice ("Voice (set by the animator)", Range(0, 1)) = 0
+        _GlowVoiceGain ("How Much Your Voice Lights It Up", Range(0, 8)) = 1.2
+        [Toggle] _GlowMeter ("Rings Show Your Voice (horns)", Float) = 0
+        _Spread ("Latex Spread (Base Color alpha = how near the chest)", Range(0, 1)) = 1
+        [NoScaleOffset] _VinylTex ("Vinyl Below: Color", 2D) = "white" {}
+        _VinylTint ("Vinyl Below: Tint", Color) = (1, 1, 1, 1)
+        [NoScaleOffset] _VinylMask ("Vinyl Below: Mask", 2D) = "white" {}
+        _VinylSmoothness ("Vinyl Below: Smoothness", Range(0, 1.2)) = 1
+        [Normal][NoScaleOffset] _VinylBump ("Vinyl Below: Normal Map", 2D) = "bump" {}
+
         [Header(Touch Squish  VRChat Material Contacts)]
         [Toggle] _Squish ("Enable Squish", Float) = 1
         _SquishStrength ("Squish Strength", Range(0, 2)) = 1
@@ -76,6 +93,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fwdbase
+            #pragma shader_feature_local _DRONE
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "BasaultusPooltoyCore.cginc"
@@ -143,8 +161,12 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
                 float4 mask = tex2D(_MaskMap, i.uv);
                 float3 albedo = baseTex.rgb * (1 - _SeamDarken * mask.g);
-                float3 metal = albedo * _Metallic; albedo *= 1 - 0.8 * _Metallic;       // metal: its colour goes into the reflection instead
                 float smooth = saturate(mask.r * _Smoothness);
+                float3 nTS = VinylNormal(i.uv);
+                #if defined(_DRONE)
+                float2 drone = DroneSkin(i.uv, 1 - baseTex.a, albedo, smooth, nTS);            // how much latex is here, and how far this spot is from the chest
+                #endif
+                float3 metal = albedo * _Metallic; albedo *= 1 - 0.8 * _Metallic;       // metal: its colour goes into the reflection instead
 
                 // per-pixel dent shading (smooth even on a coarse mesh)
                 float3 n0 = normalize(i.nOrig);
@@ -153,7 +175,6 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float3 nGeo = normalize(n0 + dent.tilt);
                 float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
                 float3 B = cross(nGeo, T) * i.tOrig.w;
-                float3 nTS = VinylNormal(i.uv);
                 float3 N = normalize(nTS.x * T + nTS.y * B + nTS.z * nGeo);
 
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
@@ -181,10 +202,13 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float mipc = prc * (1.7 - 0.7 * prc) * UNITY_SPECCUBE_LOD_STEPS;
                 float3 probeC = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, R, mipc), unity_SpecCube0_HDR);
                 float3 envC = probeC * _EnvStrength + StudioEnv(R) * lightLevel * _FakeEnv * saturate(1 - probeLum * 1.5);
-                float3 coatSpec = envC * EnvBRDFApprox(0.04, prc, NdotV) * _Clearcoat * _FresnelStrength;
+                float3 coatSpec = envC * EnvBRDFApprox(0.04, prc, NdotV) * _Clearcoat * basCoat * _FresnelStrength;
 
                 float rim = pow(1 - NdotV, 4) * _RimStrength * lightLevel;
                 float3 col = direct + albedo * (ambient + i.vlight) * ao + (envSpec + coatSpec) * lerp(1, ao, 0.6) + _RimColor.rgb * rim;
+                #if defined(_DRONE)
+                col += DroneLight(i.uv, drone);
+                #endif
 
                 if (_SquishDebug > 0.5 && _SquishDebug < 1.5)
                     col = lerp(col, float3(1, 0.1, 0.1), saturate(dent.sink * 80)) + float3(0, 1, 0.2) * saturate(dent.bulge * 300);
@@ -250,6 +274,7 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fwdadd_fullshadows
+            #pragma shader_feature_local _DRONE
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "BasaultusPooltoyCore.cginc"
@@ -310,15 +335,18 @@ Shader "Basaultus/Pooltoy Vinyl Squish"
                 float4 baseTex = tex2D(_MainTex, i.uv) * _Color;
                 float4 mask = tex2D(_MaskMap, i.uv);
                 float3 albedo = baseTex.rgb * (1 - _SeamDarken * mask.g);
-                albedo *= 1 - 0.8 * _Metallic;
                 float smooth = saturate(mask.r * _Smoothness);
+                float3 nTS = VinylNormal(i.uv);
+                #if defined(_DRONE)
+                DroneSkin(i.uv, 1 - baseTex.a, albedo, smooth, nTS);
+                #endif
+                albedo *= 1 - 0.8 * _Metallic;
                 float3 n0 = normalize(i.nOrig);
                 DentAccum dent = ComputeDents(i.posOrig, n0);
                 dent.sink = max(dent.sink, i.dsink);
                 float3 nGeo = normalize(n0 + dent.tilt);
                 float3 T = normalize(i.tOrig.xyz - nGeo * dot(i.tOrig.xyz, nGeo));
                 float3 B = cross(nGeo, T) * i.tOrig.w;
-                float3 nTS = VinylNormal(i.uv);
                 float3 N = normalize(nTS.x * T + nTS.y * B + nTS.z * nGeo);
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
                 #if defined(POINT) || defined(SPOT) || defined(POINT_COOKIE)

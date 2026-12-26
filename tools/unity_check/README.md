@@ -6,4 +6,7 @@
 
 - With `resonite resotest`, `ResoSim.cs` builds for Resonite, answers as ResoniteLink with the component definitions of the real `FrooxEngine.dll`, checks every member and reference, then plays the drivers and presses every button. `BodySim.cs` follows it with real positions: the binder tugged at, arm reach for a 1.80 m wearer, and every squish spot pressed (skin unchanged in any pose, no open seams). `PawSim.cs` turns the wrists every which way in the bapper paws, follows the pointer, and adds up what slows him down.
 
-It can't show what only the game does: PhysBones, contacts' exact reach, shaders, OSC.
+- `hlsl/shaders.py` compiles every pass of every shader with an HLSL front end (`glslangValidator`) against small stand-ins for Unity's includes: it finds unknown names, wrong types and missing braces, though it isn't Unity's own compiler.
+- `Pics.cs` gives the stand-ins real pictures (PNG in and out).
+
+It can't show what only the game does: PhysBones, contacts' exact reach, how shaders look, OSC.
