@@ -26,6 +26,10 @@ Shader "Basaultus/Tablet"
         [HideInInspector] _Lit17 ("Button 17 lit", Float) = 0
         [HideInInspector] _Lit18 ("Button 18 lit", Float) = 0
         [HideInInspector] _Lit19 ("Button 19 lit", Float) = 0
+        [HideInInspector] _Lit20 ("Button 20 lit", Float) = 0
+        [HideInInspector] _Lit21 ("Button 21 lit", Float) = 0
+        [HideInInspector] _Lit22 ("Button 22 lit", Float) = 0
+        [HideInInspector] _Lit23 ("Button 23 lit", Float) = 0
     }
     SubShader
     {
@@ -41,15 +45,15 @@ Shader "Basaultus/Tablet"
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
             sampler2D _MainTex; float _Press;
-            float _Lit0, _Lit1, _Lit2, _Lit3, _Lit4, _Lit5, _Lit6, _Lit7, _Lit8, _Lit9, _Lit10, _Lit11, _Lit12, _Lit13, _Lit14, _Lit15, _Lit16, _Lit17, _Lit18, _Lit19;
+            float _Lit0, _Lit1, _Lit2, _Lit3, _Lit4, _Lit5, _Lit6, _Lit7, _Lit8, _Lit9, _Lit10, _Lit11, _Lit12, _Lit13, _Lit14, _Lit15, _Lit16, _Lit17, _Lit18, _Lit19, _Lit20, _Lit21, _Lit22, _Lit23;
             struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; float2 button : TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float press : TEXCOORD1; UNITY_FOG_COORDS(2) UNITY_VERTEX_OUTPUT_STEREO };
             v2f vert(appdata v)
             {
                 v2f o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_OUTPUT(v2f, o); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                float lit[20] = { _Lit0, _Lit1, _Lit2, _Lit3, _Lit4, _Lit5, _Lit6, _Lit7, _Lit8, _Lit9, _Lit10, _Lit11, _Lit12, _Lit13, _Lit14, _Lit15, _Lit16, _Lit17, _Lit18, _Lit19 };
+                float lit[24] = { _Lit0, _Lit1, _Lit2, _Lit3, _Lit4, _Lit5, _Lit6, _Lit7, _Lit8, _Lit9, _Lit10, _Lit11, _Lit12, _Lit13, _Lit14, _Lit15, _Lit16, _Lit17, _Lit18, _Lit19, _Lit20, _Lit21, _Lit22, _Lit23 };
                 int b = (int)floor(v.button.x + 0.5); o.uv = v.uv; o.press = 0;
-                if (b >= 0 && b < 20)
+                if (b >= 0 && b < 24)
                 {
                     if (lit[b] > 0.5) o.uv.x += 0.125;
                     if (abs(_Press - b) < 0.5) { o.press = 1; v.vertex.z -= 0.35; }                  // pushed in a little (the mesh is in cm)

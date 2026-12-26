@@ -65,21 +65,22 @@ The build works on copies of any FX controller, expression parameters and menu y
 
 ### Restraints
 
-*Restraints › Arm Binder*, *Ball Mitts*, *Posture Collar* and *Hobble*. Once on, only another player can take them off, by touching a padlock (rejoining also frees you).
+*Restraints › Arm Binder*, *Ball Mitts*, *Bapper Paws*, *Posture Collar* and *Hobble*. Once on, only another player can take them off, by touching a padlock (rejoining also frees you).
 
 - **Arm binder:** pulls both arms behind your back into one tapered latex sleeve, laced up the back through brass eyelets. It has a buckled cuff above each elbow, straps round each forearm, both wrists and both hands, a reinforced end cap with a D-ring, orange piping, and a padlock on the wrist strap. Arms and sleeve are one solid piece while it's on, so nothing stretches out of shape: the whole of it sways a little and gives a few centimetres when you tug at it with your hands.
 - **Ball mitts:** big padded balls in six puffy panels with orange piping, over a cuff with two buckled straps, a D-ring underneath and a padlock on top. Your fingers tuck in.
+- **Bapper paws:** big smooth rubber paws with flat pink pads, on long sleeves that end just before the elbow, with a strap and a padlock there. Your fingers tuck in. The rubber is thick: only about a fifth of your wrist's bend gets through (less with your limbs restricted), and the paws sway after your hands. VRChat's own menu pointer always follows the controllers; an avatar can't move it. In Resonite it does come out of the paws (see below).
 - **Posture collar:** a tall padded collar from the throat to under the jaw. Your visible head stays almost straight ahead, and the view past that fades out like with the head restriction. The ring in front holds the leash.
 - **Hobble:** a cuff on each foot with a short chain. You walk slowly and your visible steps get short.
 - **Leash:** clips to the collar (switching it on puts the collar on too). Other players can grab it anywhere along the strap.
-- They swell with the inflation. With both on, the mitts are hidden inside the binder.
-- **Your menu** locks only while the arm binder or the ball mitts are on. Collar, hobble and leash leave it open. (One exception, for other players: the tablet's *Lock menu* button.)
+- They swell with the inflation. The binder's sleeve covers mitts and paws, the paws cover the mitts.
+- **Your menu** locks only while the arm binder or the ball mitts are on. Paws, collar, hobble and leash leave it open. (One exception, for other players: the tablet's *Lock menu* button.)
 
 They're modelled in Blender; the sources are in `Blender/`.
 
 ### Command tablet
 
-A round badge at your belt opens a floating board of 20 buttons. **Only other players can press them**, with an index finger. The board shows what's on, for everyone.
+A round badge at your belt opens a floating board of 24 buttons. **Only other players can press them**, with an index finger. The board shows what's on, for everyone.
 
 | Button | What it does |
 |---|---|
@@ -88,10 +89,11 @@ A round badge at your belt opens a floating board of 20 buttons. **Only other pl
 | Quiet, Speak | Vinyl Voice on, off. |
 | Sleep | Blinds you and stops you walking until the next command. |
 | Limbs free / half / stiff | Restrict Limbs off, at 50%, at 100%. |
-| Arm binder, Ball mitts, Collar, Hobble | Puts it on, or unlocks it like the padlock does. |
+| Arm binder, Ball mitts, Bapper paws, Collar, Hobble | Puts it on, or unlocks it like the padlock does. |
 | Leash, Blindfold, No voice | On and off. |
+| Drone latex, Visor, Breathing gear | What he wears as a drone, on and off. |
 | Lock menu | Freezes your Basaultus menu without any other restraint. |
-| RELEASE ALL | Everything above off. |
+| RELEASE ALL | Every restraint and restriction above off. What he wears as a drone stays. |
 
 **You stay in charge:** *Restraints › Leash and Tablet › Others can control me* takes the badge and board away, unlocks the menu and ends any command. That switch is never locked. Restraints that are already on stay on until a padlock is touched; rejoining clears those too.
 
@@ -184,8 +186,10 @@ There are two ways to bring Basaultus to Resonite.
    - **Arm reach:** his arms are a third longer than yours, so your hands are stretched out from his shoulders to match, and his arms are straight when yours are. Enter *Your own height (cm)* in the setup window; *Arm reach* in the menu changes it live. His legs can straighten too (they keep the bend of digitigrade legs). His own hands press, and move other people's soft bones, where you see them
    - a **Basaultus** context menu with toggles for the horns, the breathing gear and the handles
    - **Air ›** Flat / Normal / 25–100%, with everything he wears following. The **pump** rides on his back: every push another player gives its handle adds air. The **valve** at his belly opens and closes at a touch; open, it lets the air out until he's flat. Another player's head at the valve blows him up, and the **pin** (*Air › Pin*) pops him
-   - **Posture collar, hobble, leash, visor:** as in VRChat. The hobble really slows him down (through Restrainite). A leash or handle that another player holds and pulls taut walks him along
-   - **Command tablet** beside the control panel, opened by the same badge: the same 20 buttons as in VRChat, for other players only. Stay and Sleep hold him still (through Restrainite), Quiet turns Vinyl Voice on
+   - **Posture collar, hobble, leash, visor:** as in VRChat. A leash or handle that another player holds and pulls taut walks him along
+   - **Command tablet** beside the control panel, opened by the same badge: the same 24 buttons as in VRChat, for other players only. Stay and Sleep hold him still (through Restrainite), Quiet turns Vinyl Voice on
+   - **Bapper paws:** the paws turn towards where your hands point, but only by a third of the way, never more than about 19°, and slowly, like thick rubber. Rolling your forearm turns them along. **Your pointer and context menu come out of the paws**, so you aim with them; your dash's pointer too, with the BasaultusSenses mod
+   - **The more is on you, the slower you walk:** every restraint, limb cap, restriction level and switch on the control panel takes its share (hobble 60 %, binder 25 %, paws 18 %, collar 15 %, mitts 12 %, leash 8 %, a panel switch 5 %), one on top of the other, down to an eighth of your speed. *Restraints › Restraints slow me down* turns it off. Teleporting isn't slowed. Needs the BasaultusSenses mod
    - **Basaultus: who may**, a menu item of its own that no restraint locks: *Others can control me* and *Others can tow me*
    - *Restraints › My controllers buzz when touched*
    - **Jiggle ›** Firm / Normal / Bouncy / Off, changes how he bounces live
@@ -194,9 +198,9 @@ There are two ways to bring Basaultus to Resonite.
    - **Vision ›** Blindness (black, with echo rings from every sound other players make), My voice echoes too, and Printed eye view (each eye sees from its printed eye, turned 6° outward). The panel's *Blindfold* switch drives the same blindness. These need the small BasaultusSenses mod on the wearer's PC: see [ResoniteMod](ResoniteMod/README.md)
    - **Drone ›** Null Drone latex (swaps the body textures, imported from this project), Mouth ring (with a dark opening, since Resonite has no stencil shaders), Drool (with physics), **Vinyl Voice** (others hear squeaks that follow how loud he speaks, instead of his voice)
    - **Limb creaks:** elbows and knees creak as they bend, louder the faster they move, for everyone to hear. *Air › Limbs creak* turns it off. Needs the BasaultusSenses mod on his PC
-   - **Restraints ›** Put on arm binder / ball mitts. While either is on, your Basaultus menu locks, and only another player can take them off by touching or clicking a padlock. Collar, hobble and leash leave the menu open. The binder's arms have bones of their own in exactly the pose it was modelled on, so it can't stretch; your real hands are kept in a small box behind your back by avatar pose filters, and tugging there moves the whole binder a few centimetres. The mitts shrink your fingers into the balls.
+   - **Restraints ›** Put on arm binder / ball mitts / bapper paws. Only another player can take them off, by touching or clicking a padlock. Your Basaultus menu locks while the binder or the mitts are on; paws, collar, hobble and leash leave it open. The binder's arms have bones of their own in exactly the pose it was modelled on, so it can't stretch; your real hands are kept in a small box behind your back by avatar pose filters, and tugging there moves the whole binder a few centimetres. Mitts and paws shrink your fingers into them.
    - **Restrainite switches** (optional, for wearers with the [Restrainite](https://restrainite.github.io) mod; see *Restrainite* below): being locked in also blocks switching avatar
-   - **Restriction ›** Free / 25–100%: keeps your hands in a shrinking box around a rest pose beside your hips and makes them heavier. Resonite doesn't let an avatar slow your walking, so there's no walking slowdown.
+   - **Restriction ›** Free / 25–100%: keeps your hands in a shrinking box around a rest pose beside your hips and makes them heavier. You walk slower too, down to a third at 100%.
    - **Limb portals ›** a toggle per elbow, knee and shoulder (see *Limb portals* below)
    - **Nose squeak** when someone boops your snout
    - Re-equip the avatar afterwards so the pose filters install.
@@ -211,7 +215,9 @@ There are two ways to bring Basaultus to Resonite.
 |---|---|
 | Arm binder | Switching avatar, opening the dash |
 | Ball mitts | Switching avatar, opening the dash, grabbing |
-| Collar, hobble | Switching avatar |
+| Bapper paws | Switching avatar, grabbing |
+| Collar | Switching avatar |
+| Hobble | Switching avatar, running, jumping |
 | Either, with *Restraints › Full lockout* on | The context menu as well |
 
 - Install ResoniteModLoader (5.0.4 or newer) and Restrainite, then allow *Prevent Equipping Avatar*, *Prevent Opening Dash*, *Prevent Grabbing* and *Prevent Opening Context Menu* in Restrainite's settings. Only what the wearer allows there can be restricted; without the mod, nothing changes.
@@ -235,7 +241,7 @@ Custom shaders don't carry over either way, because Resonite has no custom shade
 
 - the limb past that spot is gone, and a smooth, polished steel cap closes the end: a rolled rim that hugs the vinyl, rounded over, with a lock printed in the middle (shackle up on the arms, forward on the legs)
 - the cap never changes size. When he inflates, the vinyl next to it is held at the cap's size and balloons out from its rim; when he goes flat it stays held there too. With the cap off, the limb inflates like before.
-- the handles, binder sleeves and mitts past the cut vanish with the limb (in VRChat)
+- the handles, mitts and paws past the cut vanish with the limb, in VRChat binder sleeves too
 
 **Robot Sword Legs** and **Robot Sword Arms** (also in *Portals*) put both knee or both elbow caps on and bolt a mechanical limb onto each:
 
@@ -286,7 +292,7 @@ Pushing the avatar's own hand into its body in Unity Play mode does nothing. VRC
 
 ```
 Assets/Basaultus/
-  Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape), Basaultus_Restraints.bytes (arm binder, ball mitts)
+  Model/      Basaultus_Pooltoy_v3.fbx (valve mesh + MuscleInflate blend shape), Basaultus_Restraints.bytes (arm binder, ball mitts, bapper paws)
   Textures/   BaseColor, Normal (welds), Wrinkles (folds next to them, 2048), NormalResonite (both in one), Mask (R smooth, G seam, B AO), MetallicSmoothness (Standard/Poiyomi), all 4096
   Shaders/    Pooltoy Vinyl Squish, Vision Limit
   Sounds/     nose_squeak_1-3, limb_creak_1-5, voice_creak_1-6, voice_loop (Resonite's Vinyl Voice, made from voice_creak by tools/voice_loop.py)
@@ -294,9 +300,10 @@ Assets/Basaultus/
               handle surfaces), BasaultusJiggle.cs + BasaultusJiggleData.cs (horns, muscle jiggle),
               BasaultusGirdle.cs (what the arm binder hangs on), BasaultusResoniteBody.cs + BasaultusSquishBoneData.cs
               (Resonite: squish, arm reach, binder pose, vinyl voice; spots made by tools/squish_bones.py),
+              BasaultusResonitePaws.cs (Resonite: stiff paws, the pointer in them, slower with every restraint),
               BasaultusPumpTester.cs + BasaultusSquishTester.cs (editor-only testers)
 Previews/     renders
-Blender/      sources of the thighs, arm binder and ball mitts
+Blender/      sources of the thighs, arm binder, ball mitts and bapper paws
 tools/        the Python generators used to bake the textures, blend shape and sounds (for reference)
 ```
 

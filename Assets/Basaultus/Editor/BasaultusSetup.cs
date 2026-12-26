@@ -128,6 +128,9 @@ namespace Basaultus.Pooltoy
             opt.ballMitts = EditorGUILayout.Toggle(new GUIContent("Ball mitts (menu toggle)",
                 "Restraints > Ball Mitts: latex balls over your hands with padlocked wrist cuffs; fingers tucked in. Locked like the binder. " +
                 "(Picking up world objects can't be blocked by an avatar.)"), opt.ballMitts);
+            opt.bapperPaws = EditorGUILayout.Toggle(new GUIContent("Bapper paws (menu toggle)",
+                "Restraints > Bapper Paws: big smooth rubber paws with pink pads, on sleeves up to just before the elbow. Your wrists bend them only a little and slowly. " +
+                "Another player takes them off at the padlock near the elbow. Your menu stays open."), opt.bapperPaws);
             opt.postureCollar = EditorGUILayout.Toggle(new GUIContent("Posture collar (menu toggle)",
                 "Restraints > Posture Collar: a tall padded collar that holds your visible head nearly straight ahead; your view past that fades out. " +
                 "Locked like the binder. Its front ring holds the leash."), opt.postureCollar);
@@ -141,7 +144,7 @@ namespace Basaultus.Pooltoy
             opt.visor = EditorGUILayout.Toggle(new GUIContent("Visor (menu toggle)",
                 "Drone > Visor: a dark glass band over the eyes. It shows the tablet's commands, and rings while you talk."), opt.visor);
             opt.tablet = EditorGUILayout.Toggle(new GUIContent("Command tablet",
-                "A badge at the belt opens a board of 20 buttons that only other players can press (index finger): commands and your restrictions. " +
+                "A badge at the belt opens a board of 24 buttons that only other players can press (index finger): commands and your restrictions. " +
                 "Restraints > Leash and Tablet > Others can control me takes it away; that switch is never locked."), opt.tablet);
             opt.touchSignals = EditorGUILayout.Toggle(new GUIContent("Touch signals for haptics",
                 "Sends how deep others press into each part of you over OSC (Touch_Chest, Touch_Belly, ...), for haptic vests and straps."), opt.touchSignals);
@@ -359,6 +362,7 @@ namespace Basaultus.Pooltoy
             public float visionCone = 60f;
             public bool armBinder = true;            // Restraints > Arm Binder (needs Restrict arms for the pose)
             public bool ballMitts = true;            // Restraints > Ball Mitts
+            public bool bapperPaws = true;           // Restraints > Bapper Paws
             public bool postureCollar = true;        // Restraints > Posture Collar: head held straight, ring for the leash
             public bool hobble = true;               // Restraints > Hobble: foot cuffs with a chain, short slow steps
             public bool leash = true;                // Restraints > Leash (clips to the collar), others can grab it
@@ -934,7 +938,7 @@ namespace Basaultus.Pooltoy
             if (o.breathingGear) { Step("breathing gear"); gear = BuildDroneGear(root, proxies, right, up, fwd, s, xs); }
             RestraintRig restraints = null;
             restraintRenderers = null;
-            if (o.armBinder || o.ballMitts) { Step("restraints"); restraints = BuildRestraints(anim, root, sys, proxies, right, up, fwd, s, xs, o, movers); }
+            if (o.armBinder || o.ballMitts || o.bapperPaws) { Step("restraints"); restraints = BuildRestraints(anim, root, sys, proxies, right, up, fwd, s, xs, o, movers); }
             restraintRenderers = new List<SkinnedMeshRenderer>(restraints != null ? restraints.renderers : new List<SkinnedMeshRenderer>());
             WearRig wear = null; tabletLit.Clear();
             if (o.postureCollar || o.hobble || o.visor || o.towing) { Step("collar, hobble, visor, leash"); wear = BuildWear(anim, root, sys, proxies, right, up, fwd, s, xs, o, movers); restraintRenderers.AddRange(wear.All); }
@@ -2198,6 +2202,8 @@ namespace Basaultus.Pooltoy
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Binder, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.ballMitts)
                 list.Add(new VRCExpressionParameters.Parameter { name = P_Mitts, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
+            if (o.bapperPaws)
+                list.Add(new VRCExpressionParameters.Parameter { name = P_Paws, valueType = VRCExpressionParameters.ValueType.Bool, defaultValue = 0f, saved = false, networkSynced = true });
             if (o.limbPortals)
             {
                 foreach (var p in LimbPortals)
@@ -2307,6 +2313,7 @@ namespace Basaultus.Pooltoy
             var restraintsMenu = new List<VRCExpressionsMenu.Control>();
             if (o.armBinder && o.restrictArms) restraintsMenu.Add(Toggle("Arm Binder", P_Binder));
             if (o.ballMitts) restraintsMenu.Add(Toggle("Ball Mitts", P_Mitts));
+            if (o.bapperPaws) restraintsMenu.Add(Toggle("Bapper Paws", P_Paws));
             if (o.postureCollar) restraintsMenu.Add(Toggle("Posture Collar", P_Collar));
             if (o.hobble) restraintsMenu.Add(Toggle("Hobble", P_Hobble));
             {

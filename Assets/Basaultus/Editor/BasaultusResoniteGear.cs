@@ -253,7 +253,7 @@ namespace Basaultus.Pooltoy
             RNode visor = m.find(Prefix + "Visor"), screen = m.find(Prefix + "VisorScreen");
             if (visor != null && screen != null && m.drone != null)
             {
-                string on = m.Bool("Visor", false); m.Copy(on, visor.activeId, "visor shows"); m.Copy(on, screen.activeId, "visor screen shows"); m.Toggle(m.Item(m.drone, "Visor", ResoDark), on, "visor");
+                string on = m.visor = m.Bool("Visor", false); m.Copy(on, visor.activeId, "visor shows"); m.Copy(on, screen.activeId, "visor screen shows"); m.Toggle(m.Item(m.drone, "Visor", ResoDark), on, "visor");
                 string mat = FirstMaterial(link, screen); var md = mat != null ? link.Component(mat) : null;
                 if (Get(md, "members", "TextureOffset") != null)
                 {
@@ -291,12 +291,12 @@ namespace Basaultus.Pooltoy
                 if (k == CmdQuiet || k == CmdSpeak) m.Set(b, mute, k == CmdQuiet, "command: his voice");
             }
             for (int i = 0; i < 3; i++) { string b = Button(TabletButtons[8 + i], limbs[i]); if (b == null) continue; for (int j = 0; j < 3; j++) m.Set(b, limbs[j], j == i, "limbs"); m.restrict?.Invoke(b, new[] { 0, 50, 100 }[i]); }
-            foreach (var (key, field) in new[] { ("LockMenu", m.menuLock), ("ArmBinder", m.binder), ("BallMitts", m.mitts), ("Collar", m.collar), ("Hobble", m.hobble), ("Leash", m.leash), ("Blindfold", blind), ("NoVoice", mute) })
+            foreach (var (key, field) in new[] { ("LockMenu", m.menuLock), ("ArmBinder", m.binder), ("BallMitts", m.mitts), ("BapperPaws", m.paws), ("Collar", m.collar), ("Hobble", m.hobble), ("Leash", m.leash), ("Blindfold", blind), ("NoVoice", mute), ("DroneLatex", m.latex), ("Visor", m.visor), ("Gear", m.gear) })
             {
                 string b = field == null ? null : Button(key, field); if (b == null) continue;
                 m.Toggle(b, field, "tablet " + key); if (key == "Leash") m.Set(b, m.collar, true, "the leash needs the collar");
             }
-            foreach (var f in new[] { m.binder, m.mitts, m.menuLock }) if (f != null) m.released.Add(f);
+            foreach (var f in new[] { m.binder, m.mitts, m.paws, m.menuLock }) if (f != null) m.released.Add(f);
             string rel = Button("ReleaseAll", null);
             if (rel != null) { m.releaseButtons.Add(rel); m.restrict?.Invoke(rel, 0); for (int j = 0; j < 3; j++) m.Set(rel, limbs[j], j == 0, "limbs free"); Picture(rel, 0); }
 

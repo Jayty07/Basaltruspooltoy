@@ -6,11 +6,12 @@
 // Restraints:   Arm binder and Ball mitts, put on from your Basaultus menu. While on, your Basaultus menu locks, and only
 //               another player can take them off by touching (or clicking) a padlock. The binder's arms are a solid piece that
 //               only sways a little (BasaultusResoniteBody.cs), with your hands held behind your back by avatar pose filters;
-//               the mitts shrink your fingers into the balls.
+//               the mitts shrink your fingers into the balls. Bapper paws leave the menu open but are hard to bend, and your pointer
+//               comes out of them (BasaultusResonitePaws.cs).
 //               With the Restrainite mod installed (and allowed) by the wearer, being locked in also blocks switching avatar
 //               and opening the dash, the mitts block grabbing, and the Full lockout toggle blocks the context menu too.
 // Restriction:  Off / 25 / 50 / 75 / 100 %: pose filters on your hands keep them in a shrinking box around a rest pose beside
-//               your hips and make them heavy (smoothed). Resonite gives avatars no way to slow your walking.
+//               your hips and make them heavy (smoothed). The more is on you, the slower you walk (BasaultusResonitePaws.cs).
 // Nose squeak:  boop the snout.
 // Everything is checked against Resonite's own type definitions first and logged; anything missing is skipped.
 using System;
@@ -107,6 +108,7 @@ namespace Basaultus.Pooltoy
             if (o.tablet) try { ResoTablet(m); } catch (Exception e) { RLog("command tablet FAILED: " + e.Message + "\n" + e.StackTrace); }
             try { ResoReleaseAndSafety(m); } catch (Exception e) { RLog("release all FAILED: " + e.Message + "\n" + e.StackTrace); }
             string blindfold = m.Join("Blinded by others", false, m.blindfold, m.sleep);
+            try { ResoSlowdown(m, blindfold); } catch (Exception e) { RLog("slowing down FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("vision menu", 0.94f);
             try { ResoSenses(m, desc, anim, right, up, fwd, s, xs, blindfold); } catch (Exception e) { RLog("vision menu FAILED: " + e.Message + "\n" + e.StackTrace); }
             Progress("nose squeak", 0.95f);
@@ -176,7 +178,7 @@ namespace Basaultus.Pooltoy
             foreach (var (p, node) in rings)
             {
                 string on = m.Bool("Portal " + p.name, false);
-                limbOn[p.name] = on;
+                limbOn[p.name] = on; m.capped.Add((p.name, on));
                 m.Copy(on, node.activeId, $"portal {p.name} toggle -> clamp");
                 foreach (var kind in new[] { "Body", "Handles" })
                 {
@@ -287,7 +289,7 @@ namespace Basaultus.Pooltoy
                 if (texType != null && refDriver != null)
                 {
                     string assets = link.AddSlot(m.sys, "Assets");
-                    string latex = m.Bool("Latex skin", false);
+                    string latex = m.latex = m.Bool("Latex skin", false);
                     foreach (var (member, vinylFile, latexFile) in new[] {
                         ("AlbedoTexture", "Basaultus_BaseColor.png", "Basaultus_Latex_BaseColor.png"),
                         ("MetallicMap", "Basaultus_MetallicSmoothness.png", "Basaultus_Latex_MetallicSmoothness.png") })
@@ -453,12 +455,14 @@ namespace Basaultus.Pooltoy
                                            (left ? "left" : "right") + " hand heaviness");
                 }
                 string rmenu = m.Submenu(m.menu, "Restriction", ResoGrey);
+                m.limbsWalk = m.Float("Limbs: walking speed", 1f);
                 (int pct, float box, float speed)[] levels = { (0, FreeBox, 200f), (25, 1.2f, 25f), (50, 0.7f, 12f), (75, 0.35f, 6f), (100, 0.08f, 3f) };
                 foreach (var (pct, _, _) in levels) Restrict(m.Item(rmenu, pct == 0 ? "Free" : $"Restrict {pct}%", Color.Lerp(ResoGrey, ResoOrange, pct / 100f)), pct);
                 m.restrict = Restrict;
                 void Restrict(string it, int pct)                                          // makes this button hold his hands that much
                 {
                     var (_, box, speed) = levels.First(l => l.pct == pct);
+                    if (m.limbsWalk != null) link.AddComponent(it, m.setFloat, J("TargetValue", Ref(m.limbsWalk), "SetValue", RF(1f - 0.65f * pct / 100f)), $"restrict {pct}% walking");
                     for (int i = 0; i < 2; i++)
                     {
                         if (restBox[i] != null && m.setFloat3 != null)
@@ -470,12 +474,12 @@ namespace Basaultus.Pooltoy
                         }
                     }
                 }
-                RLog("restriction: hands kept near their rest pose (Resonite has no avatar walking-speed control)");
+                RLog("restriction: hands kept near their rest pose");
             }
 
             // ---------------------------------------------------------------- restraints
             string rsub = m.rsub = m.Submenu(m.menu, "Restraints", ResoDark); m.menuLock = m.Bool("Menu locked", false);
-            string binder = null, mitts = null;
+            string binder = null, mitts = null, paws = m.find("BAS_BapperPawL") != null && m.find("BAS_BapperPawR") != null ? m.Bool("Bapper paws", false) : null; m.paws = paws;
             var binderNode = m.find("BAS_ArmBinder");
             if (binderNode == null) RLog("arm binder: not in the avatar (tick 'Arm binder' and Build for Resonite again)");
             else
@@ -514,26 +518,7 @@ namespace Basaultus.Pooltoy
             else
             {
                 mitts = m.Bool("Ball mitts", false);
-                foreach (var (mn, what) in new[] { (mittL, "left mitt"), (mittR, "right mitt") })
-                {
-                    if (binder == null || m.boolDriverBool == null) { m.Copy(mitts, mn.activeId, what + " shows"); continue; }
-                    // shown while on, unless the hands are inside the arm binder
-                    string d = link.AddComponent(m.state, m.boolDriverBool, J("TargetField", Ref(mn.activeId), "FalseValue", J("$type", "bool", "value", false), "TrueValue", J("$type", "bool", "value", false)), what + " shows");
-                    m.Copy(mitts, link.MemberId(d, "FalseValue"), what + " -> shown");
-                    m.Copy(binder, link.MemberId(d, "State"), what + " hides in the binder");
-                }
-                // fingers shrink into the balls (Resonite's finger posing turns bones, it doesn't scale them)
-                foreach (var sd in new[] { "", ".001" })
-                    foreach (var f in new[] { "f_index.01.L", "f_middle.01.L", "f_ring.01.L", "f_pinky.01.L", "thumb.01.L" })
-                    {
-                        var fn = m.find(f + sd);
-                        if (fn?.scaleId == null || m.boolDriverFloat3 == null) continue;
-                        var s0 = fn.scl; var s1 = fn.scl * 0.12f;
-                        string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(fn.scaleId),
-                            "FalseValue", J("$type", "float3", "value", J("x", s0.x, "y", s0.y, "z", s0.z)),
-                            "TrueValue", J("$type", "float3", "value", J("x", s1.x, "y", s1.y, "z", s1.z))), "mitts shrink " + f + sd);
-                        m.Copy(mitts, link.MemberId(d, "State"), "mitts -> " + f + sd);
-                    }
+                foreach (var (mn, what, sd) in new[] { (mittL, "left mitt", "L"), (mittR, "right mitt", "R") }) m.Worn(mitts, mn, what, m.CutOff(sd).Append(binder).Append(paws).ToArray());
                 string it = m.Item(rsub, "Put on ball mitts", ResoDark);
                 link.AddComponent(it, m.setBool, J("TargetValue", Ref(mitts), "SetValue", J("$type", "bool", "value", true)), "mitts on");
                 Padlock(m, "BAS_MittPadlockL", mitts, "left mitt padlock");
@@ -541,6 +526,17 @@ namespace Basaultus.Pooltoy
             }
 
             m.binder = binder; m.mitts = mitts;
+            if (paws != null) ResoPaws(m, desc, anim); else RLog("bapper paws: not in the avatar (tick 'Bapper paws' and Build for Resonite again)");
+            // fingers shrink into the balls and paws (Resonite's finger posing turns bones, it doesn't scale them)
+            if (m.Join("Fingers tucked in", false, mitts, paws) is string tucked && m.boolDriverFloat3 != null)
+                foreach (var sd in new[] { "", ".001" })
+                    foreach (var f in TuckedFingers)
+                    {
+                        var fn = m.find(f + sd);
+                        if (fn?.scaleId == null) continue;
+                        string d = link.AddComponent(m.state, m.boolDriverFloat3, J("TargetField", Ref(fn.scaleId), "FalseValue", RF3(fn.scl), "TrueValue", RF3(fn.scl * 0.12f)), "tucks in " + f + sd);
+                        m.Copy(tucked, link.MemberId(d, "State"), "tucked -> " + f + sd);
+                    }
             try { ResoWear(m, desc, o); } catch (Exception e) { RLog("collar, hobble, leash, visor FAILED: " + e.Message + "\n" + e.StackTrace); }
 
             // ---- lockout: with the binder on your own Basaultus menu is hidden, with the mitts (or while another player keeps it locked with the
@@ -559,8 +555,9 @@ namespace Basaultus.Pooltoy
             if (o.restrainite)
             {
                 ResoRestrainite(m, rsub, binder, mitts);
+                ResoRestrainiteSpace(m, "bapper paws", paws, ("Prevent Equipping Avatar", -1f), ("Prevent Grabbing", -1f));
                 ResoRestrainiteSpace(m, "posture collar", m.collar, ("Prevent Equipping Avatar", -1f));
-                ResoRestrainiteSpace(m, "hobble", m.hobble, ("Prevent Equipping Avatar", -1f), ("Movement Speed Multiplier", 0.35f), ("Prevent Running", -1f), ("Prevent Jumping", -1f));
+                ResoRestrainiteSpace(m, "hobble", m.hobble, ("Prevent Equipping Avatar", -1f), ("Prevent Running", -1f), ("Prevent Jumping", -1f));      // how slow: ResoSlowdown
             }
             else RLog("Restrainite switches: turned off in the Basaultus window");
         }

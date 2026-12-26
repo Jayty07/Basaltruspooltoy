@@ -80,15 +80,15 @@ namespace Basaultus.Pooltoy
             Part(Prefix + "PanelBadgeFace", badge, Vector3.zero, Card("BAS_PanelBadge", PanelBadgeSize, PanelBadgeSize, 1280, 700, 512, 512));
             // two boards side by side, turned in a little: his Restrainite switches on his right, the command tablet on his left
             bool both = o.restrainite && o.tablet;
-            void Board(string name, string btn, string[] keys, float side)
+            void Board(string name, string btn, string[] keys, float side, float height = PanelBoardH, float py = 640, float ph = 908)
             {
                 var facing = (fwd - 0.12f * up - side * 0.28f * xs * right).normalized;                          // tilted a little towards people below
                 var board = Holder(name + "Board", PanelBoardAt + new Vector3(side * (PanelBoardW / 2f + 1.5f), 0f, -Mathf.Abs(side) * 6f), facing);
-                Part(Prefix + name + "Back", board, Vector3.zero, Card("BAS_" + name + "Back", PanelBoardW, PanelBoardH, 0, 640, 1152, 908));
+                Part(Prefix + name + "Back", board, Vector3.zero, Card("BAS_" + name + "Back", PanelBoardW, height, 0, py, 1152, ph));
                 for (int i = 0; i < keys.Length; i++)
                 {
                     int col = i % 4, row = i / 4;
-                    var at = new Vector3(-(col - 1.5f) * (PanelBtnW + 0.9f), PanelBoardH / 2f - 12.6f - row * (PanelBtnH + 0.35f), 0.6f);
+                    var at = new Vector3(-(col - 1.5f) * (PanelBtnW + 0.9f), height / 2f - 12.6f - row * (PanelBtnH + 0.35f), 0.6f);
                     for (int lit = 0; lit < 2; lit++)
                     {
                         int k = i * 2 + lit;
@@ -102,7 +102,7 @@ namespace Basaultus.Pooltoy
             if (o.tablet)
             {
                 var tt = Tex2D(Root + "/Textures/Basaultus_Tablet.png", true, false);
-                if (tt != null) { mat = UnlitCard("BAS_TabletCard", tt, sh); Board("Cmd", "Cmd", TabletButtons, both ? 1f : 0f); }
+                if (tt != null) { mat = UnlitCard("BAS_TabletCard", tt, sh); Board("Cmd", "Cmd", TabletButtons, both ? 1f : 0f, TabletBoardH, 768, 1043); }
             }
             AssetDatabase.SaveAssets();
             Step($"boards at the belt: {(o.restrainite ? PanelButtons.Length : 0)} + {(o.tablet ? TabletButtons.Length : 0)} buttons");

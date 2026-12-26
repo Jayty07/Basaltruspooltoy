@@ -1,9 +1,11 @@
 // Basaultus Pooltoy - the command tablet (VRChat). Part of BasaultusBuilder. The Resonite board is in BasaultusResonitePanel.cs.
 //
-//   A round badge at his belt opens a floating board of 20 buttons. Only OTHER players can press them, with an index finger:
+//   A round badge at his belt opens a floating board of 24 buttons. Only OTHER players can press them, with an index finger:
 //   - commands (Stand, Kneel, Follow, Stay, Quiet, Speak, Sleep, Good drone) show on his visor with a chime. Stay stops walking, Quiet and Speak
 //     switch Vinyl Voice, Sleep stops walking and blinds him. Stand (or any other command) ends Stay and Sleep.
-//   - his restrictions: limbs free / half / stiff, arm binder, ball mitts, posture collar, hobble, leash, blindfold, no voice, menu lock, release all.
+//   - his restrictions: limbs free / half / stiff, arm binder, ball mitts, bapper paws, posture collar, hobble, leash, blindfold, no voice, menu lock,
+//     release all.
+//   - his drone outfit: latex, visor, breathing gear.
 //   He stays in charge: Restraints > Leash and Tablet > "Others can control me" takes badge and board away, unlocks the menu and ends any
 //   command, and that switch is never locked. Nothing here is saved: rejoining frees him too.
 //   Artwork: tools/tablet_atlas.py (same button order).
@@ -32,8 +34,10 @@ namespace Basaultus.Pooltoy
         static readonly string[] TabletButtons =
         {
             "Stand", "Kneel", "Follow", "Stay",  "Quiet", "Speak", "Sleep", "Good",  "LimbsFree", "LimbsHalf", "LimbsStiff", "LockMenu",
-            "ArmBinder", "BallMitts", "Collar", "Hobble",  "Leash", "Blindfold", "NoVoice", "ReleaseAll",
+            "ArmBinder", "BallMitts", "BapperPaws", "Collar",  "Hobble", "Leash", "Blindfold", "NoVoice",  "DroneLatex", "Visor", "Gear", "ReleaseAll",
         };
+        // one row more than the Restrainite panel, so its board is a row higher (picture: 1152 x 1043 at 0, 768; the badge at 1280, 830)
+        const float TabletBoardH = PanelBoardH + PanelBtnH + 0.35f;
         static int TabletIndex(string key) => Array.IndexOf(TabletButtons, key);
         static string FreeParam(string restraint) => restraint + "_Free";       // animator only: the tablet opens this restraint
 
@@ -90,10 +94,10 @@ namespace Basaultus.Pooltoy
                 r.collisionTags = new List<string> { "FingerIndex" };
             }
 
-            rig.badge = Holder("TabletBadge", PanelBadgeAt, fwd, TabletMesh("BAS_TabletBadgeMesh", (Vector3.zero, PanelBadgeSize, PanelBadgeSize, 1280, 700, 512, 512, -1)));
+            rig.badge = Holder("TabletBadge", PanelBadgeAt, fwd, TabletMesh("BAS_TabletBadgeMesh", (Vector3.zero, PanelBadgeSize, PanelBadgeSize, 1280, 830, 512, 512, -1)));
             Touch(rig.badge, "TabletBadgeTouch", new Vector3(0f, 0f, 1.5f), 5.5f, 0f, "BAS_Tb_Badge");
-            var cards = new List<(Vector3, float, float, float, float, float, float, int)> { (Vector3.zero, PanelBoardW, PanelBoardH, 0, 640, 1152, 908, -1) };
-            Vector3 At(int i) => new Vector3(-(i % 4 - 1.5f) * (PanelBtnW + 0.9f), PanelBoardH / 2f - 12.6f - i / 4 * (PanelBtnH + 0.35f), 0.6f);
+            var cards = new List<(Vector3, float, float, float, float, float, float, int)> { (Vector3.zero, PanelBoardW, TabletBoardH, 0, 768, 1152, 1043, -1) };
+            Vector3 At(int i) => new Vector3(-(i % 4 - 1.5f) * (PanelBtnW + 0.9f), TabletBoardH / 2f - 12.6f - i / 4 * (PanelBtnH + 0.35f), 0.6f);
             for (int i = 0; i < TabletButtons.Length; i++) cards.Add((At(i), PanelBtnW, PanelBtnH, i * 2 % 8 * 256, i * 2 / 8 * 128, 256, 128, i));
             rig.board = Holder("TabletBoard", PanelBoardAt, (fwd - 0.12f * up).normalized, TabletMesh("BAS_TabletBoardMesh", cards.ToArray()));
             for (int i = 0; i < TabletButtons.Length; i++) Touch(rig.board, "TabletBtn" + TabletButtons[i], At(i) + new Vector3(0f, 0f, 1.2f), 2.3f, PanelBtnW - 1.5f, "BAS_Tb_" + TabletButtons[i]);
@@ -103,7 +107,7 @@ namespace Basaultus.Pooltoy
 
             tabletPath = AnimationUtility.CalculateTransformPath(rig.board.transform, root);
             void Shows(string param, string key, bool there) { if (there) tabletLit[param] = TabletIndex(key); }
-            Shows(P_Binder, "ArmBinder", o.armBinder); Shows(P_Mitts, "BallMitts", o.ballMitts); Shows(P_Collar, "Collar", o.postureCollar); Shows(P_Hobble, "Hobble", o.hobble);
+            Shows(P_Binder, "ArmBinder", o.armBinder); Shows(P_Mitts, "BallMitts", o.ballMitts); Shows(P_Paws, "BapperPaws", o.bapperPaws); Shows(P_Collar, "Collar", o.postureCollar); Shows(P_Hobble, "Hobble", o.hobble);
             Shows(P_Leash, "Leash", o.leash && o.postureCollar); Shows(P_Voice, "NoVoice", o.vinylVoice);
             return rig;
         }
@@ -170,7 +174,8 @@ namespace Basaultus.Pooltoy
                 Press("LimbsHalf", null, true, st => { Set(st, P_RestrictOn, 1f); Set(st, P_Restrict, 0.5f); });
                 Press("LimbsStiff", null, true, st => { Set(st, P_RestrictOn, 1f); Set(st, P_Restrict, 1f); });
                 Switch("LockMenu", P_MenuLock, true); Switch("Blindfold", P_Blind, o.blindness); Switch("NoVoice", P_Voice, o.vinylVoice);
-                Lock("ArmBinder", P_Binder, o.armBinder && o.restrictArms); Lock("BallMitts", P_Mitts, o.ballMitts); Lock("Collar", P_Collar, o.postureCollar); Lock("Hobble", P_Hobble, o.hobble);
+                Switch("DroneLatex", P_Latex, o.latexSkin); Switch("Visor", P_Visor, o.visor); Switch("Gear", P_Gear, o.breathingGear);
+                Lock("ArmBinder", P_Binder, o.armBinder && o.restrictArms); Lock("BallMitts", P_Mitts, o.ballMitts); Lock("BapperPaws", P_Paws, o.bapperPaws); Lock("Collar", P_Collar, o.postureCollar); Lock("Hobble", P_Hobble, o.hobble);
                 if (o.leash && o.postureCollar)
                 {
                     Press("Leash", P_Leash, false, st => { Set(st, P_Leash, 1f); Set(st, P_Collar, 1f); });       // it clips to the collar, so that goes on too
@@ -180,7 +185,7 @@ namespace Basaultus.Pooltoy
                 {
                     Set(st, P_RestrictOn, 0f); if (o.vinylVoice) Set(st, P_Voice, 0f); if (o.blindness) Set(st, P_Blind, 0f); if (o.leash && o.postureCollar) Set(st, P_Leash, 0f);
                     Drive(st, P_MenuLock, 0f, false); Drive(st, P_Command, 0f, false);
-                    foreach (var (p, there) in new[] { (P_Binder, o.armBinder && o.restrictArms), (P_Mitts, o.ballMitts), (P_Collar, o.postureCollar), (P_Hobble, o.hobble) }) if (there) Drive(st, FreeParam(p), 1f, false);
+                    foreach (var (p, there) in new[] { (P_Binder, o.armBinder && o.restrictArms), (P_Mitts, o.ballMitts), (P_Paws, o.bapperPaws), (P_Collar, o.postureCollar), (P_Hobble, o.hobble) }) if (there) Drive(st, FreeParam(p), 1f, false);
                 });
             }
 
@@ -210,7 +215,7 @@ namespace Basaultus.Pooltoy
                 var sm = NewLayer(fx, "BAS Tablet Limbs"); var a = St(sm, "Free", Limbs(0), 300, 0); var b = St(sm, "Restricted", bt, 300, 120); sm.defaultState = a;
                 Tr(a, b).AddCondition(If, 0f, P_RestrictOn); Tr(b, a).AddCondition(IfNot, 0f, P_RestrictOn);
             }
-            foreach (var (param, key, there) in new[] { (P_MenuLock, "LockMenu", true), (P_Blind, "Blindfold", o.blindness) })
+            foreach (var (param, key, there) in new[] { (P_MenuLock, "LockMenu", true), (P_Blind, "Blindfold", o.blindness), (P_Latex, "DroneLatex", o.latexSkin), (P_Visor, "Visor", o.visor), (P_Gear, "Gear", o.breathingGear) })
             {
                 if (!there) continue;
                 int k = TabletIndex(key); Param(fx, param, AnimatorControllerParameterType.Bool);

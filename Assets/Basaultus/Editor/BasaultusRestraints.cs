@@ -4,11 +4,13 @@
 //               into one tapered latex sleeve: buckled cuffs and straps, brass eyelets, an end cap with a D-ring and a padlock.
 //               Uses the arm restriction proxies: the binder sets their rest pose to this one and holds them on it.
 //   Ball Mitts: a padded, panelled latex ball over each hand (fingers tucked in) with a buckled cuff, a D-ring and a padlock.
+//   Bapper Paws: big smooth rubber mitts with flat pink paw pads, on sleeves that reach to just before the elbow. The rubber is thick: his wrist
+//               bends a paw only a little and slowly. They leave his menu open (in Resonite the pointer comes out of the paw).
 //   Both are modelled in Blender (Blender/ in the repository), come in from Model/Basaultus_Restraints.bytes, and swell with
 //   the muscle inflation through their own "Inflated" blend shape.
-//   Locks:      once on, neither can be taken off from your own menu (it switches straight back on), and every other
-//               Basaultus menu control is frozen while either is on. Another player touching a padlock with a finger
-//               unlocks it. Not saved: rejoining or reloading the avatar frees you. VRChat's own menus can't be blocked
+//   Locks:      once on, none can be taken off from your own menu (it switches straight back on), and every other
+//               Basaultus menu control is frozen while the binder or the ball mitts are on. Another player touching a padlock
+//               with a finger unlocks it. Not saved: rejoining or reloading the avatar frees you. VRChat's own menus can't be blocked
 //               by an avatar, and neither can picking up world objects.
 using System;
 using System.Collections.Generic;
@@ -32,6 +34,10 @@ namespace Basaultus.Pooltoy
         const string P_Mitts = "BAS_BallMitts";         // synced, not saved
         const string P_BinderPad = "BAS_BinderPadlock"; // receiver: another player's finger on the binder padlock
         const string P_MittPadL = "BAS_MittPadlockL", P_MittPadR = "BAS_MittPadlockR";
+        const string P_Paws = "BAS_BapperPaws";         // synced, not saved
+        const string P_PawPadL = "BAS_PawPadlockL", P_PawPadR = "BAS_PawPadlockR";
+        const float PawGive = 0.22f;                    // how much of his wrist's bend gets through the thick rubber
+        const float PawWobble = 14f;                    // and how far the heavy paw may lag behind that (degrees)
 
         class ArmSide
         {
@@ -44,10 +50,12 @@ namespace Basaultus.Pooltoy
         }
         class RestraintRig
         {
-            public GameObject binder, mittL, mittR;
+            public GameObject binder, mittL, mittR, pawL, pawR;
             public ArmSide L, R;
             public List<Transform> fingers = new List<Transform>();
-            public AudioSource binderAudio, mittAudioL, mittAudioR;
+            public AudioSource binderAudio, mittAudioL, mittAudioR, pawAudioL, pawAudioR;
+            public List<VRCRotationConstraint> wrists = new List<VRCRotationConstraint>();      // the visible hands, held stiff by the paws
+            public List<VRCPhysBone> pawSway = new List<VRCPhysBone>();
             public List<SkinnedMeshRenderer> renderers = new List<SkinnedMeshRenderer>();
             public float[] binderLeft;                       // how much each point of the sleeve belongs to the left arm
         }
@@ -133,6 +141,15 @@ namespace Basaultus.Pooltoy
                 }
             }
 
+            // fingers tuck into mitts and paws
+            if (o.ballMitts || o.bapperPaws)
+                foreach (var sfx in new[] { "", ".001" })
+                    foreach (var f in TuckedFingers)
+                    {
+                        var ft = ProxOrReal(f + sfx);
+                        if (ft != null) rig.fingers.Add(ft);
+                    }
+
             // ---------------------------------------------------------------- ball mitts
             if (o.ballMitts)
             {
@@ -141,11 +158,6 @@ namespace Basaultus.Pooltoy
                     string sfx = left ? "" : ".001";
                     var hand = ProxOrReal("hand.L" + sfx);
                     if (hand == null) continue;
-                    foreach (var f in new[] { "f_index.01.L", "f_middle.01.L", "f_ring.01.L", "f_pinky.01.L", "thumb.01.L" })
-                    {
-                        var ft = ProxOrReal(f + sfx);
-                        if (ft != null) rig.fingers.Add(ft);
-                    }
                     var fore = ProxOrReal("forearm.L" + sfx);
                     if (fore == null) continue;
                     Step("ball mitt " + (left ? "L" : "R"));
@@ -160,8 +172,49 @@ namespace Basaultus.Pooltoy
                     if (left) { rig.mittL = go; rig.mittAudioL = au; } else { rig.mittR = go; rig.mittAudioR = au; }
                 }
             }
+
+            // ---------------------------------------------------------------- bapper paws
+            if (o.bapperPaws)
+            {
+                var pink = SolidVinyl("BAS_PawPink", new Color(0.95f, 0.70f, 0.72f), 0.80f);
+                foreach (bool left in new[] { true, false })
+                {
+                    string sfx = left ? "" : ".001", sd = left ? "L" : "R";
+                    Transform ua = ProxOrReal("upper_arm.L" + sfx), fore = ProxOrReal("forearm.L" + sfx), hand = ProxOrReal("hand.L" + sfx);
+                    if (ua == null || fore == null || hand == null) continue;
+                    Step("bapper paw " + sd);
+                    var pc = pieces["BapperPaw" + sd];
+                    // the paw rides on a bone of its own at the wrist. VRChat: on the visible hand, which the paws hold stiff, swinging after it like a heavy
+                    // lump of rubber. Resonite: on the forearm, turned towards where the hand points (BasaultusResonitePaws.cs)
+                    var tipAt = MP(new Vector3(left ? PawTip.x : -PawTip.x, PawTip.y, PawTip.z));
+                    var bend = NewNode(Prefix + "PawBend" + sd, o.resoniteMode ? fore : hand, hand.position, hand.rotation).transform;
+                    NewNode(Prefix + "PawTip" + sd, bend, tipAt, Quaternion.LookRotation(tipAt - hand.position, up));                    // looks out along the paw
+                    if (!o.resoniteMode)
+                    {
+                        var wrist = hand.GetComponent<VRCRotationConstraint>(); if (wrist != null) rig.wrists.Add(wrist);
+                        var pb = NewPhysBone(sys, bend);
+                        pb.pull = 0.12f; pb.spring = 0.35f; pb.stiffness = 0.05f; pb.gravity = 0f; pb.gravityFalloff = 1f;
+                        pb.immobileType = VRCPhysBoneBase.ImmobileType.AllMotion; pb.immobile = 0.45f;
+                        pb.limitType = VRCPhysBoneBase.LimitType.Angle; pb.maxAngleX = PawWobble; pb.radius = 0f;
+                        pb.allowCollision = VRCPhysBoneBase.AdvancedBool.False; pb.allowGrabbing = VRCPhysBoneBase.AdvancedBool.False; pb.allowPosing = VRCPhysBoneBase.AdvancedBool.False;
+                        pb.maxStretch = 0f; pb.maxSquish = 0f; pb.resetWhenDisabled = true; pb.enabled = false;
+                        rig.pawSway.Add(pb);
+                    }
+                    var smr = BuildRestraintPiece(root, pc, pc.name, new[] { ua, fore, bend }, new[] { latex, strap, brass, pink }, MP, MD, s);
+                    rig.renderers.Add(smr);
+                    var lockPos = MP(pc.lockPos);
+                    var pad = NewNode(Prefix + "PawPadlock" + sd, fore, lockPos, Quaternion.LookRotation(fwd, up));
+                    PadlockReceiver(pad, left ? P_PawPadL : P_PawPadR, s);
+                    movers?.Add((pad.transform, pad.transform.localPosition, fore.InverseTransformPoint(MP(pc.lockInflated))));
+                    var au = MakeAudio(NewNode(Prefix + "PawLockAudio" + sd, fore, lockPos, Quaternion.identity), 2f, 8f, s);
+                    if (left) { rig.pawL = smr.gameObject; rig.pawAudioL = au; } else { rig.pawR = smr.gameObject; rig.pawAudioR = au; }
+                }
+            }
             return rig;
         }
+
+        static readonly string[] TuckedFingers = { "f_index.01.L", "f_middle.01.L", "f_ring.01.L", "f_pinky.01.L", "thumb.01.L" };
+        static readonly Vector3 PawTip = new Vector3(217f, 208f, 5.5f);              // the front of the left paw (model cm)
 
         static void PadlockReceiver(GameObject node, string param, float s)
         {
@@ -185,7 +238,7 @@ namespace Basaultus.Pooltoy
 
         // Blender/pack.py writes this file: positions etc. are little-endian floats in model space (cm, x = character left, y up, z forward)
         // (version 2, Blender/pack_limbs.py: the same with UVs and without a padlock)
-        static Dictionary<string, RestraintPiece> LoadRestraintPieces() => LoadPieces("Basaultus_Restraints.bytes", "the arm binder and ball mitts");
+        static Dictionary<string, RestraintPiece> LoadRestraintPieces() => LoadPieces("Basaultus_Restraints.bytes", "the arm binder, ball mitts and bapper paws");
         static Dictionary<string, RestraintPiece> LoadPieces(string file, string what)
         {
             string path = Root + "/Model/" + file;
@@ -392,6 +445,18 @@ namespace Basaultus.Pooltoy
                 Tr(sU, sC, 90f).AddCondition(AnimatorConditionMode.If, 0f, param);   // still on after 1.5 s (someone else's view of a finger that didn't open it for him)
             }
 
+            // thick rubber: his wrists bend the paws only a little, less still with his limbs restricted. Before the binder's layer, which holds the hands completely
+            if (rig.wrists.Count > 0)
+            {
+                Param(fx, P_Paws, AnimatorControllerParameterType.Bool); Param(fx, P_RestrictEff, AnimatorControllerParameterType.Float);
+                AnimationClip Wrists(string n, float w) => Clip("BAS_Paw_Wrist_" + n, rig.wrists.Select(c => (Path(c.transform), typeof(VRCRotationConstraint), "GlobalWeight", w)).ToArray());
+                var sm = NewLayer(fx, "BAS Paw Wrists");
+                var sFree = St(sm, "As the limbs", null, 300, 0);
+                var sStiff = St(sm, "Stiff", Tree1D(fx, "BAS Paw Wrists", P_RestrictEff, Wrists("Stiff", PawGive), Wrists("Held", PawGive * (1f - Mathf.Clamp01(o.armStrength)))), 300, 120);
+                sm.defaultState = sFree;
+                Tr(sFree, sStiff).AddCondition(AnimatorConditionMode.If, 0f, P_Paws); Tr(sStiff, sFree).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Paws);
+            }
+
             if (rig.binder != null)
             {
                 var offC = new List<(string, Type, string, float)>(); var onC = new List<(string, Type, string, float)>();
@@ -427,18 +492,27 @@ namespace Basaultus.Pooltoy
                 }
                 Restraint("BAS Arm Binder", P_Binder, new[] { P_BinderPad }, offC.ToArray(), onC.ToArray(), new[] { rig.binderAudio }, 0.6f);
             }
-            if (rig.mittL != null || rig.mittR != null)
+            foreach (var (l, r, layer, param, pads, audio) in new[] {
+                         (rig.mittL, rig.mittR, "BAS Ball Mitts", P_Mitts, new[] { P_MittPadL, P_MittPadR }, new[] { rig.mittAudioL, rig.mittAudioR }),
+                         (rig.pawL, rig.pawR, "BAS Bapper Paws", P_Paws, new[] { P_PawPadL, P_PawPadR }, new[] { rig.pawAudioL, rig.pawAudioR }) })
             {
-                var offC = new List<(string, Type, string, float)>(); var onC = new List<(string, Type, string, float)>();
-                foreach (var m in new[] { rig.mittL, rig.mittR })
-                    if (m != null) { offC.Add((Path(m.transform), typeof(GameObject), "m_IsActive", 0f)); onC.Add((Path(m.transform), typeof(GameObject), "m_IsActive", 1f)); }
-                foreach (var f in rig.fingers)
-                    foreach (var ax in new[] { "x", "y", "z" })
-                    {
-                        offC.Add((Path(f), typeof(Transform), "m_LocalScale." + ax, f.localScale[ax == "x" ? 0 : ax == "y" ? 1 : 2]));
-                        onC.Add((Path(f), typeof(Transform), "m_LocalScale." + ax, 0.12f * f.localScale[ax == "x" ? 0 : ax == "y" ? 1 : 2]));
-                    }
-                Restraint("BAS Ball Mitts", P_Mitts, new[] { P_MittPadL, P_MittPadR }, offC.ToArray(), onC.ToArray(), new[] { rig.mittAudioL, rig.mittAudioR }, 0.3f);
+                if (l == null && r == null) continue;
+                (string, Type, string, float)[] Worn(float v) => new[] { l, r }.Where(m => m != null).Select(m => (Path(m.transform), typeof(GameObject), "m_IsActive", v))
+                    .Concat(param == P_Paws ? rig.pawSway.Select(p => (Path(p.transform), typeof(VRCPhysBone), "m_Enabled", v)) : Enumerable.Empty<(string, Type, string, float)>()).ToArray();
+                Restraint(layer, param, pads, Worn(0f), Worn(1f), audio, 0.3f);
+            }
+            // fingers are tucked in while either is on
+            bool mitts = rig.mittL != null || rig.mittR != null, paws = rig.pawL != null || rig.pawR != null;
+            if (rig.fingers.Count > 0 && (mitts || paws))
+            {
+                (string, Type, string, float)[] Fingers(float k) => rig.fingers.SelectMany(f => new[] { "x", "y", "z" }.Select((ax, i) => (Path(f), typeof(Transform), "m_LocalScale." + ax, k * f.localScale[i]))).ToArray();
+                var on = new List<string>(); if (mitts) on.Add(P_Mitts); if (paws) on.Add(P_Paws);
+                var sm = NewLayer(fx, "BAS Fingers Tucked");
+                var sOut = St(sm, "Free", Clip("BAS_Fingers_Free", Fingers(1f)), 300, 0);
+                var sIn = St(sm, "Tucked in", Clip("BAS_Fingers_Tucked", Fingers(0.12f)), 300, 120);
+                sm.defaultState = sOut;
+                var back = Tr(sIn, sOut); back.duration = 0.3f;
+                foreach (var p in on) { var t = Tr(sOut, sIn); t.duration = 0.3f; t.AddCondition(AnimatorConditionMode.If, 0f, p); back.AddCondition(AnimatorConditionMode.IfNot, 0f, p); }
             }
 
             if (wear != null && wear.collar != null)
@@ -447,24 +521,26 @@ namespace Basaultus.Pooltoy
                 Restraint("BAS Hobble", P_Hobble, new[] { P_HobblePad }, Shown(wear.hobble, 0f), Shown(wear.hobble, 1f), new[] { wear.hobbleAudio }, 0f);
             (string, Type, string, float)[] Shown(SkinnedMeshRenderer r, float v) => new[] { (Path(r.transform), typeof(GameObject), "m_IsActive", v) };
 
-            // both on: the hands (and the mitts on them) are inside the binder's sleeve, so the mitts don't show. A later layer, so it wins.
-            if (rig.binder != null && (rig.mittL != null || rig.mittR != null))
+            // worn over each other: mitts and paws disappear in the binder's sleeve, mitts in the paws. Later layers, so they win.
+            void Hidden(string layer, string clip, GameObject[] what, string worn, params string[] inside)
             {
-                var hide = new[] { rig.mittL, rig.mittR }.Where(m => m != null).Select(m => (Path(m.transform), typeof(GameObject), "m_IsActive", 0f)).ToArray();
-                var sm = NewLayer(fx, "BAS Mitts inside Binder");
-                var sShow = St(sm, "Mitts free", null, 300, 0);
-                var sHide = St(sm, "Mitts inside the binder", Clip("BAS_Mitts_In_Binder", hide), 300, 120);
+                var hide = what.Where(m => m != null).Select(m => (Path(m.transform), typeof(GameObject), "m_IsActive", 0f)).ToArray(); if (hide.Length == 0 || inside.Length == 0) return;
+                var sm = NewLayer(fx, layer);
+                var sShow = St(sm, "Free", null, 300, 0);
+                var sHide = St(sm, "Inside", Clip(clip, hide), 300, 120);
                 sm.defaultState = sShow;
-                var tIn = Tr(sShow, sHide); tIn.AddCondition(AnimatorConditionMode.If, 0f, P_Binder); tIn.AddCondition(AnimatorConditionMode.If, 0f, P_Mitts);
-                Tr(sHide, sShow).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Binder);
-                Tr(sHide, sShow).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Mitts);
+                foreach (var p in inside) { var tIn = Tr(sShow, sHide); tIn.AddCondition(AnimatorConditionMode.If, 0f, p); tIn.AddCondition(AnimatorConditionMode.If, 0f, worn); }
+                var tOut = Tr(sHide, sShow); foreach (var p in inside) tOut.AddCondition(AnimatorConditionMode.IfNot, 0f, p);
+                Tr(sHide, sShow).AddCondition(AnimatorConditionMode.IfNot, 0f, worn);
             }
+            if (mitts) Hidden("BAS Mitts Covered", "BAS_Mitts_In_Binder", new[] { rig.mittL, rig.mittR }, P_Mitts, new[] { rig.binder != null ? P_Binder : null, paws ? P_Paws : null }.Where(p => p != null).ToArray());
+            if (paws && rig.binder != null) Hidden("BAS Paws Covered", "BAS_Paws_In_Binder", new[] { rig.pawL, rig.pawR }, P_Paws, P_Binder);
 
-            // menu lockout: while the arm binder or the ball mitts are on (or another player pressed the tablet's Lock menu; not the collar or hobble), every Basaultus menu control is held at the value it had when it
+            // menu lockout: while the arm binder or the ball mitts are on (or another player pressed the tablet's Lock menu; not the paws, collar or hobble), every Basaultus menu control is held at the value it had when it
             // went on (copied to a shadow, then copied back every frame, so menu changes snap straight back)
             var restraintParams = new List<string>();
             if (rig.binder != null) restraintParams.Add(P_Binder);
-            if (rig.mittL != null || rig.mittR != null) restraintParams.Add(P_Mitts);
+            if (mitts) restraintParams.Add(P_Mitts);
             if (o.tablet) { restraintParams.Add(P_MenuLock); Param(fx, P_MenuLock, AnimatorControllerParameterType.Bool); }
             if (restraintParams.Count > 0 && lockable.Count > 0)
             {

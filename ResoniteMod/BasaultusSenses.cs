@@ -1,5 +1,5 @@
-// BasaultusSenses - a ResoniteModLoader mod for whoever wears the Basaultus pooltoy. His valve, mouth, pin, leash and touch are in BasaultusGear.cs;
-// here are the mod itself and two first-person effects, switched in his own menu
+// BasaultusSenses - a ResoniteModLoader mod for whoever wears the Basaultus pooltoy. His valve, mouth, pin, leash and touch are in BasaultusGear.cs, how his
+// restraints slow him down in BasaultusWeight.cs; here are the mod itself and two first-person effects, switched in his own menu
 // (Basaultus > Vision), that Resonite can't do with an avatar alone:
 //
 //  Blindness         everything is black, except rings that race outwards from every sound another player makes: their voice, and anything
@@ -30,7 +30,7 @@ public class SensesMod : ResoniteMod
 {
     public override string Name => "BasaultusSenses";
     public override string Author => "Jayty07 and Claude";
-    public override string Version => "1.2.0";
+    public override string Version => "1.3.0";
     public override string Link => "https://github.com/Jayty07/Basaltruspooltoy";
 
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> Enabled = new("enabled", "The mod's effects may run", () => true);
@@ -43,6 +43,8 @@ public class SensesMod : ResoniteMod
 
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> EyeOutward = new("eye_outward", "Printed eye view in VR: each eye turned outward by this much (degrees, 0 = straight ahead). More shows more to the sides but is harder on your own eyes", () => 6f);
     [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> GearOn = new("gear", "Valve, blowing up by mouth, pin, towing, touch buzz and limb creaks may run", () => true);
+    [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<bool> SlowOn = new("slower", "The more restraints are on, the slower you walk", () => true);
+    [AutoRegisterConfigKey] internal static readonly ModConfigurationKey<float> Slowest = new("slowest", "How slow the restraints can make you, all together (0.12 = an eighth of your speed)", () => 0.12f);
 
     static ModConfiguration? config;
     internal static T Get<T>(ModConfigurationKey<T> key, T fallback) => config != null && config.TryGetValue(key, out var v) && v != null ? v : fallback;
@@ -51,13 +53,17 @@ public class SensesMod : ResoniteMod
     {
         config = GetConfiguration();
         config?.Save(true);
-        new Harmony("com.jayty07.basaultussenses").PatchAll(typeof(SensesMod).Assembly);
+        var harmony = new Harmony("com.jayty07.basaultussenses");
+        // one by one: if a Resonite update changes one of these places, the rest still works
+        foreach (var (what, patch) in new[] { ("everything", typeof(Tick)), ("walking slower in VR", typeof(Weight.SlowInVR)), ("walking slower on desktop", typeof(Weight.SlowOnDesktop)), ("the dash's pointer in the paws", typeof(Weight.PointInTheDash)) })
+            try { harmony.CreateClassProcessor(patch).Patch(); }
+            catch (Exception e) { Error($"BasaultusSenses: {what} doesn't work with this Resonite: {e}"); }
         Msg("ready: Basaultus > Air and Vision in his menu");
     }
 
     // once per frame for every user in the world: ours runs the effects
     [HarmonyPatch(typeof(UserRoot), "OnCommonUpdate")]
-    static class Tick
+    internal static class Tick
     {
         static readonly Dictionary<World, Senses> running = new();
 
@@ -81,18 +87,22 @@ class Senses
     readonly World world;
     Slot? switches, eyeL, eyeR;                       // on the avatar
     double nextLook;
-    int errors, gearErrors;
+    int errors, gearErrors, weightErrors;
     readonly Gear gear;
+    readonly Weight weight;
     Blindness? blind;
     EyeView? eyes;
 
-    public Senses(World w) { world = w; gear = new Gear(w); }
+    public Senses(World w) { world = w; gear = new Gear(w); weight = new Weight(w); }
 
     public void Update(UserRoot root)
     {
         if (gearErrors < 3 && SensesMod.Get(SensesMod.Enabled, true) && SensesMod.Get(SensesMod.GearOn, true))
             try { gear.Update(root); }                     // also while you look at another world: he's still being held there
             catch (Exception e) { gearErrors++; ResoniteMod.Error($"BasaultusSenses: valve, leash and touch skipped ({gearErrors}/3): {e}"); }
+        if (weightErrors < 3)
+            try { bool on = SensesMod.Get(SensesMod.Enabled, true); weight.Update(root, on && SensesMod.Get(SensesMod.SlowOn, true), on); }
+            catch (Exception e) { weightErrors++; Weight.Reset(); ResoniteMod.Error($"BasaultusSenses: full walking speed again ({weightErrors}/3): {e}"); }
         if (errors >= 3) return;
         try
         {

@@ -476,7 +476,7 @@ namespace Basaultus.Pooltoy
                 var targets = new List<(string what, string slot)> { ("body", body != null ? body.gameObject.name : null), ("horns", "BAS_HornsSpikes"),
                                                                      ("handles", "BAS_Handles"), ("breathing gear", "BAS_DroneGear") };
                 foreach (var limb in SplitOrder) foreach (var kind in new[] { "Body", "Handles" }) targets.Add(($"{kind.ToLowerInvariant()} past {limb}", SplitName(limb, kind)));
-                targets.Add(("arm binder", "BAS_ArmBinder")); targets.Add(("left ball mitt", "BAS_BallMittL")); targets.Add(("right ball mitt", "BAS_BallMittR"));
+                targets.Add(("arm binder", "BAS_ArmBinder")); targets.Add(("left ball mitt", "BAS_BallMittL")); targets.Add(("right ball mitt", "BAS_BallMittR")); targets.Add(("left bapper paw", "BAS_BapperPawL")); targets.Add(("right bapper paw", "BAS_BapperPawR"));
                 targets.Add(("posture collar", "BAS_PostureCollar")); targets.Add(("hobble", "BAS_Hobble")); targets.Add(("visor", "BAS_Visor")); targets.Add(("visor screen", "BAS_VisorScreen"));
                 targets.Add(("robot boots", "BAS_RobotLegsBoots")); targets.Add(("robot gloves", "BAS_RobotArmsGloves"));
                 foreach (var (what, sn) in targets)
@@ -500,6 +500,7 @@ namespace Basaultus.Pooltoy
                 var n = find(sn);
                 if (n?.activeId == null) { RLog($"  {label}: no active field on {sn}"); continue; }
                 link.AddComponent(state, copyBool, J("Source", Ref(f), "Target", Ref(n.activeId)), $"{label} toggle drives {sn}");
+                if (sn == "BAS_DroneGear") m.gear = f;
             }
 
             // ---- the context menu: Basaultus > Inflate 0 / 25 / 50 / 75 / 100 %, toggles

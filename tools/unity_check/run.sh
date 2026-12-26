@@ -1,1 +1,1 @@
-cd /home/claude/chk/run && python3 build.py Test.cs Look.cs Sim.cs AirSim.cs ResoSim.cs BodySim.cs && cd /tmp/fakeproj && timeout 110 dotnet /home/claude/chk/run/eds.dll /home/claude/chk/run "$@" 2>&1 | cut -c1-600
+cd /home/claude/chk/run && python3 build.py Test.cs Look.cs Sim.cs AirSim.cs ResoSim.cs BodySim.cs PawSim.cs && cd /tmp/fakeproj && timeout 110 dotnet /home/claude/chk/run/eds.dll /home/claude/chk/run "$@" 2>&1 | cut -c1-1600

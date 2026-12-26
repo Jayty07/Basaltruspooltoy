@@ -9,10 +9,12 @@ What Basaultus needs a program for in Resonite, for whoever wears him: an avatar
 - **Pin:** pops him when somebody holds it and pricks him.
 - **Towing:** another player holding the leash or a vinyl handle pulls him along once it's taut. Walls still stop him; falling and jumping stay his own.
 - **Limb creaks:** elbows and knees creak like stretched vinyl as they bend, louder and higher the faster he moves. Walking about with still limbs is silent.
+- **Slower:** the more restraints and restrictions are on him, the slower he walks. Each leaves him a share of his speed (the avatar carries the numbers), multiplied, down to an eighth. *Restraints › Restraints slow me down* turns it off.
 
 **Only for the wearer**
 
 - **Touch:** in VR, the controller on that side buzzes when another player's hand presses into him.
+- **Pointer in the paws:** with the bapper paws on, the dash's pointer comes out of the stiff paw like the one in the world does.
 
 - **Blindness:** everything goes black, except rings that spread from every sound another player makes (their voice, or a sound from their avatar). Walls, floors and people light up where a ring passes over them. Louder sounds carry further: about 8 m for a whisper, 12 m for talking and 17 m for a shout. Other players' rings are blue, your own voice's are orange.
 - **Printed eye view:** each of your eyes sees from the printed eye on that side of the snout, turned a little outward. On desktop you see from the left one.
@@ -39,6 +41,8 @@ Settings (`rml_config/BasaultusSenses.json`, or in game with ResoniteModSettings
 |---|---|---|
 | `enabled` | true | the effects may run |
 | `gear` | true | valve, mouth, pin, towing, touch and limb creaks may run |
+| `slower` | true | restraints slow him down |
+| `slowest` | 0.12 | how slow they can make him all together (0.12 = an eighth of his speed) |
 | `sound_threshold` | 0.008 | how loud a sound must be to send out a ring |
 | `ring_speed` | 9 | metres per second |
 | `ring_reach` | 22 | higher = sounds carry further |
@@ -49,6 +53,6 @@ Settings (`rml_config/BasaultusSenses.json`, or in game with ResoniteModSettings
 
 ## Build
 
-`BasaultusSenses.cs` (the mod and its two effects) and `BasaultusGear.cs` (air, towing, touch, creaks): C# 12, compiled against Resonite's own `FrooxEngine.dll`, `Elements.Core.dll`, `Renderite.Shared.dll`, and `ResoniteModLoader.dll` and `0Harmony.dll` from the mod loader.
+`BasaultusSenses.cs` (the mod and its two effects), `BasaultusGear.cs` (air, towing, touch, creaks) and `BasaultusWeight.cs` (slower, pointer in the paws): C# 12, compiled against Resonite's own `FrooxEngine.dll`, `Elements.Core.dll`, `Renderite.Shared.dll`, and `ResoniteModLoader.dll` and `0Harmony.dll` from the mod loader.
 
-`tools/mod_check/` runs both in a small stand-in for the engine.
+`tools/mod_check/` runs them in a small stand-in for the engine.
