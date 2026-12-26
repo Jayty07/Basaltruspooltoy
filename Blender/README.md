@@ -37,6 +37,10 @@ The bones stay where they were (your tracking doesn't change); only the skin is 
 5. `ao_bake.py` (needs `ao.c` compiled) and `texclean.py`: new crease shadows; the old weld line, bumps and shading come off the legs, and all plain leg skin points to one clean patch of the texture, so no small texture pieces bleed into each other at a distance. Run `digi_fbx.py` after this one.
 6. `digi_refit.py`: moves the jiggle, squish zones and thigh handles onto the new skin (start it from the Data files of before the bend: `git show bcb087e:...`).
 
+7. `knee_all.sh`: the knees as one smooth balloon (2026-12-25). `knee_ball.py` turns the leg into a solid shape, melts the front between thigh and shin into a dome (the fold stays behind the knee) and lays the
+   skin back onto it at the size it has in the texture; `knee_install.py` carries the weld lines along; then shadows, welds, folds, caps, jiggle points and squish spots are redone, and `thigh_mark.py` gives the
+   orange thigh marks a clean lower edge (part of them used to be folded away in the crease).
+
 ## Limb caps and sword limbs
 
 1. `cuts.py` (uses `stand.py`, `edge.py`): where knees, elbows and shoulders come off and the limb's outline there -> `Editor/BasaultusPortalData.cs`, `cuts.npz`. Run it again after any change to the body.
