@@ -1,8 +1,8 @@
 // Basaultus pooltoy - the latex drone skin (VRChat side; Resonite's is in BasaultusResoniteDrone.cs).
 //
-// Drone > Null Drone Latex:  black latex with satin hexagon panels, flat glued seams and lines of light: a grin and eyes on the face, the chevron on the
-//                            chest, seams on arms, legs and tail, an emblem and his number. It doesn't just switch on: it spreads over the vinyl from
-//                            the chest outwards, hexagon by hexagon, then the lights come up. Switched off, it draws back the same way.
+// Drone > Null Drone Latex:  black latex with satin hexagon panels, flat glued seams and lines of light: the chevron on the chest, seams on arms, legs and
+//                            tail, an emblem and his number. His face is blank. It doesn't just switch on: it spreads over the vinyl from the chest
+//                            outwards, hexagon by hexagon, then the lights come up. Switched off, it draws back the same way.
 //                            The horns turn black with rings of light that climb as he talks.
 // Drone > Lights:            the light lines on or off. While he's AFK they're dim.
 //

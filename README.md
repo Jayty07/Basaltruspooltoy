@@ -71,8 +71,8 @@ The build works on copies of any FX controller, expression parameters and menu y
 
 *Drone › Null Drone Latex* doesn't just switch skins. Black latex grows over the vinyl from the middle of your chest, hexagon by hexagon, each one flaring up as it flips, to the sound of stretching rubber. After about nine seconds everything down to the tip of the tail is covered and the lights come up with a chime. Switched off, it draws back in four. Whoever comes by later sees the finished drone at once.
 
-- **Skin:** wet black latex, flat glued seams, satin panels with a hexagon grid on chest, belly, inner thighs, palms, soles and tail, and single hexagons that thin out over the black.
-- **Light:** the grin and eyes on the face, the chevron, the seams of arms, legs, tail and neck, a ring round the valve, an emblem on the chest and left arm, and your **number** on the chest, right arm and thighs. The lines breathe, a pulse runs out from the chest every seven seconds, and they brighten as you talk. AFK, they go to standby.
+- **Skin:** wet black latex, flat glued seams, satin panels with a hexagon grid on chest, belly, inner thighs, palms, soles and tail, and single hexagons that thin out over the black. The face is blank: no eyes, no mouth.
+- **Light:** the chevron, the seams of arms, legs, tail and neck, a ring round the valve, an emblem on the chest and left arm, and your **number** on the chest, right arm and thighs. The lines breathe, a pulse runs out from the chest every seven seconds, and they brighten as you talk. AFK, they go to standby.
 - **Horns:** black, with five rings of light and a lit tip that climb with your voice.
 - **Your number:** *Drone number* in the setup window, up to four characters (A-Z, 0-9, - and .), "07" to begin with. Build again after changing it.
 - Other players can switch it with *Drone latex* on the command tablet.
