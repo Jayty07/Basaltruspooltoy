@@ -208,24 +208,23 @@ namespace Basaultus.Pooltoy
                 }
                 return c;
             }
-            float whole = ConvertSeconds + LightsUpSeconds;
             var onVinyl = Skin("BAS_Skin_Vinyl", false, 0f, Still(0f), Still(0f)); var onLatex = Skin("BAS_Skin_Latex", true, 0f, Still(1f), Still(1f));
-            var spreads = Skin("BAS_Skin_Converting", true, whole, Line((0f, 0f), (ConvertSeconds, 1f), (whole, 1f)), Line((0f, 0f), (ConvertSeconds, 0f), (whole, 1f)));
+            var spreads = Skin("BAS_Skin_Converting", true, ConvertSeconds, Line((0f, 0f), (ConvertSeconds, 1f)), Still(0f)); var lightsUp = Skin("BAS_Skin_LightsUp", true, LightsUpSeconds, Still(1f), Line((0f, 0f), (LightsUpSeconds, 1f)));
             var recedes = Skin("BAS_Skin_Reverting", true, RevertSeconds + 0.5f, Line((0f, 1f), (0.5f, 1f), (RevertSeconds + 0.5f, 0f)), Line((0f, 1f), (0.4f, 0f), (RevertSeconds + 0.5f, 0f)));
 
             var sm = NewLayer(fx, "BAS Skin");
             var sStart = St(sm, "Just arrived", onVinyl, 40, 0); var sV = St(sm, "Vinyl", onVinyl, 300, 0); var sC = St(sm, "Converting", spreads, 300, 120);
-            var sL = St(sm, "Null Drone Latex", onLatex, 560, 60); var sR = St(sm, "Reverting", recedes, 560, 180);
+            var sU = St(sm, "Lights up", lightsUp, 560, 120); var sL = St(sm, "Null Drone Latex", onLatex, 560, 0); var sR = St(sm, "Reverting", recedes, 560, 180);
             sm.defaultState = sStart;
             // already a drone when he loads in: no show. (Clips are 1/60 s long, exit times count in clip lengths)
             Tr(sStart, sL).AddCondition(AnimatorConditionMode.If, 0f, P_Latex); Tr(sStart, sV, 2f * 60f);
-            Tr(sV, sC).AddCondition(AnimatorConditionMode.If, 0f, P_Latex); Tr(sC, sL, 1f);                     // once it has begun it runs to the end
+            Tr(sV, sC).AddCondition(AnimatorConditionMode.If, 0f, P_Latex); Tr(sC, sU, 1f); Tr(sU, sL, 1f);      // once it has begun it runs to the end
             Tr(sL, sR).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Latex); Tr(sR, sV, 1f);
             if (audio != null)
             {
-                var stretch = Sounds("voice_creak"); var chime = Sounds("visor_chime"); var hiss = Sounds("valve_hiss");
-                if (stretch.Length > 0) PlayAudio(sC, audio, root, stretch, new Vector2(0.55f, 0.7f), new Vector2(0.55f, 0.65f), VRC_AnimatorPlayAudio.Order.Random);
-                if (chime.Length > 0) { var up = St(sm, "Online", onLatex, 560, -60); Drop(sC, sL); Tr(sC, up, 1f); Tr(up, sL, 60f); Tr(up, sR).AddCondition(AnimatorConditionMode.IfNot, 0f, P_Latex); PlayAudio(up, audio, root, chime, new Vector2(0.7f, 0.7f), new Vector2(0.8f, 0.8f), VRC_AnimatorPlayAudio.Order.Random); }
+                var stretch = Sounds("voice_loop"); if (stretch.Length == 0) stretch = Sounds("voice_creak"); var chime = Sounds("visor_chime"); var hiss = Sounds("valve_hiss");
+                if (stretch.Length > 0) PlayAudio(sC, audio, root, stretch, new Vector2(0.45f, 0.45f), new Vector2(0.6f, 0.6f), VRC_AnimatorPlayAudio.Order.Random, true);      // stretches as long as it spreads
+                if (chime.Length > 0) PlayAudio(sU, audio, root, chime, new Vector2(0.7f, 0.7f), new Vector2(0.8f, 0.8f), VRC_AnimatorPlayAudio.Order.Random); else StopAudio(sU, audio, root);
                 if (hiss.Length > 0) PlayAudio(sR, audio, root, hiss, new Vector2(0.4f, 0.4f), new Vector2(0.8f, 0.8f), VRC_AnimatorPlayAudio.Order.Random);
             }
 
@@ -244,7 +243,5 @@ namespace Basaultus.Pooltoy
             AnimationClip Loud(float v) => Clip("BAS_Drone_Voice_" + v, lit.Select(p => (p, typeof(SkinnedMeshRenderer), "material._GlowVoice", v)).ToArray());
             var vs = NewLayer(fx, "BAS Drone Voice"); vs.defaultState = St(vs, "Voice", Tree1D(fx, "BAS Drone Voice", "Voice", Loud(0f), Loud(1f)), 300, 0);
         }
-
-        static void Drop(AnimatorState from, AnimatorState to) { foreach (var t in from.transitions.Where(t => t.destinationState == to).ToArray()) from.RemoveTransition(t); }
     }
 }

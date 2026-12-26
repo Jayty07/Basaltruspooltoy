@@ -9,4 +9,6 @@
 - `hlsl/shaders.py` compiles every pass of every shader with an HLSL front end (`glslangValidator`) against small stand-ins for Unity's includes: it finds unknown names, wrong types and missing braces, though it isn't Unity's own compiler.
 - `Pics.cs` gives the stand-ins real pictures (PNG in and out).
 
+- With `sounds`, `SoundCheck.cs` lists every sound of the VRChat build and how long it has before the next one takes over its speaker.
+
 It can't show what only the game does: PhysBones, contacts' exact reach, how shaders look, OSC.

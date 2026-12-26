@@ -1049,15 +1049,16 @@ namespace Basaultus.Pooltoy
                 var openEmpty = St(sm, "Open (empty)", airOff, 300, 240);
                 var close = St(sm, "Close", airOff, 300, 120);
                 PlayAudio(pop, rig.valveAudio, root, Sounds("valve_open"), new Vector2(0.8f, 0.95f), new Vector2(0.95f, 1.05f), VRC_AnimatorPlayAudio.Order.Random);
-                PlayAudio(hiss, rig.valveAudio, root, Sounds("valve_hiss"), new Vector2(0.55f, 0.7f), new Vector2(0.92f, 1.08f), VRC_AnimatorPlayAudio.Order.Random, true, true);
+                PlayAudio(hiss, rig.valveAudio, root, Sounds("valve_hiss"), new Vector2(0.55f, 0.7f), new Vector2(0.92f, 1.08f), VRC_AnimatorPlayAudio.Order.Random, true);
+                StopAudio(openEmpty, rig.valveAudio, root);
                 PlayAudio(close, rig.valveAudio, root, Sounds("valve_close"), new Vector2(0.8f, 0.95f), new Vector2(0.95f, 1.05f), VRC_AnimatorPlayAudio.Order.Random);
-                sm.defaultState = shut;
+                sm.defaultState = shut; const float PopTime = 0.4f * 60f;                     // 0.4 s to be heard before the hiss takes over the speaker (these clips are 1/60 s long and exit times count in clip lengths)
                 Tr(shut, pop).AddCondition(AnimatorConditionMode.If, 0f, P_ValveOpen);
-                Tr(pop, hiss, 0.25f).AddCondition(AnimatorConditionMode.Greater, 0.012f, P_Inflate);
+                Tr(pop, hiss, PopTime).AddCondition(AnimatorConditionMode.Greater, 0.012f, P_Inflate);
                 if (o.flat)
                 {
                     // still hissing while he goes flat
-                    foreach (var (from, exit) in new[] { (pop, 0.25f), (openEmpty, -1f) })
+                    foreach (var (from, exit) in new[] { (pop, PopTime), (openEmpty, -1f) })
                     {
                         var th = Tr(from, hiss, exit); th.AddCondition(AnimatorConditionMode.If, 0f, P_CanFlat); th.AddCondition(AnimatorConditionMode.Less, 0.95f, P_Flat);
                     }
@@ -1065,11 +1066,11 @@ namespace Basaultus.Pooltoy
                     var tn = Tr(hiss, openEmpty); tn.AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate); tn.AddCondition(AnimatorConditionMode.IfNot, 0f, P_CanFlat);
                 }
                 else Tr(hiss, openEmpty).AddCondition(AnimatorConditionMode.Less, 0.012f, P_Inflate);
-                Tr(pop, openEmpty, 0.25f).AddCondition(AnimatorConditionMode.Less, 0.013f, P_Inflate);
+                Tr(pop, openEmpty, PopTime).AddCondition(AnimatorConditionMode.Less, 0.013f, P_Inflate);
                 Tr(openEmpty, hiss).AddCondition(AnimatorConditionMode.Greater, 0.03f, P_Inflate);
                 foreach (var st in new[] { pop, hiss, openEmpty })
                     Tr(st, close).AddCondition(AnimatorConditionMode.IfNot, 0f, P_ValveOpen);
-                Tr(close, shut, 0.1f);
+                Tr(close, shut, 0.1f * 60f);
             }
         }
     }

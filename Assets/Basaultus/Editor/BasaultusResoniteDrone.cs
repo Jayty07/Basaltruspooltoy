@@ -4,7 +4,7 @@
 // bottom the vinyl; above it plain light, and above that the latex, both cut out by the colour texture's alpha (how near the chest each hexagon is). One
 // number moves both cutoffs, so the latex spreads over the vinyl from the chest outwards, hexagon by hexagon, behind an edge of light. When everything is
 // covered the vinyl below turns to latex too, and the light lines come up. Switched off, it draws back. Everybody sees it, without mods.
-// The horns turn black as it passes the head; their rings of light brighten with his voice.
+// The horns turn black as it passes the head; their rings of light brighten with his voice. It can be heard, too: see ResoLatexSounds.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -89,8 +89,30 @@ namespace Basaultus.Pooltoy
                 JObj clamp = J("$type", "enum", "value", "Clamp", "enumType", "[Renderite.Shared]Renderite.Shared.TextureWrapMode"); string rings = T(LatexTex("HornLight"), "WrapModeU", clamp, "WrapModeV", clamp);
                 if (rings != null) Give(horn, "rings on the horns", "EmissiveMap", Ref(rings), "EmissiveColor", RC(0f, 0f, 0f, "Linear"));
             }
+            ResoLatexSounds(m, front);
             m.Toggle(m.Item(m.drone, "Null Drone latex", ResoDark), latex, "toggle latex"); m.Toggle(m.Item(m.drone, "Lights", ResoOrange), lights, "drone lights");
             RLog($"latex skin: spreads over {pieces} pieces of skin, number '{DroneNumber(EditorPrefs.GetString(DroneNumberPref, "07"))}'");
+        }
+
+        // what it sounds like: the latex stretches for as long as it moves, and a hum rises while the lights come up (and falls as they go out). Two loops that
+        // never stop; how far it has spread decides how loud they are, so everybody hears it without a mod
+        static void ResoLatexSounds(ResoMenu m, string front)
+        {
+            var link = m.link; string playT = link.ResolveType("AudioClipPlayer"), outT = link.ResolveType("AudioOutput"), clipT = link.ResolveType("StaticAudioClip"), chest = m.find("spine.003")?.id;
+            if (chest == null || playT == null || outT == null || clipT == null) { RLog("latex skin: without sounds (" + (chest == null ? "no chest bone" : "a component type is missing") + ")"); return; }
+            string slot = m.Slot(chest, Prefix + "DroneSounds", Vector3.zero, Quaternion.identity, Vector3.one);
+            string Loop(string file, float speed, string what)
+            {
+                string f = Root + "/Sounds/" + file, clip = File.Exists(f) ? link.Clip(slot, clipT, Path.GetFullPath(f)) : null; if (clip == null) { RLog("  latex skin: no " + file); return null; }
+                string player = link.AddComponent(slot, playT, J("Clip", Ref(clip), "playback", J("$type", "playback", "play", true, "loop", true, "position", 0f, "speed", speed)), what);
+                return link.AddComponent(slot, outT, J("Source", Ref(player), "Volume", RF(0f), "Spatialize", RB(true), "MinDistance", RF(1.5f), "MaxDistance", RF(14f),
+                    "DistanceSpace", J("$type", "enum", "value", "Global", "enumType", "[FrooxEngine]FrooxEngine.AudioDistanceSpace")), what + ", for everyone");
+            }
+            string stretch = Loop("voice_loop.wav", 0.6f, "the latex stretches"), hum = Loop("drone_hum.wav", 1f, "the lights power up");
+            if (stretch != null) m.Gradient("float", front, link.MemberId(stretch, "Volume"), "stretches while it moves", (-0.02f, RF(0f)), (0.03f, RF(0.5f)), (0.96f, RF(0.5f)), (1.04f, RF(0f)));
+            if (hum == null) return;
+            m.Gradient("float", front, link.MemberId(hum, "Volume"), "hums as the lights come up", (-0.11f, RF(0f)), (-0.045f, RF(0.6f)), (0f, RF(0f)));
+            m.Gradient("float", front, link.MemberId(hum, "Pitch"), "and rises with them", (-0.07f, RF(1.15f)), (0.01f, RF(0.55f)));
         }
 
         // the rings on his horns: dim while he's quiet, bright as he talks. After the vinyl voice, whose meter hears how loud he is

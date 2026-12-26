@@ -1815,7 +1815,7 @@ namespace Basaultus.Pooltoy
         }
 
         static void PlayAudio(AnimatorState st, AudioSource src, Transform root, AudioClip[] clips, Vector2 vol, Vector2 pitch, VRC_AnimatorPlayAudio.Order order,
-                              bool loop = false, bool stopOnExit = false)
+                              bool loop = false)
         {
             var pa = st.AddStateMachineBehaviour<VRCAnimatorPlayAudio>();
             pa.Source = src;
@@ -1826,8 +1826,18 @@ namespace Basaultus.Pooltoy
             pa.Pitch = pitch; pa.PitchApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
             pa.ClipsApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
             pa.Loop = loop; pa.LoopApplySettings = VRC_AnimatorPlayAudio.ApplySettings.AlwaysApply;
-            pa.PlayOnEnter = true; pa.StopOnEnter = false; pa.PlayOnExit = false; pa.StopOnExit = stopOnExit;
+            pa.PlayOnEnter = true; pa.StopOnEnter = false; pa.PlayOnExit = false; pa.StopOnExit = false;
             pa.DelayInSeconds = 0f;
+        }
+
+        // ends a looping sound. It sits on the state that comes after the loop: stopping it when the loop's own state is left can also silence what the next one plays
+        // on the same speaker, as the next state is entered before the old one is left
+        static void StopAudio(AnimatorState st, AudioSource src, Transform root)
+        {
+            var pa = st.AddStateMachineBehaviour<VRCAnimatorPlayAudio>(); const VRC_AnimatorPlayAudio.ApplySettings Leave = VRC_AnimatorPlayAudio.ApplySettings.NeverApply;
+            pa.Source = src; pa.SourcePath = AnimationUtility.CalculateTransformPath(src.transform, root); pa.Clips = new AudioClip[0];
+            pa.ClipsApplySettings = Leave; pa.VolumeApplySettings = Leave; pa.PitchApplySettings = Leave; pa.LoopApplySettings = Leave;
+            pa.StopOnEnter = true; pa.PlayOnEnter = false; pa.PlayOnExit = false; pa.StopOnExit = false; pa.DelayInSeconds = 0f;
         }
 
         // plays a random clip of a sound set through the editor's preview player; returns how many clips the set has
